@@ -4,13 +4,13 @@ Convert raster images into editable SVG artwork. The demo is a client-side progr
 
 ## Live demo
 
-The GitHub Pages site is [Open the Image to Vector demo](https://aliasfoxkde.github.io/img2svg/). The static app is published from `site/` by GitHub Actions.
+The demo will be available at [aliasfoxkde.github.io/img2svg](https://aliasfoxkde.github.io/img2svg/) after the first successful deployment. GitHub Actions publishes the static app from `site/` when changes reach `main`.
 
 ## Run locally
 
 The local server provides the full export set, including SVG, SVGZ, PNG, JPG, WEBP, TIFF, PDF, EPS, and DXF.
 
-```powershell
+```sh
 npm install
 npm start
 ```
@@ -19,15 +19,17 @@ Open [http://localhost:3000](http://localhost:3000). Node.js 20 or newer is requ
 
 ## Deploy to GitHub Pages
 
-The static app is in `site/`. It traces images in the browser and exports SVG, PNG, and JPG. The app shell, tracer library, and sample images are cached for repeat visits and offline use after the first successful load.
+The browser app lives in `site/`. It traces images in the browser and exports SVG, PNG, and JPG. After the first successful load, the app shell, tracer library, and sample images are cached for offline use.
 
-GitHub Actions publishes `site/` whenever a commit reaches `main`. Enable GitHub Pages for the repository with **Settings > Pages > Build and deployment > Source > GitHub Actions**.
+The `Deploy GitHub Pages` workflow publishes `site/` on pushes to `main` and can also be started manually from the repository's **Actions** tab. For a fork, enable Pages in **Settings > Pages** and select **GitHub Actions** as the build and deployment source. The site URL appears in the workflow run after deployment.
 
-To preview or publish through Cloudflare Pages instead, run `npm run pages:dev` or authenticate with `npx wrangler login` and deploy:
+To preview the static app locally, run:
 
 ```sh
-npm run pages:deploy
+npm run pages:dev
 ```
+
+Cloudflare Pages deployment is also available through Wrangler. Authenticate with `npx wrangler login`, then run `npm run pages:deploy`.
 
 ## Features
 
@@ -39,7 +41,7 @@ npm run pages:deploy
 
 ## Samples and privacy
 
-Sample files and recommended settings are in `samples/`. Original project artwork is CC0. The provenance and license of user-supplied samples are recorded in `samples/manifest.json`; some entries have no license information. Conversion happens locally in the browser or on the local Node process. The browser demo loads the public-domain ImageTracerJS library from jsDelivr and caches it for offline use after it has loaded successfully.
+Sample files and recommended settings are in `samples/` for the local app and `site/samples/` for the browser demo. Original project artwork is CC0. The provenance and license of user-supplied samples are recorded in each directory's `manifest.json`; some entries have no license information. Conversion happens locally in the browser or on the local Node process. The browser demo loads ImageTracerJS from jsDelivr and caches it for offline use after it has loaded successfully.
 
 ## Implementation
 
