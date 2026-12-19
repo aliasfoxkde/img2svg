@@ -8,7 +8,7 @@ The live demo is [img2svg-aliasfoxkde.pages.dev](https://img2svg-aliasfoxkde.pag
 
 ## Run locally
 
-The app runs in the browser. `npm start` also starts the local Node API for the local dashboard.
+`npm start` serves the same client-side app used by the hosted sites at `http://localhost:3000/`. Tracing and exports run in the browser; the local server only hosts the app files for development.
 
 ```sh
 npm install
@@ -39,7 +39,8 @@ CLOUDFLARE_API_TOKEN="$CLOUDFLARE_BUILD_TOKEN" npm run pages:deploy
 
 - Fast, balanced, and detailed presets; color depth, trace resolution, smoothing, simplification, cleanup, palette, grayscale, and edge-background controls.
 - Random sample artwork with recommended settings, a before/after comparison slider, zoom, and hover detail lens.
-- Device-local trace history in a left panel; middle-button dragging pans the zoomed preview.
+- Device-local trace history in the Vector preview tabs, with load, pop-out preview, download, and details actions. History is stored in IndexedDB and grouped by date.
+- Color-layer replacement and visibility controls, plus brightness, contrast, saturation, and hue post-processing that carries into exports.
 - Raster exports can be rendered at 1×, 2×, 4×, or 8× resolution, subject to a 64-megapixel safety limit.
 - Open a full-size SVG preview beside the SVG download; find the other export formats in their own centered section.
 - Reset to defaults and drag-and-drop image input.
@@ -51,4 +52,4 @@ Sample files and recommended settings are in `samples/` for the local app and `s
 
 ## Implementation
 
-The local API uses Potrace and Sharp. The browser PWA uses ImageTracerJS and browser-side format libraries. Tracing results can differ slightly between the local API and browser engines.
+The local Node server and hosted Pages site both serve the same browser PWA. ImageTracerJS and browser-side format libraries run on-device.

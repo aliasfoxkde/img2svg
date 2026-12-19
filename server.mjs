@@ -17,6 +17,7 @@ const app = express();
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || '127.0.0.1';
 const publicDir = path.dirname(fileURLToPath(import.meta.url));
+const siteDir = path.join(publicDir, 'site');
 const samplesDir = path.join(publicDir, 'samples');
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
 const jobs = new Map();
@@ -374,10 +375,7 @@ app.use((error, _req, res, _next) => {
 
 app.use('/api', (_req, res) => fail(res, 404, 'API endpoint not found.'));
 
-app.use('/assets', express.static(path.join(publicDir, 'assets')));
-app.use('/fonts', express.static(path.join(publicDir, 'fonts')));
-app.get(['/dashboard', '/dashboard/'], (_req, res) => res.sendFile(path.join(publicDir, 'local-dashboard.html')));
-app.get('/dash.html', (_req, res) => res.sendFile(path.join(publicDir, 'local-dashboard.html')));
-app.get('*splat', (_req, res) => res.sendFile(path.join(publicDir, 'local-dashboard.html')));
+app.use(express.static(siteDir));
+app.get(['/dashboard', '/dashboard/', '/dash.html', '*splat'], (_req, res) => res.sendFile(path.join(siteDir, 'index.html')));
 
 app.listen(port, host, () => console.log(`VectorAI local app listening at http://localhost:${port}`));

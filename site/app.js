@@ -10,6 +10,13 @@ let originalUrl = null;
 let previewUrl = null;
 let previousSampleId = null;
 let sampleManifest = [];
+let historyDbPromise = null;
+let historyMigrationPromise = null;
+let historyThumbUrls = [];
+let activeTraceSvg = null;
+let editorPalette = [];
+let activeHistoryItem = null;
+let historyEditTimer = null;
 
 function setStatus(message, error = false) {
   $('status').textContent = message;
@@ -40,6 +47,7 @@ function choose(file) {
   if (!imageFile) return setStatus('Choose a supported image file.', true);
   if (file.size > 10 * 1024 * 1024) return setStatus('Images must be 10 MB or smaller.', true);
   selectedFile = file;
+  clearTimeout(historyEditTimer);
   if (originalUrl) URL.revokeObjectURL(originalUrl);
   originalUrl = URL.createObjectURL(file);
   $('sourceName').textContent = `${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} MB`;
@@ -47,6 +55,9 @@ function choose(file) {
   $('file').addEventListener('change', (event) => choose(event.target.files[0]));
   $('trace').disabled = false;
   $('downloads').classList.add('hidden');
+  $('vectorControls').classList.add('hidden');
+  activeTraceSvg = null;
+  activeHistoryItem = null;
   setStatus('');
 }
 
@@ -165,40 +176,155 @@ function setPreviewZoom(value) {
   $('compare').style.setProperty('--pan-y', '0px');
 }
 
-function readHistory() {
-  try { return JSON.parse(localStorage.getItem('img2svg-history') || '[]'); } catch { return []; }
+function openHistoryDatabase() {
+  if (!('indexedDB' in window)) return Promise.reject(new Error('This browser does not support local history storage.'));
+  if (!historyDbPromise) historyDbPromise = new Promise((resolve, reject) => {
+    const request = indexedDB.open('img2svg-history', 1);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains('traces')) request.result.createObjectStore('traces', { keyPath: 'id' });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('Could not open local history storage.'));
+  });
+  return historyDbPromise;
 }
 
-function saveToHistory(svg) {
-  const item = { name: selectedFile?.name || 'Image', created: Date.now(), svg };
-  if (svg.length <= 750000) {
-    let items = [item, ...readHistory().filter((entry) => entry.name !== item.name)].slice(0, 8);
-    while (items.reduce((sum, entry) => sum + entry.svg.length, 0) > 3000000) items.pop();
-    try { localStorage.setItem('img2svg-history', JSON.stringify(items)); } catch {}
+function transactionComplete(transaction) {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = resolve;
+    transaction.onerror = () => reject(transaction.error || new Error('History storage failed.'));
+    transaction.onabort = () => reject(transaction.error || new Error('History storage was interrupted.'));
+  });
+}
+
+async function historyDatabase() {
+  const database = await openHistoryDatabase();
+  if (!historyMigrationPromise) historyMigrationPromise = (async () => {
+    let legacy = [];
+    try { legacy = JSON.parse(localStorage.getItem('img2svg-history') || '[]'); } catch {}
+    if (!Array.isArray(legacy) || !legacy.length) return;
+    const transaction = database.transaction('traces', 'readwrite');
+    const done = transactionComplete(transaction);
+    for (const [index, item] of legacy.entries()) {
+      if (typeof item.svg !== 'string') continue;
+      transaction.objectStore('traces').put({ id: item.id || `legacy-${item.created || Date.now()}-${index}`, name: item.name || 'Image', created: Number(item.created) || Date.now(), svg: item.svg });
+    }
+    await done;
+    try { localStorage.removeItem('img2svg-history'); } catch {}
+  })();
+  await historyMigrationPromise;
+  return database;
+}
+
+async function readHistory() {
+  const database = await historyDatabase();
+  return new Promise((resolve, reject) => {
+    const request = database.transaction('traces', 'readonly').objectStore('traces').getAll();
+    request.onsuccess = () => resolve(request.result.sort((a, b) => b.created - a.created || b.id.localeCompare(a.id)));
+    request.onerror = () => reject(request.error || new Error('Could not read saved history.'));
+  });
+}
+
+async function saveToHistory(svg) {
+  const item = { id: crypto.randomUUID?.() || `trace-${Date.now()}-${Math.random().toString(36).slice(2)}`, name: selectedFile?.name || 'Image', created: Date.now(), svg };
+  try {
+    const database = await historyDatabase();
+    const transaction = database.transaction('traces', 'readwrite');
+    const done = transactionComplete(transaction);
+    transaction.objectStore('traces').put(item);
+    await done;
+    await renderHistory();
+    return item;
+  } catch (error) {
+    setStatus(`Trace complete, but local history could not save this result: ${error.message}`, true);
+    return null;
   }
-  renderHistory();
 }
 
-function renderHistory() {
-  const list = $('historyList'), items = readHistory();
+function dateGroupKey(date) {
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+
+function dateGroupLabel(date) {
+  const now = new Date(), yesterday = new Date();
+  yesterday.setDate(now.getDate() - 1);
+  if (dateGroupKey(date) === dateGroupKey(now)) return 'Today';
+  if (dateGroupKey(date) === dateGroupKey(yesterday)) return 'Yesterday';
+  return date.toLocaleDateString(undefined, { dateStyle: 'full' });
+}
+
+function openHistoryPreview(item) {
+  const url = URL.createObjectURL(new Blob([item.svg], { type: 'image/svg+xml' }));
+  window.open(url, '_blank', 'noopener,noreferrer');
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function showHistoryInfo(item) {
+  const { width, height } = svgSize(svgRoot(item.svg));
+  $('historyInfoTitle').textContent = item.name;
+  const list = $('historyInfoList');
   list.replaceChildren();
-  if (!items.length) { list.innerHTML = '<span class="history-empty">No saved traces yet</span>'; return; }
-  for (const item of items) {
-    const button = document.createElement('button'); button.type = 'button'; button.className = 'history-entry';
-    const thumb = document.createElement('img'); thumb.className = 'history-thumb'; thumb.alt = ''; thumb.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(item.svg)}`;
-    const details = document.createElement('span'); details.style.minWidth = '0';
-    const title = document.createElement('span'); title.className = 'history-title'; title.textContent = item.name;
-    const time = document.createElement('span'); time.className = 'history-time'; time.textContent = new Date(item.created).toLocaleString();
-    details.append(title, time); button.append(thumb, details);
-    button.addEventListener('click', () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      previewUrl = URL.createObjectURL(new Blob([item.svg], { type: 'image/svg+xml' }));
-      $('afterImage').src = previewUrl; $('beforeImage').removeAttribute('src');
-      $('empty').classList.add('hidden'); $('compare').classList.remove('hidden'); $('compare').classList.add('history-view');
-      setPreviewZoom($('previewZoom').value); $('downloads').classList.remove('hidden'); $('downloads').dataset.svg = item.svg; $('previewSvg').href = previewUrl; $('trace').disabled = true;
-      setStatus(`Loaded ${item.name} from device history.`);
-    });
-    list.append(button);
+  for (const [label, value] of [
+    ['Created', new Date(item.created).toLocaleString()],
+    ['Dimensions', `${Math.round(width)} × ${Math.round(height)} px`],
+    ['SVG size', `${(new Blob([item.svg]).size / 1024).toFixed(1)} KB`]
+  ]) {
+    const term = document.createElement('dt'), description = document.createElement('dd');
+    term.textContent = label; description.textContent = value; list.append(term, description);
+  }
+  $('historyInfoDialog').showModal();
+}
+
+function loadHistoryItem(item) {
+  clearTimeout(historyEditTimer);
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = null;
+  activeHistoryItem = item;
+  $('trace').disabled = true;
+  displayVector(item.svg, true);
+  selectPreviewTab('preview');
+  setStatus(`Loaded ${item.name} from device history.`);
+}
+
+async function renderHistory() {
+  const list = $('historyList');
+  if (!list) return;
+  list.replaceChildren();
+  historyThumbUrls.forEach(URL.revokeObjectURL);
+  historyThumbUrls = [];
+  try {
+    const items = await readHistory();
+    $('historyCount').textContent = String(items.length);
+    $('historyPanelCount').textContent = `${items.length} item${items.length === 1 ? '' : 's'}`;
+    if (!items.length) { list.innerHTML = '<span class="history-empty">No saved traces yet</span>'; return; }
+    let currentDay = null, dayList = null;
+    for (const item of items) {
+      const date = new Date(item.created), key = dateGroupKey(date);
+      if (key !== currentDay) {
+        currentDay = key;
+        const group = document.createElement('section'); group.className = 'history-day';
+        const heading = document.createElement('h3'); heading.className = 'history-date'; heading.textContent = dateGroupLabel(date);
+        dayList = document.createElement('div'); dayList.className = 'history-day-list';
+        group.append(heading, dayList); list.append(group);
+      }
+      const entry = document.createElement('article'); entry.className = 'history-entry';
+      const thumb = document.createElement('img'); thumb.className = 'history-thumb'; thumb.alt = ''; thumb.loading = 'lazy';
+      thumb.src = URL.createObjectURL(new Blob([item.svg], { type: 'image/svg+xml' })); historyThumbUrls.push(thumb.src);
+      const details = document.createElement('div'); details.className = 'history-details';
+      const title = document.createElement('span'); title.className = 'history-title'; title.textContent = item.name;
+      const time = document.createElement('div'); time.className = 'history-time'; time.textContent = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+      details.append(title, time);
+      const actions = document.createElement('div'); actions.className = 'history-actions';
+      const addAction = (label, action) => { const button = document.createElement('button'); button.type = 'button'; button.className = 'btn history-action'; button.textContent = label; button.addEventListener('click', action); actions.append(button); };
+      addAction('Load', () => loadHistoryItem(item));
+      addAction('Preview', () => openHistoryPreview(item));
+      addAction('Download', () => downloadBlob(new Blob([item.svg], { type: 'image/svg+xml' }), `vectorized-${item.name.replace(/\.[^.]+$/, '').replace(/[^a-z0-9_-]+/gi, '-')}.svg`));
+      addAction('Info', () => showHistoryInfo(item));
+      entry.append(thumb, details, actions); dayList.append(entry);
+    }
+  } catch (error) {
+    $('historyCount').textContent = '0'; $('historyPanelCount').textContent = 'Unavailable';
+    const message = document.createElement('span'); message.className = 'history-error'; message.textContent = `History could not be loaded: ${error.message}`; list.append(message);
   }
 }
 
@@ -261,25 +387,14 @@ async function traceImage() {
       desc: false
     });
     if (previewUrl) URL.revokeObjectURL(previewUrl);
-    previewUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-    $('compare').classList.remove('history-view');
-    $('afterImage').src = previewUrl;
-    $('beforeImage').src = originalUrl;
-    $('empty').classList.add('hidden');
-    $('compare').classList.remove('hidden');
-    const resizeCompare = () => $('beforeImage').style.width = `${$('compare').clientWidth}px`;
-    resizeCompare();
-    window.compareResizeObserver?.disconnect();
-    window.compareResizeObserver = new ResizeObserver(resizeCompare);
-    window.compareResizeObserver.observe($('compare'));
-    updateCompare($('compareSlider').value);
-    setPreviewZoom($('previewZoom').value);
-    $('downloads').classList.remove('hidden');
-    $('downloads').dataset.svg = svg;
-    $('previewSvg').href = previewUrl;
-    saveToHistory(svg);
+    previewUrl = null;
     $('trace').disabled = false;
-    setStatus('Trace complete. Choose an export format to download.');
+    displayVector(svg);
+    selectPreviewTab('preview');
+    const savedHistoryItem = await saveToHistory(svg);
+    activeHistoryItem = savedHistoryItem;
+    $('trace').disabled = false;
+    if (savedHistoryItem) setStatus('Trace complete. Choose an export format to download.');
   } catch (error) {
     setStatus(error.message || 'The image could not be traced in this browser.', true);
   } finally { $('trace').disabled = false; }
@@ -303,6 +418,147 @@ function svgSize(root) {
   const width = viewBox?.[2] || Number.parseFloat(root.getAttribute('width')) || 900;
   const height = viewBox?.[3] || Number.parseFloat(root.getAttribute('height')) || 900;
   return { width, height };
+}
+
+function selectPreviewTab(tab) {
+  const preview = tab === 'preview';
+  $('previewTab').classList.toggle('active', preview);
+  $('historyTab').classList.toggle('active', !preview);
+  $('previewTab').setAttribute('aria-selected', String(preview));
+  $('historyTab').setAttribute('aria-selected', String(!preview));
+  $('previewPane').classList.toggle('hidden', !preview);
+  $('historyPane').classList.toggle('hidden', preview);
+}
+
+function colorToHex(color) {
+  const value = String(color || '').trim().toLowerCase();
+  const hex = value.match(/^#([\da-f]{3}|[\da-f]{6})$/i)?.[1];
+  if (hex) {
+    const expanded = hex.length === 3 ? [...hex].map((digit) => digit + digit).join('') : hex;
+    return `#${expanded}`;
+  }
+  const rgb = value.match(/^rgba?\(\s*([\d.]+)(%)?\s*[, ]\s*([\d.]+)(%)?\s*[, ]\s*([\d.]+)(%)?(?:\s*[,/]\s*[\d.]+%?)?\s*\)$/i);
+  if (!rgb) return ({ black: '#000000', white: '#ffffff', red: '#ff0000', green: '#008000', blue: '#0000ff', yellow: '#ffff00', cyan: '#00ffff', magenta: '#ff00ff', gray: '#808080', grey: '#808080', orange: '#ffa500', purple: '#800080' })[value] || null;
+  const channels = [1, 3, 5].map((index) => {
+    const scaled = Number(rgb[index]) * (rgb[index + 1] ? 2.55 : 1);
+    return Math.round(Math.max(0, Math.min(255, scaled)));
+  });
+  return `#${channels.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function rgbToHsl([red, green, blue]) {
+  red /= 255; green /= 255; blue /= 255;
+  const max = Math.max(red, green, blue), min = Math.min(red, green, blue), delta = max - min;
+  let hue = 0, saturation = 0;
+  const lightness = (max + min) / 2;
+  if (delta) {
+    saturation = delta / (1 - Math.abs(2 * lightness - 1));
+    if (max === red) hue = ((green - blue) / delta) % 6;
+    else if (max === green) hue = (blue - red) / delta + 2;
+    else hue = (red - green) / delta + 4;
+    hue *= 60;
+  }
+  return [((hue + 360) % 360) / 360, saturation, lightness];
+}
+
+function hslToRgb([hue, saturation, lightness]) {
+  const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation;
+  const section = hue * 6;
+  const x = chroma * (1 - Math.abs(section % 2 - 1));
+  const match = lightness - chroma / 2;
+  const rgb = section < 1 ? [chroma, x, 0] : section < 2 ? [x, chroma, 0] : section < 3 ? [0, chroma, x] : section < 4 ? [0, x, chroma] : section < 5 ? [x, 0, chroma] : [chroma, 0, x];
+  return rgb.map((value) => Math.round((value + match) * 255));
+}
+
+function editedColor(hex) {
+  let channels = hex.match(/[\da-f]{2}/gi).slice(0, 3).map((value) => Number.parseInt(value, 16));
+  const brightness = Number($('brightness').value) / 100;
+  const contrast = Number($('contrast').value) - 100;
+  const factor = (259 * (contrast + 255)) / (255 * (259 - contrast));
+  channels = channels.map((value) => Math.max(0, Math.min(255, ((value * brightness - 128) * factor) + 128)));
+  let [hue, saturation, lightness] = rgbToHsl(channels);
+  hue = (hue + Number($('hue').value) / 360 + 1) % 1;
+  saturation = Math.max(0, Math.min(1, saturation * Number($('saturation').value) / 100));
+  channels = hslToRgb([hue, saturation, lightness]);
+  return `#${channels.map((value) => value.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function renderPaletteControls(svg) {
+  const root = svgRoot(svg), colors = [...new Set([...root.querySelectorAll('[fill]')].map((node) => colorToHex(node.getAttribute('fill'))).filter(Boolean))];
+  editorPalette = colors.map((color) => ({ original: color, color, visible: true }));
+  const container = $('paletteControls');
+  container.replaceChildren();
+  if (!editorPalette.length) {
+    const empty = document.createElement('span'); empty.className = 'history-empty'; empty.textContent = 'No editable color layers found.'; container.append(empty); return;
+  }
+  editorPalette.forEach((layer, index) => {
+    const row = document.createElement('div'); row.className = 'palette-row';
+    const visible = document.createElement('input'); visible.type = 'checkbox'; visible.checked = true; visible.setAttribute('aria-label', `Show color layer ${layer.original}`);
+    const picker = document.createElement('input'); picker.type = 'color'; picker.value = layer.color; picker.setAttribute('aria-label', `Replace ${layer.original}`);
+    const label = document.createElement('span'); label.className = 'palette-label'; label.textContent = layer.original;
+    visible.addEventListener('input', () => { editorPalette[index].visible = visible.checked; updateVectorOutput(); });
+    picker.addEventListener('input', () => { editorPalette[index].color = picker.value; updateVectorOutput(); });
+    row.append(visible, picker, label); container.append(row);
+  });
+}
+
+function applyVectorEdits(svg) {
+  const root = svgRoot(svg);
+  for (const shape of root.querySelectorAll('[fill]')) {
+    const original = colorToHex(shape.getAttribute('fill'));
+    const layer = editorPalette.find((item) => item.original === original);
+    if (!layer) continue;
+    if (!layer.visible) shape.style.display = 'none';
+    else {
+      shape.style.removeProperty('display');
+      shape.setAttribute('fill', editedColor(layer.color));
+    }
+  }
+  return new XMLSerializer().serializeToString(root);
+}
+
+function updateVectorOutput() {
+  if (!activeTraceSvg) return;
+  for (const [id, suffix] of [['brightness', '%'], ['contrast', '%'], ['saturation', '%'], ['hue', '°']]) $(id + 'Value').textContent = `${$(id).value}${suffix}`;
+  const svg = applyVectorEdits(activeTraceSvg);
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  $('afterImage').src = previewUrl;
+  $('downloads').dataset.svg = svg;
+  $('previewSvg').href = previewUrl;
+  if (activeHistoryItem) {
+    const historyRecord = activeHistoryItem;
+    clearTimeout(historyEditTimer);
+    historyEditTimer = setTimeout(async () => {
+      try {
+        const database = await historyDatabase();
+        const transaction = database.transaction('traces', 'readwrite');
+        const done = transactionComplete(transaction);
+        const updatedRecord = { ...historyRecord, svg };
+        transaction.objectStore('traces').put(updatedRecord);
+        await done;
+        if (activeHistoryItem?.id === updatedRecord.id) activeHistoryItem = updatedRecord;
+      } catch {}
+    }, 300);
+  }
+}
+
+function displayVector(svg, history = false) {
+  activeTraceSvg = svg;
+  for (const [id, value] of Object.entries({ brightness: 100, contrast: 100, saturation: 100, hue: 0 })) $(id).value = value;
+  renderPaletteControls(svg);
+  $('vectorControls').classList.remove('hidden');
+  $('compare').classList.toggle('history-view', history);
+  $('beforeImage').src = history ? 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=' : originalUrl;
+  $('empty').classList.add('hidden'); $('compare').classList.remove('hidden'); $('downloads').classList.remove('hidden');
+  updateVectorOutput();
+  const resizeCompare = () => $('beforeImage').style.width = `${$('compare').clientWidth}px`;
+  resizeCompare();
+  window.compareResizeObserver?.disconnect();
+  window.compareResizeObserver = new ResizeObserver(resizeCompare);
+  window.compareResizeObserver.observe($('compare'));
+  updateCompare($('compareSlider').value);
+  setPreviewZoom($('previewZoom').value);
 }
 
 async function svgCanvas(svg, flatten = false, scale = 1) {
@@ -436,7 +692,7 @@ function parsePathData(pathData) {
 
 function visibleSvgPaths(svg) {
   return [...svgRoot(svg).querySelectorAll('path')]
-    .filter((path) => Number(path.getAttribute('opacity') || 1) > 0)
+    .filter((path) => Number(path.getAttribute('opacity') ?? 1) * Number(path.getAttribute('fill-opacity') ?? 1) > 0 && path.style.display !== 'none' && !path.closest('[display="none"]'))
     .map((path) => ({ d: path.getAttribute('d') || '', fill: path.getAttribute('fill') || '#000000' }));
 }
 
@@ -564,10 +820,30 @@ $('downloads').addEventListener('click', async (event) => {
   catch (error) { setStatus(error.message || 'Export failed. Try again with a smaller image.', true); }
 });
 
-$('clearHistory').addEventListener('click', () => {
-  try { localStorage.removeItem('img2svg-history'); } catch {}
-  renderHistory();
+$('previewTab').addEventListener('click', () => selectPreviewTab('preview'));
+$('historyTab').addEventListener('click', () => { selectPreviewTab('history'); renderHistory(); });
+for (const id of ['brightness', 'contrast', 'saturation', 'hue']) $(id).addEventListener('input', updateVectorOutput);
+$('resetVectorEdits').addEventListener('click', () => {
+  for (const [id, value] of Object.entries({ brightness: 100, contrast: 100, saturation: 100, hue: 0 })) $(id).value = value;
+  if (activeTraceSvg) renderPaletteControls(activeTraceSvg);
+  updateVectorOutput();
 });
+$('clearHistory').addEventListener('click', async () => {
+  try {
+    const database = await historyDatabase();
+    const transaction = database.transaction('traces', 'readwrite');
+    const done = transactionComplete(transaction);
+    transaction.objectStore('traces').clear();
+    await done;
+    clearTimeout(historyEditTimer);
+    activeHistoryItem = null;
+    try { localStorage.removeItem('img2svg-history'); } catch {}
+    await renderHistory();
+  } catch (error) {
+    $('historyList').replaceChildren(Object.assign(document.createElement('span'), { className: 'history-error', textContent: `Could not clear history: ${error.message}` }));
+  }
+});
+$('historyInfoDialog').addEventListener('click', (event) => { if (event.target === $('historyInfoDialog')) $('historyInfoDialog').close(); });
 
 refreshControls();
 renderHistory();
