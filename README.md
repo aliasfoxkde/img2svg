@@ -4,7 +4,7 @@ Convert raster images into editable SVG artwork. The demo is a client-side progr
 
 ## Live demo
 
-The demo will be available at [aliasfoxkde.github.io/img2svg](https://aliasfoxkde.github.io/img2svg/) after the first successful deployment. GitHub Actions publishes the static app from `site/` when changes reach `main`.
+The live demo is [img2svg-aliasfoxkde.pages.dev](https://img2svg-aliasfoxkde.pages.dev/). GitHub Pages is also configured to publish the static app from `site/` when changes reach `main`.
 
 ## Run locally
 
@@ -21,7 +21,7 @@ Open [http://localhost:3000](http://localhost:3000). Node.js 20 or newer is requ
 
 The browser app lives in `site/`. It traces images in the browser and exports SVG, PNG, and JPG. After the first successful load, the app shell, tracer library, and sample images are cached for offline use.
 
-The `Deploy GitHub Pages` workflow publishes `site/` on pushes to `main` and can also be started manually from the repository's **Actions** tab. For a fork, enable Pages in **Settings > Pages** and select **GitHub Actions** as the build and deployment source. The site URL appears in the workflow run after deployment.
+The `Deploy GitHub Pages` workflow publishes `site/` on pushes to `main` and can also be started manually from the repository's **Actions** tab. For a fork, enable Pages in **Settings > Pages** and select **GitHub Actions** as the build and deployment source.
 
 To preview the static app locally, run:
 
@@ -29,7 +29,11 @@ To preview the static app locally, run:
 npm run pages:dev
 ```
 
-Cloudflare Pages deployment is also available through Wrangler. Authenticate with `npx wrangler login`, then run `npm run pages:deploy`.
+Cloudflare Pages deployment uses the `img2svg-aliasfoxkde` project. With the build token available in the environment, deploy with:
+
+```sh
+CLOUDFLARE_API_TOKEN="$CLOUDFLARE_BUILD_TOKEN" npm run pages:deploy
+```
 
 ## Features
 
