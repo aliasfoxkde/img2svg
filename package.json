@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
+    "build:browser": "node scripts/build-browser-potrace.mjs",
     "pages:dev": "npx wrangler@4.176.0 pages dev site",
     "pages:deploy": "npx wrangler@4.176.0 pages deploy site --project-name img2svg-aliasfoxkde"
   },
@@ -11,6 +12,7 @@
     "node": ">=20"
   },
   "dependencies": {
+    "esm-potrace-wasm": "^0.5.1",
     "express": "^5.1.0",
     "jszip": "^3.10.1",
     "multer": "^2.0.2",

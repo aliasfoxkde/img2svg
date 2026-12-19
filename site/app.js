@@ -1,3 +1,5 @@
+import { init as initPotrace, potrace } from './vendor/potrace-wasm.js';
+
 const $ = (id) => document.getElementById(id);
 const defaults = { colors: 8, resolution: 900, smooth: 20, simplify: 2, cleanup: 0 };
 const presets = {
@@ -87,48 +89,109 @@ async function loadRandomSample() {
   finally { button.disabled = false; }
 }
 
-function removeEdgeBackground(imageData) {
-  const { width, height, data } = imageData;
-  const count = width * height;
-  const seen = new Uint8Array(count);
-  const queue = new Int32Array(count);
-  const edges = [];
-  for (let x = 0; x < width; x++) edges.push(x, (height - 1) * width + x);
-  for (let y = 1; y < height - 1; y++) edges.push(y * width, y * width + width - 1);
-  let r = 0, g = 0, b = 0;
-  for (const i of edges) { r += data[i * 4]; g += data[i * 4 + 1]; b += data[i * 4 + 2]; }
-  r /= edges.length; g /= edges.length; b /= edges.length;
-  let head = 0, tail = 0;
-  const add = (i) => { if (i >= 0 && i < count && !seen[i]) { seen[i] = 1; queue[tail++] = i; } };
-  for (const i of edges) add(i);
-  while (head < tail) {
-    const i = queue[head++], offset = i * 4;
-    const delta = Math.abs(data[offset] - r) + Math.abs(data[offset + 1] - g) + Math.abs(data[offset + 2] - b);
-    if (delta > 72) continue;
-    data[offset + 3] = 0;
-    const x = i % width;
-    if (x) add(i - 1);
-    if (x + 1 < width) add(i + 1);
-    if (i >= width) add(i - width);
-    if (i + width < count) add(i + width);
+function rgbKey(r, g, b) { return `${r >> 3},${g >> 3},${b >> 3}`; }
+
+function createPalette(data, size, mode) {
+  const histogram = new Map();
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 16) continue;
+    const key = rgbKey(data[i], data[i + 1], data[i + 2]);
+    const entry = histogram.get(key) || { weight: 0, r: 0, g: 0, b: 0 };
+    entry.weight++; entry.r += data[i]; entry.g += data[i + 1]; entry.b += data[i + 2];
+    histogram.set(key, entry);
   }
-  return { r, g, b };
+  const samples = [...histogram.values()].map((entry) => ({
+    color: [Math.round(entry.r / entry.weight), Math.round(entry.g / entry.weight), Math.round(entry.b / entry.weight)],
+    weight: entry.weight
+  })).sort((a, b) => b.weight - a.weight);
+  if (mode !== 'vivid' || samples.length <= size) return samples.slice(0, size).map((sample) => sample.color);
+  const selected = [samples[0].color];
+  while (selected.length < size) {
+    let candidate = samples[0], bestScore = -1;
+    for (const sample of samples) {
+      let nearest = Infinity;
+      for (const color of selected) {
+        const dr = sample.color[0] - color[0], dg = sample.color[1] - color[1], db = sample.color[2] - color[2];
+        nearest = Math.min(nearest, dr * dr + dg * dg + db * db);
+      }
+      const score = nearest * Math.sqrt(sample.weight);
+      if (score > bestScore) { bestScore = score; candidate = sample; }
+    }
+    if (selected.some((color) => color[0] === candidate.color[0] && color[1] === candidate.color[1] && color[2] === candidate.color[2])) break;
+    selected.push(candidate.color);
+  }
+  return selected;
 }
 
-function buildPalette(size, monochrome, imageData, removeBackground, vivid, backgroundColor) {
-  let palette;
-  if (monochrome) {
-    palette = Array.from({ length: size }, (_, index) => {
-      const shade = Math.round((index / (size - 1)) * 255);
-      return { r: shade, g: shade, b: shade, a: 255 };
-    });
-  } else if (removeBackground) {
-    palette = vivid
-      ? ImageTracer.samplepalette(size, imageData)
-      : ImageTracer.samplepalette2(size, imageData);
+function nearestColor(r, g, b, palette) {
+  let best = 0, distance = Infinity;
+  for (let i = 0; i < palette.length; i++) {
+    const color = palette[i], dr = r - color[0], dg = g - color[1], db = b - color[2];
+    const candidate = dr * dr + dg * dg + db * db;
+    if (candidate < distance) { distance = candidate; best = i; }
   }
-  if (removeBackground) palette.push({ r: Math.round(backgroundColor.r), g: Math.round(backgroundColor.g), b: Math.round(backgroundColor.b), a: 0 });
-  return palette;
+  return best;
+}
+
+function assignPalette(imageData, palette) {
+  const { width, height, data } = imageData;
+  const assignments = new Int16Array(width * height);
+  for (let pixel = 0, offset = 0; pixel < assignments.length; pixel++, offset += 4) {
+    assignments[pixel] = data[offset + 3] < 16 ? -1 : nearestColor(data[offset], data[offset + 1], data[offset + 2], palette);
+  }
+  return assignments;
+}
+
+function edgePaletteIndex(assignments, width, height, paletteSize) {
+  const counts = new Uint32Array(paletteSize);
+  for (let x = 0; x < width; x++) {
+    const top = assignments[x], bottom = assignments[(height - 1) * width + x];
+    if (top >= 0) counts[top]++;
+    if (bottom >= 0) counts[bottom]++;
+  }
+  for (let y = 1; y < height - 1; y++) {
+    const left = assignments[y * width], right = assignments[y * width + width - 1];
+    if (left >= 0) counts[left]++;
+    if (right >= 0) counts[right]++;
+  }
+  let best = 0;
+  for (let i = 1; i < counts.length; i++) if (counts[i] > counts[best]) best = i;
+  return counts[best] < Math.max(width, height) * 0.15 ? -1 : best;
+}
+
+async function traceLikeBackup(imageData, { colors, simplify, smoothing, paletteMode, removeBackground, monochrome }, onProgress = () => {}) {
+  const { width, height, data } = imageData;
+  if (monochrome) {
+    for (let i = 0; i < data.length; i += 4) {
+      const gray = Math.round(data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114);
+      data[i] = data[i + 1] = data[i + 2] = gray;
+    }
+  }
+  const palette = createPalette(data, colors, monochrome ? 'balanced' : paletteMode);
+  if (!palette.length) throw new Error('No visible image pixels were found.');
+  const assignments = assignPalette(imageData, palette);
+  const backgroundIndex = removeBackground ? edgePaletteIndex(assignments, width, height, palette.length) : -1;
+  const mask = new ImageData(width, height);
+  const paths = [];
+  const options = { pathonly: false, extractcolors: false, posterizelevel: 1, posterizationalgorithm: 0, turdsize: Math.max(1, simplify), opttolerance: Math.max(0.05, Math.min(1, smoothing / 100 || 0.2)) };
+  let tracedLayers = 0;
+  const layersToTrace = palette.length - (backgroundIndex >= 0 ? 1 : 0);
+  for (let layer = 0; layer < palette.length; layer++) {
+    if (layer === backgroundIndex) continue;
+    onProgress(tracedLayers + 1, layersToTrace);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    for (let pixel = 0, offset = 0; pixel < assignments.length; pixel++, offset += 4) {
+      const value = assignments[pixel] === layer ? 0 : 255;
+      mask.data[offset] = mask.data[offset + 1] = mask.data[offset + 2] = value;
+      mask.data[offset + 3] = 255;
+    }
+    const color = `#${palette[layer].map((value) => value.toString(16).padStart(2, '0')).join('')}`;
+    const layerSvg = await potrace(mask, options);
+    const pathData = layerSvg.match(/<path\b[^>]*\bd="([^"]+)"[^>]*>/)?.[1];
+    if (pathData) paths.push(`<path d="${pathData}" fill="${color}" fill-rule="evenodd"/>`);
+    tracedLayers++;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${paths.join('')}</svg>`;
 }
 
 async function decodeImageFile(file) {
@@ -359,33 +422,21 @@ async function traceImage() {
     const canvas = document.createElement('canvas');
     canvas.width = width; canvas.height = height;
     const context = canvas.getContext('2d', { willReadFrequently: true });
+    const cleanup = Number($('cleanup').value);
+    if (cleanup > 0) context.filter = `blur(${Math.min(3, cleanup * 0.3) * scale}px)`;
     decoded.draw(context, width, height);
+    context.filter = 'none';
     decoded.close();
     const imageData = context.getImageData(0, 0, width, height);
-    if ($('monochrome').checked) {
-      for (let i = 0; i < imageData.data.length; i += 4) {
-        const gray = Math.round(imageData.data[i] * 0.299 + imageData.data[i + 1] * 0.587 + imageData.data[i + 2] * 0.114);
-        imageData.data[i] = imageData.data[i + 1] = imageData.data[i + 2] = gray;
-      }
-    }
-    const removeBackground = $('removeBackground').checked;
-    const backgroundColor = removeBackground ? removeEdgeBackground(imageData) : null;
-    const smooth = Number($('smooth').value);
-    const svg = ImageTracer.imagedataToSVG(imageData, {
-      numberofcolors: Number($('colors').value),
-      colorsampling: $('paletteMode').value === 'vivid' ? 1 : 2,
-      colorquantcycles: 3,
-      pal: buildPalette(Number($('colors').value), $('monochrome').checked, imageData, removeBackground, $('paletteMode').value === 'vivid', backgroundColor),
-      ltres: Math.max(0.1, smooth / 25),
-      qtres: Math.max(0.1, smooth / 25),
-      pathomit: Math.max(0, Number($('simplify').value) - 1),
-      blurradius: Number($('cleanup').value) * 0.45,
-      blurdelta: 24,
-      scale: 1,
-      roundcoords: 2,
-      viewbox: true,
-      desc: false
-    });
+    await initPotrace();
+    const svg = await traceLikeBackup(imageData, {
+      colors: Number($('colors').value),
+      simplify: Number($('simplify').value),
+      smoothing: Number($('smooth').value),
+      paletteMode: $('paletteMode').value,
+      removeBackground: $('removeBackground').checked,
+      monochrome: $('monochrome').checked
+    }, (layer, total) => setStatus(`Tracing color layer ${layer} of ${total}…`));
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = null;
     $('trace').disabled = false;

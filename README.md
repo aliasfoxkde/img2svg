@@ -19,7 +19,7 @@ Open [http://localhost:3000](http://localhost:3000). Node.js 20 or newer is requ
 
 ## Deploy to GitHub Pages
 
-The browser app lives in `site/`. Image decoding, tracing, previews, and exports run on the user's device. It exports SVG, SVGZ, ZIP, PDF, PNG, JPG, WEBP, TIFF, EPS, and DXF. The service worker caches the app, its export libraries, and sample images for offline use after the first successful load. Its ImageTracerJS engine can produce results that differ from the local Potrace and Sharp engine.
+The browser app lives in `site/`. Image decoding, tracing, previews, and exports run on the user's device. It exports SVG, SVGZ, ZIP, PDF, PNG, JPG, WEBP, TIFF, EPS, and DXF. The service worker caches the app, its export libraries, and sample images for offline use after the first successful load. Browser tracing now uses the same Potrace implementation and per-color binary masks as the local converter; browser Canvas decoding and resizing can still cause small pixel differences from Sharp.
 
 The `Deploy GitHub Pages` workflow publishes `site/` on pushes to `main` and can also be started manually from the repository's **Actions** tab. For a fork, enable Pages in **Settings > Pages** and select **GitHub Actions** as the build and deployment source.
 
@@ -34,6 +34,8 @@ Cloudflare Pages deployment uses the `img2svg-aliasfoxkde` project. With the bui
 ```sh
 CLOUDFLARE_API_TOKEN="$CLOUDFLARE_BUILD_TOKEN" npm run pages:deploy
 ```
+
+The browser Potrace WASM bundle and its GPL-2.0 license notice are vendored in `site/vendor/` and cached by the service worker for offline use.
 
 ## Features
 
@@ -52,6 +54,6 @@ Sample files and recommended settings are in `samples/` for the local app and `s
 
 ## Implementation
 
-The local dashboard uses the Node conversion API, Potrace, and Sharp. The static Pages app uses ImageTracerJS and browser-side format libraries, so it does not need a paid account or conversion server.
+The local dashboard uses the Node conversion API, Potrace, and Sharp. The static Pages app uses Potrace WASM with the same palette assignment, edge-layer removal, and per-color mask flow in the browser, with browser-side format libraries. Rasterization and resize details differ between Sharp and Canvas. It does not need a paid account or conversion server.
 
 The local routing regression and Rust/WASM parity checklist are documented in [docs/rust-wasm-handoff.md](docs/rust-wasm-handoff.md).
