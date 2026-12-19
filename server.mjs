@@ -18,7 +18,6 @@ const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || '127.0.0.1';
 const publicDir = path.dirname(fileURLToPath(import.meta.url));
 const samplesDir = path.join(publicDir, 'samples');
-const sampleManifest = JSON.parse(await fs.readFile(path.join(samplesDir, 'manifest.json'), 'utf8'));
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
 const jobs = new Map();
 let previousSampleId = null;
@@ -28,8 +27,17 @@ const gzip = promisify(zlib.gzip);
 app.disable('x-powered-by');
 app.use(express.json({ limit: '32kb' }));
 
-app.get('/api/samples', (_req, res) => res.json(sampleManifest));
-app.get('/api/sample', (_req, res) => {
+async function readSampleManifest() {
+  return JSON.parse(await fs.readFile(path.join(samplesDir, 'manifest.json'), 'utf8'));
+}
+
+app.get('/api/samples', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json(await readSampleManifest());
+});
+app.get('/api/sample', async (_req, res) => {
+  const sampleManifest = await readSampleManifest();
+  res.setHeader('Cache-Control', 'no-store');
   const choices = sampleManifest.filter((sample) => sample.id !== previousSampleId);
   const sample = choices[Math.floor(Math.random() * choices.length)] || sampleManifest[0];
   if (!sample) return fail(res, 404, 'No sample images are installed.');
@@ -37,6 +45,7 @@ app.get('/api/sample', (_req, res) => {
   return res.json({ ...sample, imageUrl: `/api/samples/${encodeURIComponent(sample.id)}/image` });
 });
 app.get('/api/samples/:id/image', async (req, res) => {
+  const sampleManifest = await readSampleManifest();
   const sample = sampleManifest.find((entry) => entry.id === req.params.id);
   if (!sample) return fail(res, 404, 'Sample image not found.');
   try {
@@ -297,7 +306,7 @@ app.post('/api/vectorize', upload.single('file'), async (req, res) => {
 
     const colorCount = boundedInt(req.body?.quantize_k, 8, 2, 24);
     const simplify = boundedInt(req.body?.simplify, 2, 1, 12);
-    const smoothing = boundedInt(req.body?.smoothing, 20, 5, 100);
+    const smoothing = boundedInt(req.body?.smoothing, 20, 1, 100);
     const cleanup = boundedInt(req.body?.cleanup, 0, 0, 10);
     const resolution = boundedInt(req.body?.resolution, 900, 400, 1500);
     const paletteMode = req.body?.palette_mode === 'vivid' ? 'vivid' : 'balanced';
@@ -321,6 +330,11 @@ app.get('/api/vectorize', async (req, res) => {
   cleanupJobs();
   const job = jobs.get(String(req.query.job || ''));
   if (!job) return fail(res, 404, 'This conversion expired. Please run it again.');
+  if (req.query.preview === 'svg') {
+    res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+    res.setHeader('Content-Disposition', 'inline; filename="vectorized.svg"');
+    return res.send(job.svg);
+  }
   if (req.query.download === 'svg' || req.query.format === 'svg') {
     res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="vectorized.svg"');

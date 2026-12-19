@@ -30,16 +30,6 @@
     "settings": { "quantize_k": 18, "resolution": 1400, "smoothing": 10, "simplify": 1, "cleanup": 0, "palette_mode": "vivid", "remove_background": true, "monochrome": false }
   },
   {
-    "id": "local-photo",
-    "file": "photo/local-photo.jpg",
-    "name": "Photo sample",
-    "category": "Photograph",
-    "description": "A more complex raster image for seeing how color quantization and cleanup affect photographic detail.",
-    "source": "Existing image.jpg sample included with the supplied project files.",
-    "license": "Source license not recorded in supplied files.",
-    "settings": { "quantize_k": 20, "resolution": 1200, "smoothing": 22, "simplify": 3, "cleanup": 1, "palette_mode": "vivid", "remove_background": false, "monochrome": false }
-  },
-  {
     "id": "japanese-symbol-love",
     "file": "black-and-white/japanese-symbol-love.jpg",
     "name": "Japanese love symbol",
@@ -107,7 +97,7 @@
     "description": "Soft fur colors against a pale green backdrop. Preserve the background because its tones blend into the subject.",
     "source": "Added to the sample folder by the user.",
     "license": "User-provided; license not recorded here.",
-    "settings": { "quantize_k": 18, "resolution": 1300, "smoothing": 18, "simplify": 2, "cleanup": 1, "palette_mode": "vivid", "remove_background": false, "monochrome": false }
+    "settings": { "quantize_k": 7, "resolution": 700, "smoothing": 1, "simplify": 1, "cleanup": 1, "palette_mode": "vivid", "remove_background": false, "monochrome": false }
   },
   {
     "id": "japanese-moun-fuji",

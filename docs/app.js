@@ -172,6 +172,7 @@ async function traceImage() {
     setPreviewZoom($('previewZoom').value);
     $('downloads').classList.remove('hidden');
     $('downloads').dataset.svg = svg;
+    $('previewSvg').href = previewUrl;
     setStatus('Trace complete. Choose SVG, PNG, or JPG to download.');
   } catch (error) {
     setStatus(error.message || 'The image could not be traced in this browser.', true);

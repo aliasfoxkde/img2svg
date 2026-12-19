@@ -1,4 +1,4 @@
-const CACHE = 'img2svg-shell-v1';
+const CACHE = 'img2svg-shell-v2';
 const SHELL = ['./', './index.html', './app.js', './manifest.webmanifest', './icon.svg', './assets/app-BBzcQu3P.css', './fonts/pixelify-sans-latin.woff2', './fonts/pixelify-sans-latin-ext.woff2', './samples/manifest.json'];
 const TRACER = 'https://cdn.jsdelivr.net/npm/imagetracerjs@1.2.6/imagetracer_v1.2.6.min.js';
 
@@ -30,6 +30,15 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin && url.href !== TRACER) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
+    if (url.origin === self.location.origin && url.pathname.endsWith('/samples/manifest.json')) {
+      try {
+        const fresh = await fetch(event.request);
+        if (fresh.ok) await cache.put(event.request, fresh.clone());
+        return fresh;
+      } catch {
+        return (await cache.match(event.request)) || Response.error();
+      }
+    }
     const cached = await cache.match(event.request);
     if (cached) return cached;
     try {
