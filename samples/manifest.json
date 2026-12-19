@@ -7,7 +7,7 @@
     "description": "Clean shapes and a small, distinct palette. Good for judging color grouping and background removal.",
     "source": "Original sample artwork created for this local app.",
     "license": "CC0 for this project",
-    "settings": { "quantize_k": 10, "resolution": 700, "smoothing": 5, "simplify": 2, "cleanup": 10, "palette_mode": "vivid", "remove_background": true, "monochrome": false }
+    "settings": { "quantize_k": 13, "resolution": 700, "smoothing": 1, "simplify": 6, "cleanup": 0, "palette_mode": "vivid", "remove_background": true, "monochrome": false }
   },
   {
     "id": "iris-study",
