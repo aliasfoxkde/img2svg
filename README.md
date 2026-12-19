@@ -4,7 +4,7 @@ Convert raster images into editable SVG artwork. The demo is a client-side progr
 
 ## Live demo
 
-The Cloudflare Pages project is named `img2svg`; its expected URL is [Open the Image to Vector demo](https://img2svg.pages.dev). The address becomes active after the project is imported and its first deployment completes.
+The GitHub Pages site is [Open the Image to Vector demo](https://aliasfoxkde.github.io/img2svg/). The static app is published from `site/` by GitHub Actions.
 
 ## Run locally
 
@@ -17,20 +17,17 @@ npm start
 
 Open [http://localhost:3000](http://localhost:3000). Node.js 20 or newer is required.
 
-## Deploy to Cloudflare Pages
+## Deploy to GitHub Pages
 
-The static app is in `docs/`. It traces images in the browser and exports SVG, PNG, and JPG. The app shell, tracer library, and sample images are cached for repeat visits and offline use after the first successful load.
+The static app is in `site/`. It traces images in the browser and exports SVG, PNG, and JPG. The app shell, tracer library, and sample images are cached for repeat visits and offline use after the first successful load.
 
-To import the repository in the Cloudflare dashboard, select `aliasfoxkde/img2svg`, choose **None** as the framework preset, leave the build command empty, set the build output directory to `docs`, and use project name `img2svg`.
+GitHub Actions publishes `site/` whenever a commit reaches `main`. Enable GitHub Pages for the repository with **Settings > Pages > Build and deployment > Source > GitHub Actions**.
 
-For a local Pages preview, run `npm run pages:dev`. To publish from Wrangler, authenticate once with `npx wrangler login`, create the Pages project once, then deploy:
+To preview or publish through Cloudflare Pages instead, run `npm run pages:dev` or authenticate with `npx wrangler login` and deploy:
 
 ```sh
-npx wrangler pages project create img2svg --production-branch main
 npm run pages:deploy
 ```
-
-After deployment, set the GitHub repository's **About > Website** field to `https://img2svg.pages.dev`.
 
 ## Features
 

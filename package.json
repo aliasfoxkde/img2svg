@@ -4,8 +4,8 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "pages:dev": "npx wrangler@4.176.0 pages dev docs",
-    "pages:deploy": "npx wrangler@4.176.0 pages deploy docs --project-name img2svg"
+    "pages:dev": "npx wrangler@4.176.0 pages dev site",
+    "pages:deploy": "npx wrangler@4.176.0 pages deploy site --project-name img2svg"
   },
   "engines": {
     "node": ">=20"
