@@ -87,7 +87,7 @@
     "description": "Repeated curved bands and narrow channels. Use low curve smoothing and keep small details for consistent line spacing.",
     "source": "Added to the sample folder by the user.",
     "license": "User-provided; license not recorded here.",
-    "settings": { "quantize_k": 2, "resolution": 900, "smoothing": 8, "simplify": 1, "cleanup": 1, "palette_mode": "vivid", "remove_background": true, "monochrome": true }
+    "settings": { "quantize_k": 2, "resolution": 500, "smoothing": 1, "simplify": 1, "cleanup": 1, "palette_mode": "vivid", "remove_background": true, "monochrome": true }
   },
   {
     "id": "cute-cat",

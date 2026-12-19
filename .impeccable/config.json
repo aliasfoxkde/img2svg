@@ -1,0 +1,56 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "marquee",
+        "value": "*",
+        "files": [
+          "site/index.html,local-dashboard.html"
+        ],
+        "createdAt": "2026-12-19T18:37:45.475Z",
+        "reason": "The detector identifies an animated decorative grain texture, not auto-scrolling text or content."
+      },
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "files": [
+          "site/index.html,local-dashboard.html"
+        ],
+        "createdAt": "2026-12-19T18:37:50.474Z",
+        "reason": "The existing CSR and local dashboards intentionally share the established Inter-based interface; this scoped review preserves their current visual system."
+      },
+      {
+        "rule": "marquee",
+        "value": "*",
+        "files": [
+          "local-dashboard.html",
+          "site/index.html"
+        ],
+        "createdAt": "2026-12-19T18:38:09.969Z",
+        "reason": "The detector identifies an animated decorative grain texture, not auto-scrolling text or content."
+      },
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "files": [
+          "local-dashboard.html",
+          "site/index.html"
+        ],
+        "createdAt": "2026-12-19T18:38:13.971Z",
+        "reason": "The existing CSR and local dashboards intentionally share the established Inter-based interface; this scoped review preserves their current visual system."
+      },
+      {
+        "rule": "gradient-text",
+        "value": "*",
+        "files": [
+          "local-dashboard.html",
+          "site/index.html"
+        ],
+        "createdAt": "2026-12-19T18:39:15.950Z",
+        "reason": "The detector reads a background-clip utility from the shared compiled stylesheet, but neither HTML surface uses gradient-clipped text."
+      }
+    ]
+  }
+}
