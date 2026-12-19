@@ -127,7 +127,7 @@ function closestColor(r, g, b, palette) {
 async function buildColorSvg(input, { colors, simplify, smoothing, cleanup, resolution, paletteMode, removeBackground, monochrome }) {
   let image = sharp(input, { failOn: 'error' }).rotate();
   if (monochrome) image = image.grayscale();
-  if (cleanup > 0) image = image.blur(Math.min(2, cleanup * 0.3));
+  if (cleanup > 0) image = image.blur(Math.min(3, cleanup * 0.3));
   const { data: pixels, info } = await image
     .resize({ width: resolution, height: resolution, fit: 'inside', withoutEnlargement: true })
     .ensureAlpha()
@@ -298,7 +298,7 @@ app.post('/api/vectorize', upload.single('file'), async (req, res) => {
     const colorCount = boundedInt(req.body?.quantize_k, 8, 2, 24);
     const simplify = boundedInt(req.body?.simplify, 2, 1, 12);
     const smoothing = boundedInt(req.body?.smoothing, 20, 5, 100);
-    const cleanup = boundedInt(req.body?.cleanup, 0, 0, 5);
+    const cleanup = boundedInt(req.body?.cleanup, 0, 0, 10);
     const resolution = boundedInt(req.body?.resolution, 900, 400, 1500);
     const paletteMode = req.body?.palette_mode === 'vivid' ? 'vivid' : 'balanced';
     const removeBackground = req.body?.remove_background === 'true';
