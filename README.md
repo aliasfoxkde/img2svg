@@ -36,6 +36,7 @@ After deployment, set the GitHub repository's **About > Website** field to `http
 
 - Fast, balanced, and detailed presets; color depth, trace resolution, smoothing, simplification, cleanup, palette, grayscale, and edge-background controls.
 - Random sample artwork with recommended settings, a before/after comparison slider, zoom, and hover detail lens.
+- Open a full-size SVG preview beside the SVG download; find the other export formats in their own centered section.
 - Reset to defaults and drag-and-drop image input.
 - Browser demo works without an app server. Local mode adds additional export formats through the Node API.
 
