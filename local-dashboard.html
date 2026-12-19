@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c0a09">
+  <title>Image to Vector</title>
+  <link rel="stylesheet" href="/assets/app-BBzcQu3P.css">
+  <style>
+    :root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#0c0a09;color:#e7e5e4;font-family:Inter,ui-sans-serif,system-ui,sans-serif}button,input,select{font:inherit}button,a,.drop{transition:all .18s ease}.wrap{width:min(1120px,calc(100% - 32px));margin:auto}.top{height:68px;border-bottom:1px solid #ffffff16;display:flex;align-items:center;justify-content:space-between}.brand{font-weight:800;font-size:20px;color:#fbbf24;text-decoration:none}.brand span{color:#f5f5f4}.pill{font-size:12px;color:#a8a29e;border:1px solid #ffffff20;border-radius:99px;padding:7px 12px}.hero{text-align:center;padding:46px 0 28px}.hero h1{font-size:clamp(30px,5vw,48px);margin:0 0 12px;color:#f9af51}.hero p{color:#a8a29e;margin:0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}.card{background:#141210;border:1px solid #ffffff17;border-radius:18px;padding:22px}.card h2{font-size:17px;margin:0 0 16px}.drop{display:flex;min-height:230px;border:2px dashed #ffffff2b;border-radius:14px;align-items:center;justify-content:center;text-align:center;cursor:pointer;padding:24px;color:#d6d3d1}.drop:hover,.drop.over{border-color:#f59e0b;background:#ffffff08}.drop strong{display:block;margin:10px 0 5px}.drop small{color:#a8a29e}.drop input{display:none}.thumb{max-width:100%;max-height:220px;object-fit:contain;border-radius:10px}.controls{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:18px}.control label{display:flex;justify-content:space-between;font-size:13px;color:#c7c1ba;margin-bottom:8px}.control input{width:100%;accent-color:#f59e0b}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}.btn{border:1px solid #ffffff24;border-radius:10px;background:#ffffff0a;color:#eee;padding:11px 15px;cursor:pointer;text-decoration:none}.btn:hover{background:#ffffff18}.primary{background:#c76d13;border-color:#e89427;color:white;font-weight:700}.primary:hover{background:#e08017}.btn:disabled{opacity:.45;cursor:not-allowed}.result{height:340px;border:1px solid #ffffff18;border-radius:12px;background-color:#171512;background-image:linear-gradient(45deg,#ffffff08 25%,transparent 25%),linear-gradient(-45deg,#ffffff08 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#ffffff08 75%),linear-gradient(-45deg,transparent 75%,#ffffff08 75%);background-size:22px 22px;background-position:0 0,0 11px,11px -11px,-11px 0;display:flex;align-items:center;justify-content:center;overflow:hidden}.result img{max-width:100%;max-height:100%;object-fit:contain}.empty{color:#78716c;text-align:center;padding:25px}.downloads{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.status{min-height:22px;color:#fbbf24;font-size:13px;margin-top:12px}.note{font-size:12px;color:#78716c;margin:22px 0 44px;text-align:center}.hidden{display:none!important}.preset-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.preset{padding:7px 10px;font-size:12px;border:1px solid #ffffff24;border-radius:9px;background:#ffffff08;color:#d6d3d1;cursor:pointer}.preset:hover,.preset.active{border-color:#d97706;color:#fbbf24;background:#f59e0b12}.advanced{margin-top:18px;border-top:1px solid #ffffff12;padding-top:14px}.advanced summary{cursor:pointer;color:#c7c1ba;font-size:13px}.checkrow{display:flex;align-items:center;gap:9px;color:#c7c1ba;font-size:13px;margin-top:13px}.checkrow input{accent-color:#f59e0b;width:16px;height:16px}.hint{font-size:11px;color:#78716c;margin-top:5px}.estimate{color:#a8a29e;font-size:11px;margin-top:9px}@media(max-width:760px){.grid{grid-template-columns:1fr}.hero{padding-top:32px}.controls{gap:10px}.result{height:280px}}
+  </style>
+  <style>
+    .hero{padding:24px 0 20px}.result{position:relative}.compare{position:relative;width:100%;height:100%;overflow:hidden}.compare img{position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;object-fit:contain;user-select:none;-webkit-user-drag:none}.compare.zoomed img{transform:scale(var(--zoom,1))}.before-clip{position:absolute;inset:0 auto 0 0;width:50%;overflow:hidden}.before-clip img{width:var(--compare-width,100%)}.compare-line{position:absolute;top:0;bottom:0;left:50%;width:2px;background:#fff;box-shadow:0 0 5px #0009;transform:translateX(-1px);pointer-events:none}.compare-handle{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#f59e0b;border:2px solid white;color:#21150a;font-weight:800;box-shadow:0 2px 12px #0009}.compare-range{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:none}.compare-label{position:absolute;top:12px;padding:6px 9px;border-radius:6px;background:#0c0a09bb;color:#fff;font-size:11px;pointer-events:none}.compare-label.before{left:12px}.compare-label.after{right:12px}.empty{position:absolute}.compare:focus-within .compare-handle{outline:3px solid #fbbf24;outline-offset:3px}.preview-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0;color:#a8a29e;font-size:12px}.preview-tools select{padding:6px 9px}.lens{position:absolute;z-index:6;width:190px;height:150px;border:2px solid #fff;border-radius:9px;box-shadow:0 4px 24px #000b;background-color:#171512;background-repeat:no-repeat;pointer-events:none;display:none}.lens-label{position:absolute;left:0;bottom:0;background:#0c0a0acc;color:white;font-size:10px;padding:3px 6px;border-radius:0 5px 0 0}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero"><h1>Image to Vector</h1></header>
+    <main class="grid">
+      <section class="card">
+        <h2>Source image</h2>
+        <label id="drop" class="drop"><span><span style="font-size:30px">⇧</span><strong>Choose or drop an image</strong><small>PNG, JPG, WEBP, AVIF, GIF, TIFF · Up to 10 MB</small><input id="file" type="file" accept="image/*,.avif,.gif,.tif,.tiff"></span></label>
+        <div id="sourceName" class="status"></div>
+        <div class="preset-row" aria-label="Quality presets"><button class="preset" data-preset="fast">Fast</button><button class="preset active" data-preset="balanced">Balanced</button><button class="preset" data-preset="detailed">Detailed</button><button id="resetDefaults" class="preset">Reset defaults</button></div>
+        <div class="controls">
+          <div class="control"><label for="colors">Color layers <span id="colorsValue">8</span></label><input id="colors" type="range" min="2" max="24" value="8"></div>
+          <div class="control"><label for="resolution">Trace resolution <span id="resolutionValue">900 px</span></label><input id="resolution" type="range" min="500" max="1500" step="100" value="900"></div>
+          <div class="control"><label for="smooth">Curve smoothing <span id="smoothValue">20</span></label><input id="smooth" type="range" min="1" max="100" value="20"></div>
+          <div class="control"><label for="simplify">Remove tiny details <span id="simplifyValue">2</span></label><input id="simplify" type="range" min="1" max="12" value="2"></div>
+          <div class="control"><label for="cleanup">Line cleanup <span id="cleanupValue">0</span></label><input id="cleanup" type="range" min="0" max="5" value="0"><div class="hint">Soften noisy edges before tracing.</div></div>
+        </div>
+        <details class="advanced"><summary>More color controls</summary><label class="checkrow"><input id="removeBackground" type="checkbox"> Remove the background color touching image edges</label><label class="checkrow"><input id="monochrome" type="checkbox"> Trace in grayscale</label><div class="control" style="margin-top:14px"><label for="paletteMode">Palette selection</label><select id="paletteMode" class="btn" style="width:100%"><option value="balanced">Balanced · keep common colors</option><option value="vivid">Vivid · favor distinct colors</option></select><div class="hint">Vivid mode spends more layers on colors that look different.</div></div></details>
+        <div id="estimate" class="estimate">8 color layers · 900 px tracing</div>
+        <div class="actions"><button id="trace" class="btn primary" disabled>Trace image</button><button id="sample" class="btn">Load random sample</button></div>
+        <div id="status" class="status" role="status" aria-live="polite"></div>
+      </section>
+      <section class="card">
+        <h2>Vector preview</h2>
+        <div id="result" class="result"><div id="empty" class="empty">Your vector preview will appear here</div><div id="compare" class="compare hidden"><img id="afterImage" alt="Vector result"><div id="beforeClip" class="before-clip"><img id="beforeImage" alt="Original image"></div><div id="compareLine" class="compare-line"><span class="compare-handle">&#8596;</span></div><span class="compare-label before">BEFORE</span><span class="compare-label after">AFTER</span><div id="lens" class="lens"><span class="lens-label">3x vector detail</span></div><input id="compareSlider" class="compare-range" type="range" min="0" max="100" value="50" aria-label="Compare original and vector result"></div></div>
+        <div class="preview-tools"><label for="previewZoom">Preview zoom</label><select id="previewZoom" class="btn"><option value="1">Fit</option><option value="1.5">1.5x</option><option value="2">2x</option><option value="3">3x</option></select><span>Hover over the preview for a 3x detail box</span></div>
+        <div id="downloads" class="downloads hidden">
+          <button class="btn primary" data-format="svg">Download SVG</button>
+          <button class="btn" data-format="pdf">PDF</button><button class="btn" data-format="png">PNG</button>
+          <button class="btn" data-format="jpg">JPG</button><button class="btn" data-format="webp">WEBP</button>
+          <button class="btn" data-format="tiff">TIFF</button><button class="btn" data-format="svgz">SVGZ</button>
+          <button class="btn" data-format="eps">EPS</button><button class="btn" data-format="dxf">DXF</button>
+          <a id="zip" class="btn" download="vector-result.zip">ZIP</a>
+        </div>
+      </section>
+    </main>
+    <p class="note">Local vector tracing is fast; higher detail settings take longer and cannot restore details missing from the source.</p>
+  </div>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const fileInput = $('file');
+    const drop = $('drop');
+    let selectedFile = null;
+    let activeJob = null;
+    let previewUrl = null;
+    let originalUrl = null;
+    const setStatus = (message, error = false) => { $('status').textContent = message; $('status').style.color = error ? '#f87171' : '#fbbf24'; };
+    function choose(file) {
+      if (!file) return;
+      if (!file.type.startsWith('image/')) { setStatus('Choose a supported image file.', true); return; }
+      if (file.size > 10 * 1024 * 1024) { setStatus('Images must be 10 MB or smaller.', true); return; }
+      selectedFile = file; activeJob = null; $('trace').disabled = false;
+      if (originalUrl) URL.revokeObjectURL(originalUrl);
+      originalUrl = URL.createObjectURL(file);
+      $('sourceName').textContent = `${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} MB`;
+      $('drop').innerHTML = `<span><img class="thumb" src="${originalUrl}" alt="Selected source image"><strong>${file.name.replace(/[&<>"']/g, '')}</strong><small>Click to choose a different image</small></span><input id="file" type="file" accept="image/*,.avif,.gif,.tif,.tiff">`;
+      $('file').addEventListener('change', (event) => choose(event.target.files[0]));
+      $('downloads').classList.add('hidden'); setStatus('');
+    }
+    fileInput.addEventListener('change', (event) => choose(event.target.files[0]));
+    drop.addEventListener('dragover', (event) => { event.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+    drop.addEventListener('drop', (event) => { event.preventDefault(); drop.classList.remove('over'); choose(event.dataTransfer.files[0]); });
+    const presets = { fast: { colors: 5, resolution: 600, smooth: 40, simplify: 5, cleanup: 0 }, balanced: { colors: 8, resolution: 900, smooth: 20, simplify: 2, cleanup: 0 }, detailed: { colors: 18, resolution: 1400, smooth: 10, simplify: 1, cleanup: 1 } };
+    function refreshControls() {
+      $('colorsValue').textContent = $('colors').value;
+      $('resolutionValue').textContent = `${$('resolution').value} px`;
+      $('smoothValue').textContent = $('smooth').value;
+      $('simplifyValue').textContent = $('simplify').value;
+      $('cleanupValue').textContent = $('cleanup').value;
+      $('estimate').textContent = `${$('colors').value} color layers · ${$('resolution').value}px tracing · more layers and pixels take longer`;
+      document.querySelectorAll('.preset').forEach((button) => button.classList.remove('active'));
+    }
+    for (const id of ['colors','resolution','smooth','simplify','cleanup']) $(id).addEventListener('input', refreshControls);
+    document.querySelectorAll('[data-preset]').forEach((button) => button.addEventListener('click', () => {
+      for (const [id, value] of Object.entries(presets[button.dataset.preset])) $(id).value = value;
+      refreshControls(); button.classList.add('active');
+    }));
+    $('resetDefaults').addEventListener('click', () => {
+      for (const [id, value] of Object.entries(presets.balanced)) $(id).value = value;
+      $('paletteMode').value = 'balanced';
+      $('removeBackground').checked = false;
+      $('monochrome').checked = false;
+      $('previewZoom').value = '1';
+      $('compareSlider').value = '50';
+      refreshControls(); document.querySelector('[data-preset="balanced"]').classList.add('active');
+      setPreviewZoom('1'); updateCompare('50');
+    });
+    function applySampleSettings(settings) {
+      const controls = { quantize_k: 'colors', resolution: 'resolution', smoothing: 'smooth', simplify: 'simplify', cleanup: 'cleanup', palette_mode: 'paletteMode' };
+      for (const [key, id] of Object.entries(controls)) if (settings[key] !== undefined) $(id).value = String(settings[key]);
+      if (settings.remove_background !== undefined) $('removeBackground').checked = Boolean(settings.remove_background);
+      if (settings.monochrome !== undefined) $('monochrome').checked = Boolean(settings.monochrome);
+      refreshControls();
+    }
+    async function loadRandomSample() {
+      const button = $('sample'); button.disabled = true; setStatus('Loading a random sample...');
+      try {
+        const metadataResponse = await fetch('/api/sample');
+        if (!metadataResponse.ok) throw new Error('Could not select a sample.');
+        const sample = await metadataResponse.json();
+        const imageResponse = await fetch(sample.imageUrl);
+        if (!imageResponse.ok) throw new Error('Sample image could not be loaded.');
+        const blob = await imageResponse.blob();
+        const filename = sample.file.split('/').pop();
+        choose(new File([blob], filename, { type: blob.type || 'image/svg+xml' }));
+        applySampleSettings(sample.settings || {});
+        $('sourceName').textContent = `${sample.name} · ${sample.category}`;
+        setStatus(`${sample.description} Recommended settings loaded.`);
+      } catch (error) { setStatus(error.message || 'Could not load a sample image.', true); }
+      finally { button.disabled = false; }
+    }
+    $('sample').addEventListener('click', loadRandomSample);
+    loadRandomSample();
+    $('trace').addEventListener('click', async () => {
+      if (!selectedFile) return;
+      $('trace').disabled = true; $('downloads').classList.add('hidden'); setStatus('Tracing image…');
+      const form = new FormData(); form.append('file', selectedFile); form.append('quantize_k', $('colors').value); form.append('resolution', $('resolution').value); form.append('smoothing', $('smooth').value); form.append('simplify', $('simplify').value); form.append('cleanup', $('cleanup').value); form.append('palette_mode', $('paletteMode').value); form.append('remove_background', String($('removeBackground').checked)); form.append('monochrome', String($('monochrome').checked));
+      try {
+        const response = await fetch('/api/vectorize', { method: 'POST', body: form });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.detail || body.error || 'Trace failed.');
+        activeJob = body.jobId;
+        const image = await fetch(`/api/vectorize?job=${encodeURIComponent(activeJob)}&preview=1`);
+        if (!image.ok) throw new Error('The trace finished, but the preview could not be loaded.');
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        previewUrl = URL.createObjectURL(await image.blob());
+        $('afterImage').src = previewUrl;
+        $('beforeImage').src = originalUrl;
+        $('empty').classList.add('hidden');
+        $('compare').classList.remove('hidden');
+        const resizeCompare = () => $('beforeImage').style.width = `${$('compare').clientWidth}px`;
+        resizeCompare();
+        if (window.compareResizeObserver) window.compareResizeObserver.disconnect();
+        window.compareResizeObserver = new ResizeObserver(resizeCompare);
+        window.compareResizeObserver.observe($('compare'));
+        updateCompare($('compareSlider').value);
+        setPreviewZoom($('previewZoom').value);
+        $('zip').href = `/api/vectorize?job=${encodeURIComponent(activeJob)}`;
+        $('downloads').classList.remove('hidden'); setStatus('Trace complete. Choose an export format.');
+      } catch (error) { setStatus(error.message || 'Could not reach the local conversion service.', true); }
+      finally { $('trace').disabled = false; }
+    });
+    function updateCompare(value) {
+      $('beforeClip').style.width = `${value}%`;
+      $('compareLine').style.left = `${value}%`;
+    }
+    $('compareSlider').addEventListener('input', (event) => updateCompare(event.target.value));
+    function setPreviewZoom(value) {
+      const zoom = Number(value) || 1;
+      $('compare').style.setProperty('--zoom', zoom);
+      $('compare').classList.toggle('zoomed', zoom > 1);
+    }
+    $('previewZoom').addEventListener('change', (event) => setPreviewZoom(event.target.value));
+    $('compare').addEventListener('pointermove', (event) => {
+      if (event.pointerType === 'touch' || !$('afterImage').naturalWidth) return;
+      const stage = $('compare').getBoundingClientRect();
+      const x = event.clientX - stage.left; const y = event.clientY - stage.top;
+      const lens = $('lens'); const lensWidth = lens.offsetWidth; const lensHeight = lens.offsetHeight;
+      const left = Math.max(0, Math.min(stage.width - lensWidth, x + 14));
+      const top = Math.max(0, Math.min(stage.height - lensHeight, y + 14));
+      lens.style.left = `${left}px`; lens.style.top = `${top}px`;
+      const zoom = 3 * (Number($('previewZoom').value) || 1);
+      const fit = Math.min(stage.width / $('afterImage').naturalWidth, stage.height / $('afterImage').naturalHeight);
+      const scale = fit * zoom;
+      const imageWidth = $('afterImage').naturalWidth * scale; const imageHeight = $('afterImage').naturalHeight * scale;
+      const offsetX = (stage.width - imageWidth) / 2; const offsetY = (stage.height - imageHeight) / 2;
+      lens.style.backgroundImage = `url("${previewUrl}")`;
+      lens.style.backgroundSize = `${imageWidth * 3}px ${imageHeight * 3}px`;
+      lens.style.backgroundPosition = `${lensWidth / 2 - (x - offsetX) * 3}px ${lensHeight / 2 - (y - offsetY) * 3}px`;
+      lens.style.display = 'block';
+    });
+    $('compare').addEventListener('pointerleave', () => $('lens').style.display = 'none');
+    $('downloads').addEventListener('click', async (event) => {
+      const button = event.target.closest('[data-format]'); if (!button || !activeJob) return;
+      const format = button.dataset.format; button.disabled = true; setStatus(`Preparing ${format.toUpperCase()}…`);
+      try {
+        const response = await fetch('/api/convert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jobId: activeJob, format }) });
+        if (!response.ok) { const result = await response.json().catch(() => ({})); throw new Error(result.error || 'Export failed.'); }
+        const url = URL.createObjectURL(await response.blob()); const anchor = document.createElement('a'); anchor.href = url; anchor.download = `vectorized.${format}`; anchor.click(); URL.revokeObjectURL(url); setStatus(`${format.toUpperCase()} downloaded.`);
+      } catch (error) { setStatus(error.message, true); }
+      finally { button.disabled = false; }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+{
+  "name": "img2svg",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "pages:dev": "npx wrangler@4.176.0 pages dev docs",
+    "pages:deploy": "npx wrangler@4.176.0 pages deploy docs --project-name img2svg"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "jszip": "^3.10.1",
+    "multer": "^2.0.2",
+    "pdfkit": "^0.17.2",
+    "potrace": "^2.1.8",
+    "sharp": "^0.35.6",
+    "svg-path-parser": "^1.1.0",
+    "svg-to-pdfkit": "^0.1.8"
+  }
+}
