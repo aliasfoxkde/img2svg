@@ -195,24 +195,16 @@ async function traceLikeBackup(imageData, { colors, simplify, smoothing, palette
 }
 
 async function decodeImageFile(file) {
-  const isSvg = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
-  if (!isSvg && typeof createImageBitmap === 'function') {
-    try {
-      const bitmap = await createImageBitmap(file);
-      return {
-        width: bitmap.width,
-        height: bitmap.height,
-        draw: (context, width, height) => context.drawImage(bitmap, 0, 0, width, height),
-        close: () => bitmap.close()
-      };
-    } catch {}
-  }
-
   const url = URL.createObjectURL(file);
   const image = new Image();
-  image.src = url;
   try {
-    await image.decode();
+    await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Image decoding timed out. Try a smaller image or save it as PNG or JPEG.')), 15000);
+      image.onload = () => { clearTimeout(timeout); resolve(); };
+      image.onerror = () => { clearTimeout(timeout); reject(new Error('The source image could not be decoded. Try a PNG, JPEG, or WebP image.')); };
+      image.src = url;
+    });
+    if (!image.naturalWidth || !image.naturalHeight) throw new Error('The source image has invalid dimensions.');
     return {
       width: image.naturalWidth,
       height: image.naturalHeight,

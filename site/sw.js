@@ -1,4 +1,4 @@
-const CACHE = 'img2svg-shell-v8';
+const CACHE = 'img2svg-shell-v9';
 const SHELL = ['./', './index.html', './app.js', './manifest.webmanifest', './icon.svg', './assets/app-BBzcQu3P.css', './fonts/pixelify-sans-latin.woff2', './samples/manifest.json', './vendor/potrace-wasm.js', './vendor/potrace-wasm-LICENSE.txt', './vendor/jszip.min.js', './vendor/jspdf.umd.min.js', './vendor/svg2pdf.umd.min.js'];
 
 self.addEventListener('install', (event) => {
