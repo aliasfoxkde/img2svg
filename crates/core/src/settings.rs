@@ -51,6 +51,18 @@ pub struct Settings {
     pub monochrome: bool,
     #[serde(default)]
     pub tracer: Tracer,
+    /// Close gaps up to this many pixels before tracing.
+    #[serde(default)]
+    pub connect_lines: u8,
+    /// Grow (+) or shrink (-) every traced layer, in pixels.
+    #[serde(default)]
+    pub line_thickness: i8,
+    /// Drop traced subpaths smaller than this many square pixels.
+    #[serde(default)]
+    pub min_area: u32,
+    /// Coordinate rounding: 0 keeps the default, 1 rounds to 0.1 px, 2 to 1 px.
+    #[serde(default)]
+    pub precision: u8,
 }
 
 impl Default for Settings {
@@ -65,6 +77,10 @@ impl Default for Settings {
             remove_background: false,
             monochrome: false,
             tracer: Tracer::default(),
+            connect_lines: 0,
+            line_thickness: 0,
+            min_area: 0,
+            precision: 0,
         }
     }
 }
@@ -82,6 +98,10 @@ impl Settings {
             remove_background: self.remove_background,
             monochrome: self.monochrome,
             tracer: self.tracer,
+            connect_lines: self.connect_lines.clamp(0, 4),
+            line_thickness: self.line_thickness.clamp(-3, 3),
+            min_area: self.min_area.clamp(0, 50),
+            precision: self.precision.min(2),
         }
     }
 }

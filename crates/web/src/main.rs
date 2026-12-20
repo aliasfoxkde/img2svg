@@ -400,6 +400,10 @@ fn App() -> impl IntoView {
     let smooth = RwSignal::new(20u8);
     let simplify = RwSignal::new(2u8);
     let cleanup = RwSignal::new(0u8);
+    let connect_lines = RwSignal::new(0u8);
+    let line_thickness = RwSignal::new(0i8);
+    let min_area = RwSignal::new(0u32);
+    let precision = RwSignal::new(0u8);
     let vivid = RwSignal::new(false);
     let remove_background = RwSignal::new(false);
     let monochrome = RwSignal::new(false);
@@ -514,6 +518,10 @@ fn App() -> impl IntoView {
         smooth.set(settings.smoothing);
         simplify.set(settings.simplify);
         cleanup.set(settings.cleanup);
+        connect_lines.set(settings.connect_lines);
+        line_thickness.set(settings.line_thickness);
+        min_area.set(settings.min_area);
+        precision.set(settings.precision);
         vivid.set(settings.palette_mode == PaletteMode::Vivid);
         remove_background.set(settings.remove_background);
         monochrome.set(settings.monochrome);
@@ -567,6 +575,36 @@ fn App() -> impl IntoView {
         refresh_edits();
     };
 
+    let delete_layer = move |original: [u8; 3]| {
+        if let Some(base) = base_svg.get_untracked() {
+            let updated = img2svg_core::svg::map_path_fills(&base, |color| {
+                if color == original {
+                    None
+                } else {
+                    Some(color)
+                }
+            });
+            base_svg.set(Some(updated));
+            layers.update(|list| list.retain(|layer| layer.original != original));
+            refresh_edits();
+        }
+    };
+
+    let merge_layer = move |from: [u8; 3], into: [u8; 3]| {
+        if let Some(base) = base_svg.get_untracked() {
+            let updated = img2svg_core::svg::map_path_fills(&base, |color| {
+                if color == from {
+                    Some(into)
+                } else {
+                    Some(color)
+                }
+            });
+            base_svg.set(Some(updated));
+            layers.update(|list| list.retain(|layer| layer.original != from));
+            refresh_edits();
+        }
+    };
+
     let reset_edits = move || {
         brightness.set(100);
         contrast.set(100);
@@ -587,6 +625,10 @@ fn App() -> impl IntoView {
         smoothing: smooth.get_untracked(),
         simplify: simplify.get_untracked(),
         cleanup: cleanup.get_untracked(),
+        connect_lines: connect_lines.get_untracked(),
+        line_thickness: line_thickness.get_untracked(),
+        min_area: min_area.get_untracked(),
+        precision: precision.get_untracked(),
         palette_mode: if vivid.get_untracked() {
             PaletteMode::Vivid
         } else {
@@ -621,10 +663,11 @@ fn App() -> impl IntoView {
     };
 
     let save_history = move |name: String, svg: String| {
-        if svg.len() > 750_000 {
+        if svg.is_empty() || svg.len() > 2_000_000 {
             return;
         }
         let mut items = read_history();
+        items.retain(|item| item.svg != svg);
         items.insert(
             0,
             HistoryItem {
@@ -633,7 +676,7 @@ fn App() -> impl IntoView {
                 svg,
             },
         );
-        items.truncate(8);
+        items.truncate(12);
         while items.iter().map(|item| item.svg.len()).sum::<usize>() > 3_000_000 {
             items.pop();
         }
@@ -829,7 +872,10 @@ fn App() -> impl IntoView {
         match export(&svg, format, export_scale.get_untracked()) {
             Ok(bytes) => {
                 if let Ok(blob) = blob_from_bytes(&bytes, format.mime()) {
-                    download_blob(&blob, &format!("vectorized.{}", format.extension()));
+                    download_blob(
+                        &blob,
+                        &format!("{}_IMG2SVG.{}", download_stamp(), format.extension()),
+                    );
                     status.set((
                         format!("{} downloaded.", format.extension().to_uppercase()),
                         false,
@@ -972,6 +1018,10 @@ fn App() -> impl IntoView {
         vivid.set(false);
         remove_background.set(false);
         monochrome.set(false);
+        connect_lines.set(0);
+        line_thickness.set(0);
+        min_area.set(0);
+        precision.set(0);
         zoom.set("1".to_string());
         compare_value.set(50);
         set_zoom(1.0);
@@ -1074,16 +1124,11 @@ fn App() -> impl IntoView {
                         </div>
                     </div>
                     <details class="advanced">
-                        <summary>"More color controls"</summary>
+                        <summary>"Color controls"</summary>
                         <label class="checkrow">
                             <input id="removeBackground" type="checkbox" prop:checked=move || remove_background.get()
                                 on:change=move |event| { if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) { remove_background.set(web_sys::HtmlInputElement::checked(&input)); } }/>
                             " Remove the background color touching image edges"
-                        </label>
-                        <label class="checkrow">
-                            <input id="monochrome" type="checkbox" prop:checked=move || monochrome.get()
-                                on:change=move |event| { if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) { monochrome.set(web_sys::HtmlInputElement::checked(&input)); } }/>
-                            " Trace in grayscale"
                         </label>
                         <div class="control" style="margin-top:14px">
                             <label for="tracer">"Tracer"</label>
@@ -1129,11 +1174,6 @@ fn App() -> impl IntoView {
                 </section>
                 <section class="card">
                     <h2>"Vector preview"</h2>
-                    <div class="preview-tabs">
-                        <button class="preset" type="button" on:click=move |_| history_open.update(|open| *open = !*open)>
-                            "History " <span class="history-count">{move || history.get().len()}</span>
-                        </button>
-                    </div>
                     <div class="preview-shell">
                     <div id="result" class="result">
                         <div id="empty" class="empty" class:hidden=move || preview_url.get().is_some()>"Your vector preview will appear here"</div>
@@ -1179,6 +1219,11 @@ fn App() -> impl IntoView {
                             <option value="3">"3x"</option>
                         </select>
                         <span>"Hover over the preview for a 3x detail box"</span>
+                        <button id="historyToggle" class="preset history-toggle" type="button" aria-controls="historyDrawer" aria-expanded=move || history_open.get().to_string()
+                            on:click=move |_| history_open.update(|open| *open = !*open)>
+                            "History"
+                            <span class="history-badge">{move || if history.get().is_empty() { String::new() } else { history.get().len().to_string() }}</span>
+                        </button>
                     </div>
                     <div id="downloads" class="downloads" class:hidden=move || !downloads_visible.get()>
                         <div class="export-row">
@@ -1216,9 +1261,47 @@ fn App() -> impl IntoView {
                         </section>
                     </div>
                     <details class="advanced">
-                        <summary>"Color layers and post-processing"</summary>
-                        <p class="hint">"Edits recolor the vector preview and are included in every export."</p>
+                        <summary>"Line polish"</summary>
+                        <p class="hint">"Morphological cleanup of each traced layer (Potrace)."</p>
                         <div class="controls">
+                            <div class="control">
+                                <label for="connectLines">"Connect lines " <span id="connectLinesValue">{move || format!("{} px", connect_lines.get())}</span></label>
+                                <input id="connectLines" type="range" min="0" max="4" prop:value=move || connect_lines.get().to_string()
+                                    on:input=move |event| { if let Some(value) = range_input(event) { connect_lines.set(value as u8); preset.set(String::new()); } }/>
+                                <div class="hint">"Bridges gaps and broken strokes before tracing."</div>
+                            </div>
+                            <div class="control">
+                                <label for="lineThickness">"Line thickness " <span id="lineThicknessValue">{move || format!("{:+}", line_thickness.get())}</span></label>
+                                <input id="lineThickness" type="range" min="-3" max="3" prop:value=move || line_thickness.get().to_string()
+                                    on:input=move |event| { if let Some(value) = range_input(event) { line_thickness.set(value as i32 as i8); preset.set(String::new()); } }/>
+                                <div class="hint">"Thicken or thin every traced layer."</div>
+                            </div>
+                        </div>
+                    </details>
+                    <details class="advanced">
+                        <summary>"Post-processing"</summary>
+                        <p class="hint">"Clean the traced paths and adjust colors. Edits are included in every export."</p>
+                        <div class="controls">
+                            <div class="control">
+                                <label for="minArea">"Remove specks " <span id="minAreaValue">{move || if min_area.get() == 0 { "off".to_string() } else { format!("< {} px²", min_area.get()) }}</span></label>
+                                <input id="minArea" type="range" min="0" max="50" prop:value=move || min_area.get().to_string()
+                                    on:input=move |event| { if let Some(value) = range_input(event) { min_area.set(value); } }/>
+                                <div class="hint">"Drops traced shapes smaller than this area."</div>
+                            </div>
+                            <div class="control">
+                                <label for="precision">"Coordinate precision"</label>
+                                <select id="precision" class="btn" prop:value=move || precision.get().to_string()
+                                    on:change=move |event| {
+                                        if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
+                                            precision.set(web_sys::HtmlSelectElement::value(&select).parse().unwrap_or(0));
+                                        }
+                                    }>
+                                    <option value="0">"Keep full detail"</option>
+                                    <option value="1">"0.1 px"</option>
+                                    <option value="2">"1 px"</option>
+                                </select>
+                                <div class="hint">"Rounding shrinks the file and smooths jitter."</div>
+                            </div>
                             <div class="control">
                                 <label for="brightness">"Brightness " <span id="brightnessValue">{move || format!("{}%", brightness.get())}</span></label>
                                 <input id="brightness" type="range" min="0" max="200" prop:value=move || brightness.get().to_string()
@@ -1245,6 +1328,10 @@ fn App() -> impl IntoView {
                                     }/>
                             </div>
                         </div>
+                    </details>
+                    <details class="advanced">
+                        <summary>"Color layers"</summary>
+                        <p class="hint">"Recolor, hide, merge or remove each traced color."</p>
                         <div class="history-list" style="margin-top:10px">
                             <For each=move || layers.get() key=|layer| layer.original children=move |layer| {
                                 let original = layer.original;
@@ -1275,16 +1362,32 @@ fn App() -> impl IntoView {
                                                 }
                                             }/>
                                         <span class="history-title">{hex_label.clone()}</span>
+                                        <select class="btn" style="width:auto;max-width:118px;margin-left:auto" aria-label="Merge color into"
+                                            on:change=move |event| {
+                                                if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
+                                                    if let Some(into) = parse_color(&web_sys::HtmlSelectElement::value(&select)) {
+                                                        merge_layer(original, into);
+                                                    }
+                                                }
+                                            }>
+                                            <option value="">"Merge into…"</option>
+                                            {move || layers.get().into_iter().filter(|layer| layer.original != original).map(|layer| {
+                                                let value = format!("#{:02x}{:02x}{:02x}", layer.original[0], layer.original[1], layer.original[2]);
+                                                let label = value.clone();
+                                                view! { <option value=value>{label}</option> }
+                                            }).collect_view()}
+                                        </select>
+                                        <button class="preset" type="button" aria-label="Remove color" on:click=move |_| delete_layer(original)>"×"</button>
                                     </div>
                                 }
                             }/>
                         </div>
                         <button class="preset" type="button" style="margin-top:8px" on:click=move |_| reset_edits()>"Reset color edits"</button>
                     </details>
-                    <div class="history-drawer" class:open=move || history_open.get()>
+                    <div id="historyDrawer" class="history-drawer" class:open=move || history_open.get()>
                         <div class="history-drawer-head">
-                            <strong>"Saved traces " <span class="history-count">{move || history.get().len()}</span></strong>
-                            <button class="preset" type="button" on:click=move |_| history_open.set(false)>"Close"</button>
+                            <strong>"History " <span class="history-count">{move || history.get().len()}</span></strong>
+                            <button class="history-close" type="button" aria-label="Close history" on:click=move |_| history_open.set(false)>"×"</button>
                         </div>
                         <p class="history-note">"Stored in this browser. Select an entry to restore a result."</p>
                         <div class="history-list">
@@ -1333,11 +1436,81 @@ fn App() -> impl IntoView {
     }
 }
 
+/// `YYYYMMDD_mmss` from the local clock, for export file names.
+fn download_stamp() -> String {
+    let date = js_sys::Date::new_0();
+    format!(
+        "{:04}{:02}{:02}_{:02}{:02}",
+        date.get_full_year(),
+        date.get_month() + 1,
+        date.get_date(),
+        date.get_minutes(),
+        date.get_seconds()
+    )
+}
+
 fn main() {
     console_error_panic_hook::set_once();
     if web_sys::window().is_some() {
         leptos::mount::mount_to_body(App);
     }
+}
+
+/// Dilate a mask by `radius` pixels (black is the shape).
+fn grow(mask: &[u8], width: usize, height: usize, radius: usize) -> Vec<u8> {
+    let mut out = mask.to_vec();
+    for y in 0..height {
+        for x in 0..width {
+            if mask[(y * width + x) * 4] != 0 {
+                continue;
+            }
+            let x0 = x.saturating_sub(radius);
+            let x1 = (x + radius).min(width - 1);
+            let y0 = y.saturating_sub(radius);
+            let y1 = (y + radius).min(height - 1);
+            for ny in y0..=y1 {
+                for nx in x0..=x1 {
+                    let neighbor = (ny * width + nx) * 4;
+                    out[neighbor] = 0;
+                    out[neighbor + 1] = 0;
+                    out[neighbor + 2] = 0;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Erode a mask by `radius` pixels (black is the shape).
+fn erode(mask: &[u8], width: usize, height: usize, radius: usize) -> Vec<u8> {
+    let mut out = mask.to_vec();
+    for y in 0..height {
+        for x in 0..width {
+            let offset = (y * width + x) * 4;
+            if mask[offset] != 0 {
+                continue;
+            }
+            let x0 = x.saturating_sub(radius);
+            let x1 = (x + radius).min(width - 1);
+            let y0 = y.saturating_sub(radius);
+            let y1 = (y + radius).min(height - 1);
+            let mut solid = true;
+            'scan: for ny in y0..=y1 {
+                for nx in x0..=x1 {
+                    if mask[(ny * width + nx) * 4] != 0 {
+                        solid = false;
+                        break 'scan;
+                    }
+                }
+            }
+            if !solid {
+                out[offset] = 255;
+                out[offset + 1] = 255;
+                out[offset + 2] = 255;
+            }
+        }
+    }
+    out
 }
 
 fn multiply_transform(m: [f64; 6], n: [f64; 6]) -> [f64; 6] {
@@ -1425,31 +1598,40 @@ async fn trace_with_potrace(image: RgbaImage, settings: &Settings) -> Result<Str
         &JsValue::from_f64((settings.smoothing as f64 / 100.0).clamp(0.05, 1.0)),
     );
     let mut mask = vec![255u8; prepared.width * prepared.height * 4];
+    let (width, height) = (prepared.width, prepared.height);
     let mut output = String::new();
     for (layer, color) in prepared.palette.iter().enumerate() {
         if Some(layer) == prepared.background_index {
             continue;
         }
         let pixels = &prepared.layers[layer];
+        mask.fill(255);
         for pixel in pixels {
             let offset = *pixel as usize * 4;
             mask[offset] = 0;
             mask[offset + 1] = 0;
             mask[offset + 2] = 0;
         }
+        // Each layer is smoothed on its own, so neighboring contours drift
+        // apart and leave transparent seams. Grow every mask by two pixels:
+        // the later layer then paints over the earlier one.
+        let mut layer_mask = grow(&mask, width, height, 2);
+        if settings.connect_lines > 0 {
+            let radius = settings.connect_lines as usize;
+            layer_mask = erode(&grow(&layer_mask, width, height, radius), width, height, radius);
+        }
+        match settings.line_thickness {
+            thickness if thickness > 0 => layer_mask = grow(&layer_mask, width, height, thickness as usize),
+            thickness if thickness < 0 => layer_mask = erode(&layer_mask, width, height, (-thickness) as usize),
+            _ => {}
+        }
         let layer_svg = potrace_mask(
-            &mask,
+            &layer_mask,
             prepared.width as u32,
             prepared.height as u32,
             &options,
         )
         .await?;
-        for pixel in pixels {
-            let offset = *pixel as usize * 4;
-            mask[offset] = 255;
-            mask[offset + 1] = 255;
-            mask[offset + 2] = 255;
-        }
         let matrix = potrace_transform(&layer_svg).unwrap_or([
             0.1,
             0.0,
@@ -1494,19 +1676,29 @@ pub async fn trace_image(
         .map_err(|error| JsValue::from_str(&error.to_string()))?;
     let image = RgbaImage::new(width as usize, height as usize, data.to_vec())
         .map_err(|error| JsValue::from_str(&error.to_string()))?;
-    if settings.tracer == img2svg_core::settings::Tracer::Potrace {
+    let svg = if settings.tracer == img2svg_core::settings::Tracer::Potrace {
         match trace_with_potrace(image.clone(), &settings).await {
             Ok(svg) => {
                 web_sys::console::log_1(&"img2svg: traced with potrace".into());
-                return Ok(svg);
+                svg
             }
             Err(error) => {
                 web_sys::console::warn_1(&format!("img2svg: potrace failed: {error}").into());
+                web_sys::console::log_1(&"img2svg: traced with vtracer".into());
+                img2svg_core::vectorize(image, &settings)
+                    .map(|traced| traced.svg)
+                    .map_err(|error| JsValue::from_str(&error.to_string()))?
             }
         }
-    }
-    web_sys::console::log_1(&"img2svg: traced with vtracer".into());
-    img2svg_core::vectorize(image, &settings)
-        .map(|traced| traced.svg)
-        .map_err(|error| JsValue::from_str(&error.to_string()))
+    } else {
+        web_sys::console::log_1(&"img2svg: traced with vtracer".into());
+        img2svg_core::vectorize(image, &settings)
+            .map(|traced| traced.svg)
+            .map_err(|error| JsValue::from_str(&error.to_string()))?
+    };
+    Ok(img2svg_core::svg::clean_paths(
+        &svg,
+        settings.min_area as f64,
+        settings.precision,
+    ))
 }

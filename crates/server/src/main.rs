@@ -297,7 +297,7 @@ async fn vectorize_result(
                 (header::CONTENT_TYPE, "image/svg+xml; charset=utf-8"),
                 (
                     header::CONTENT_DISPOSITION,
-                    "inline; filename=\"vectorized.svg\"",
+                    &format!("inline; filename=\"{}_IMG2SVG.svg\"", date_stamp()),
                 ),
             ],
             job.svg.clone(),
@@ -310,7 +310,7 @@ async fn vectorize_result(
                 (header::CONTENT_TYPE, "image/svg+xml; charset=utf-8"),
                 (
                     header::CONTENT_DISPOSITION,
-                    "attachment; filename=\"vectorized.svg\"",
+                    &format!("attachment; filename=\"{}_IMG2SVG.svg\"", date_stamp()),
                 ),
             ],
             job.svg.clone(),
@@ -325,7 +325,7 @@ async fn vectorize_result(
             (header::CONTENT_TYPE, "application/zip"),
             (
                 header::CONTENT_DISPOSITION,
-                "inline; filename=\"vectorized.zip\"",
+                &format!("inline; filename=\"{}_IMG2SVG.zip\"", date_stamp()),
             ),
         ],
         job.result.clone(),
@@ -359,7 +359,11 @@ async fn convert(State(state): State<AppState>, Json(body): Json<ConvertRequest>
                 (header::CONTENT_TYPE, format.mime()),
                 (
                     header::CONTENT_DISPOSITION,
-                    &format!("attachment; filename=\"vectorized.{}\"", format.extension()),
+                    &format!(
+                        "attachment; filename=\"{}_IMG2SVG.{}\"",
+                        date_stamp(),
+                        format.extension()
+                    ),
                 ),
             ],
             bytes,
@@ -367,6 +371,32 @@ async fn convert(State(state): State<AppState>, Json(body): Json<ConvertRequest>
             .into_response(),
         Err(error) => fail(StatusCode::BAD_REQUEST, &error.to_string()),
     }
+}
+
+/// `YYYYMMDD_mmss` in UTC, matching the browser's export names.
+fn date_stamp() -> String {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    let days = (seconds / 86_400) as i64;
+    let rem = seconds % 86_400;
+    let (year, month, day) = civil_from_days(days);
+    format!("{:04}{:02}{:02}_{:02}{:02}", year, month, day, rem / 60, rem % 60)
+}
+
+/// Howard Hinnant's days-to-civil-date algorithm.
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if month <= 2 { y + 1 } else { y }, month, day)
 }
 
 async fn track() -> StatusCode {

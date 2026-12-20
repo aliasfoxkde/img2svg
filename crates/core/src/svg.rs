@@ -368,6 +368,162 @@ pub fn transform_path_data(data: &str, matrix: [f64; 6]) -> Result<String> {
     Ok(out)
 }
 
+/// Drop subpaths whose area is below `min_area` square pixels and round
+/// coordinates: `precision` 0 keeps the default output, 1 rounds to a tenth
+/// of a pixel, 2 to whole pixels.
+pub fn clean_paths(svg: &str, min_area: f64, precision: u8) -> String {
+    if min_area <= 0.0 && precision == 0 {
+        return svg.to_string();
+    }
+    let mut out = String::with_capacity(svg.len());
+    let mut rest = svg;
+    while let Some(start) = rest.find("<path") {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let end = rest
+            .find("/>")
+            .map(|at| at + 2)
+            .or_else(|| rest.find('>').map(|at| at + 1))
+            .unwrap_or(rest.len());
+        let tag = &rest[..end];
+        let data = attributes(tag)
+            .iter()
+            .find(|(key, _)| *key == "d")
+            .map(|(_, value)| value.to_string());
+        match data.map(|data| parse_path(&data)) {
+            Some(Ok(segments)) => {
+                let kept = keep_large_subpaths(&segments, min_area);
+                let text = emit_segments(&kept, precision);
+                out.push_str(&replace_attribute(tag, "d", &text));
+            }
+            _ => out.push_str(tag),
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn keep_large_subpaths(segments: &[Segment], min_area: f64) -> Vec<Segment> {
+    let mut kept = Vec::with_capacity(segments.len());
+    let mut points: Vec<(f64, f64)> = Vec::new();
+    let mut start = (0.0, 0.0);
+    let mut flush = |kept: &mut Vec<Segment>, current: &mut Vec<Segment>, points: &mut Vec<(f64, f64)>| {
+        if current.is_empty() {
+            return;
+        }
+        if min_area <= 0.0 || polygon_area(points) >= min_area {
+            kept.append(current);
+        }
+        points.clear();
+    };
+    let mut current: Vec<Segment> = Vec::new();
+    for segment in segments {
+        match segment {
+            Segment::Move { x, y } => {
+                if !current.is_empty() {
+                    flush(&mut kept, &mut current, &mut points);
+                }
+                start = (*x, *y);
+                points.push(start);
+            }
+            Segment::Line { x, y } => points.push((*x, *y)),
+            Segment::Cubic { x, y, .. } => points.push((*x, *y)),
+            Segment::Close => points.push(start),
+        }
+        current.push(segment.clone());
+    }
+    flush(&mut kept, &mut current, &mut points);
+    kept
+}
+
+fn polygon_area(points: &[(f64, f64)]) -> f64 {
+    let mut sum = 0.0;
+    for (index, (x, y)) in points.iter().enumerate() {
+        let (nx, ny) = points[(index + 1) % points.len()];
+        sum += x * ny - nx * y;
+    }
+    (sum / 2.0).abs()
+}
+
+fn emit_segments(segments: &[Segment], precision: u8) -> String {
+    let round = |value: f64| match precision {
+        1 => (value * 10.0).round() / 10.0,
+        2 => value.round(),
+        _ => value,
+    };
+    let number = |value: f64| format_number(round(value));
+    let mut out = String::new();
+    for segment in segments {
+        match segment {
+            Segment::Move { x, y } => out.push_str(&format!("M{} {}", number(*x), number(*y))),
+            Segment::Line { x, y } => out.push_str(&format!("L{} {}", number(*x), number(*y))),
+            Segment::Cubic { x1, y1, x2, y2, x, y } => out.push_str(&format!(
+                "C{} {} {} {} {} {}",
+                number(*x1),
+                number(*y1),
+                number(*x2),
+                number(*y2),
+                number(*x),
+                number(*y)
+            )),
+            Segment::Close => out.push('Z'),
+        }
+    }
+    out
+}
+
+fn replace_attribute(tag: &str, name: &str, value: &str) -> String {
+    let needle = format!("{name}=\"");
+    let Some(index) = tag.find(&needle) else {
+        return tag.to_string();
+    };
+    let start = index + needle.len();
+    let end = start + tag[start..].find('"').unwrap_or(0);
+    format!("{}{}=\"{value}\"{}", &tag[..index], name, &tag[end..])
+}
+
+/// Rewrite `<path>` fills through `map`: `Some(color)` recolors, `None` drops
+/// the path. Everything else in the document is kept as is.
+pub fn map_path_fills(svg: &str, map: impl Fn([u8; 3]) -> Option<[u8; 3]>) -> String {
+    let mut out = String::with_capacity(svg.len());
+    let mut rest = svg;
+    while let Some(start) = rest.find("<path") {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let end = rest
+            .find("/>")
+            .map(|at| at + 2)
+            .or_else(|| rest.find('>').map(|at| at + 1))
+            .unwrap_or(rest.len());
+        let tag = &rest[..end];
+        let color = attributes(tag)
+            .iter()
+            .find(|(key, _)| *key == "fill")
+            .and_then(|(_, value)| parse_color(value));
+        match color {
+            Some(from) => {
+                if let Some(to) = map(from) {
+                    out.push_str(&replace_fill(tag, &format!("#{:02x}{:02x}{:02x}", to[0], to[1], to[2])));
+                }
+            }
+            None => out.push_str(tag),
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn replace_fill(tag: &str, hex: &str) -> String {
+    let Some(index) = tag.find("fill=\"") else {
+        return tag.to_string();
+    };
+    let start = index + "fill=\"".len();
+    let end = start + tag[start..].find('"').unwrap_or(0);
+    format!("{}fill=\"{hex}\"{}", &tag[..index], &tag[end..])
+}
+
 /// Every `<path>` `d` attribute in document order, regardless of fill.
 pub fn path_data(svg: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -617,9 +773,34 @@ mod tests {
     }
 
     #[test]
+    fn drops_small_subpaths_and_rounds_coordinates() {
+        let svg = r##"<svg><path d="M0 0 L10 0 L10 10 L0 10 ZM100 100 L101 100 L101 101 Z" fill="#ff0000"/></svg>"##;
+        let cleaned = clean_paths(svg, 5.0, 0);
+        assert!(cleaned.contains("M0 0"));
+        assert!(!cleaned.contains("M100 100"));
+        let rounded = clean_paths(
+            r##"<svg><path d="M1.234 5.678 L9.876 5.432" fill="#ff0000"/></svg>"##,
+            0.0,
+            1,
+        );
+        assert!(rounded.contains("M1.2 5.7"));
+    }
+
+    #[test]
     fn applies_an_affine_transform() {
         let shifted = transform_path_data("M10 10 L20 20", [0.1, 0.0, 0.0, -0.1, 0.0, 100.0]).unwrap();
         assert_eq!(shifted, "M1 99L2 98");
+    }
+
+    #[test]
+    fn recolors_and_drops_path_fills() {
+        let svg = r##"<svg><path d="M0 0" fill="#ff0000"/><path d="M1 1" fill="#00ff00"/></svg>"##;
+        let merged = map_path_fills(svg, |color| if color == [0, 255, 0] { Some([255, 0, 0]) } else { Some(color) });
+        assert_eq!(merged.matches(r##"fill="#ff0000""##).count(), 2);
+        let dropped = map_path_fills(svg, |color| if color == [255, 0, 0] { None } else { Some(color) });
+        assert!(dropped.contains(r##"fill="#00ff00""##));
+        assert!(!dropped.contains("#ff0000"));
+        assert_eq!(dropped.matches("<path").count(), 1);
     }
 
     #[test]
