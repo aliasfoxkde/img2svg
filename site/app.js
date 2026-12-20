@@ -19,6 +19,107 @@ let editorPalette = [];
 let activeHistoryItem = null;
 let historyEditTimer = null;
 
+const ENGINE_OPTION_DEFAULTS = { kernel: 'lanczos3', quality: 95, png_compression: 6, svg_scale: 1 };
+const ENGINE_OPTIONS_KEY = 'img2svg-engine-options-v1';
+const ENGINE_KEY = 'img2svg-engine';
+function loadEngineOptions() {
+  let stored = {};
+  try { stored = JSON.parse(localStorage.getItem(ENGINE_OPTIONS_KEY) || '{}') || {}; } catch { stored = {}; }
+  return {
+    canvas: { ...ENGINE_OPTION_DEFAULTS, ...(stored.canvas || {}) },
+    'wasm-vips': { ...ENGINE_OPTION_DEFAULTS, ...(stored['wasm-vips'] || {}) },
+  };
+}
+const engineOptions = loadEngineOptions();
+const currentEngine = () => ($('engine').value === 'wasm-vips' ? 'wasm-vips' : 'canvas');
+function saveEngineOptions() { try { localStorage.setItem(ENGINE_OPTIONS_KEY, JSON.stringify(engineOptions)); } catch {} }
+function saveEngineChoice() { try { localStorage.setItem(ENGINE_KEY, currentEngine()); } catch {} }
+function syncEngineOptionControls() {
+  const name = currentEngine(); const options = engineOptions[name];
+  $('engineOptionsFor').textContent = `for ${name}`;
+  $('resizeKernel').value = options.kernel;
+  $('rasterQuality').value = String(options.quality); $('rasterQualityValue').textContent = options.quality;
+  $('pngCompression').value = String(options.png_compression); $('pngCompressionValue').textContent = options.png_compression;
+  $('svgScale').value = String(options.svg_scale); $('svgScaleValue').textContent = options.svg_scale;
+}
+function readEngineOptionControls() {
+  const options = engineOptions[currentEngine()];
+  options.kernel = $('resizeKernel').value;
+  options.quality = Number($('rasterQuality').value);
+  options.png_compression = Number($('pngCompression').value);
+  options.svg_scale = Number($('svgScale').value);
+  saveEngineOptions(); syncEngineOptionControls();
+}
+
+let wasmEnginePromise = null;
+async function ensureCrossOriginIsolation() {
+  if (window.crossOriginIsolated) return true;
+  if (!('serviceWorker' in navigator)) return false;
+  try {
+    await navigator.serviceWorker.register('./sw.js');
+    await navigator.serviceWorker.ready;
+  } catch { return false; }
+  if (!sessionStorage.getItem('img2svg-isolation-reload')) {
+    sessionStorage.setItem('img2svg-isolation-reload', '1');
+    location.reload();
+  }
+  return false;
+}
+async function loadWasmEngine() {
+  if (!(await ensureCrossOriginIsolation())) throw new Error('wasm-vips needs a cross-origin isolated page. Reload after the service worker installs, then try again.');
+  wasmEnginePromise ??= (async () => {
+    const [{ default: Vips }, { createWasmVipsEngine }] = await Promise.all([
+      import('./vendor/wasm-vips/vips-es6.js'),
+      import('./wasm-vips-engine.mjs'),
+    ]);
+    // resvg is a side module: libvips dlopen()s it for SVG load/export.
+    return createWasmVipsEngine(() => Vips({ dynamicLibraries: ['vips-resvg.wasm'] }), { concurrency: Math.min(4, navigator.hardwareConcurrency || 4) });
+  })();
+  return wasmEnginePromise;
+}
+
+function expandToRgba(data, channels, width, height) {
+  if (channels === 4) return new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength);
+  const pixels = width * height;
+  const out = new Uint8ClampedArray(pixels * 4);
+  for (let p = 0, i = 0; p < pixels; p += 1, i += channels) {
+    if (channels === 2) { out[p * 4] = out[p * 4 + 1] = out[p * 4 + 2] = data[i]; out[p * 4 + 3] = data[i + 1]; }
+    else if (channels === 3) { out[p * 4] = data[i]; out[p * 4 + 1] = data[i + 1]; out[p * 4 + 2] = data[i + 2]; out[p * 4 + 3] = 255; }
+    else { out[p * 4] = out[p * 4 + 1] = out[p * 4 + 2] = data[i]; out[p * 4 + 3] = 255; }
+  }
+  return out;
+}
+
+async function canvasImageData(file, resolution, cleanup) {
+  const decoded = await decodeImageFile(file);
+  try {
+    const scale = Math.min(1, resolution / Math.max(decoded.width, decoded.height));
+    const width = Math.max(1, Math.round(decoded.width * scale));
+    const height = Math.max(1, Math.round(decoded.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width; canvas.height = height;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (cleanup > 0) context.filter = `blur(${Math.min(3, cleanup * 0.3) * scale}px)`;
+    decoded.draw(context, width, height);
+    context.filter = 'none';
+    return context.getImageData(0, 0, width, height);
+  } finally { decoded.close(); }
+}
+
+async function wasmImageData(file, cleanup) {
+  const engine = await loadWasmEngine();
+  const { data, info } = await engine.decodeToRaw(new Uint8Array(await file.arrayBuffer()), {
+    blurSigma: cleanup > 0 ? Math.min(3, cleanup * 0.3) : 0,
+    maxDimension: Number($('resolution').value),
+    kernel: engineOptions['wasm-vips'].kernel,
+  });
+  return new ImageData(expandToRgba(data, info.channels, info.width, info.height), info.width, info.height);
+}
+
+async function decodeToImageData(file, cleanup) {
+  return currentEngine() === 'wasm-vips' ? wasmImageData(file, cleanup) : canvasImageData(file, Number($('resolution').value), cleanup);
+}
+
 function setStatus(message, error = false) {
   $('status').textContent = message;
   $('status').style.color = error ? '#f87171' : '#fbbf24';
@@ -56,6 +157,8 @@ function choose(file) {
   $('drop').innerHTML = `<span><img class="thumb" src="${originalUrl}" alt="Selected source image"><strong>${file.name.replace(/[&<>"']/g, '')}</strong><small>Click to choose a different image</small><input id="file" type="file" accept="image/*,.avif,.gif,.tif,.tiff"></span>`;
   $('file').addEventListener('change', (event) => choose(event.target.files[0]));
   $('trace').disabled = false;
+  $('compareEngines').disabled = false;
+  $('compareReport').hidden = true;
   $('downloads').classList.add('hidden');
   $('vectorControls').classList.add('hidden');
   activeTraceSvg = null;
@@ -390,19 +493,7 @@ async function traceImage() {
   $('downloads').classList.add('hidden');
   setStatus('Tracing in your browser…');
   try {
-    const decoded = await decodeImageFile(selectedFile);
-    const scale = Math.min(1, Number($('resolution').value) / Math.max(decoded.width, decoded.height));
-    const width = Math.max(1, Math.round(decoded.width * scale));
-    const height = Math.max(1, Math.round(decoded.height * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = width; canvas.height = height;
-    const context = canvas.getContext('2d', { willReadFrequently: true });
-    const cleanup = Number($('cleanup').value);
-    if (cleanup > 0) context.filter = `blur(${Math.min(3, cleanup * 0.3) * scale}px)`;
-    decoded.draw(context, width, height);
-    context.filter = 'none';
-    decoded.close();
-    const imageData = context.getImageData(0, 0, width, height);
+    const imageData = await decodeToImageData(selectedFile, Number($('cleanup').value));
     const svg = await traceInWorker(imageData, {
       colors: Number($('colors').value),
       simplify: Number($('simplify').value),
@@ -796,11 +887,67 @@ async function exportImage(format) {
     await pdf.svg(root, { x: 0, y: 0, width, height });
     return downloadBlob(pdf.output('blob'), 'vectorized.pdf');
   }
-  const canvas = await svgCanvas(svg, format === 'jpg', Number($('exportScale').value) || 1);
+  const scale = Number($('exportScale').value) || 1;
+  if (currentEngine() === 'wasm-vips' && ['png', 'jpg', 'webp', 'tiff'].includes(format)) {
+    const engine = await loadWasmEngine();
+    const options = engineOptions['wasm-vips'];
+    const root = svgRoot(svg), { width, height } = svgSize(root);
+    const renderScale = Math.min(8, scale * options.svg_scale);
+    if (width * height * renderScale * renderScale > 64000000) throw new Error('That scale would exceed the 64 megapixel export limit. Choose a smaller scale or lower trace resolution.');
+    const bytes = await engine.svgToRaster(new TextEncoder().encode(svg), format, { quality: options.quality, svgScale: renderScale, pngCompression: options.png_compression });
+    const mime = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', tiff: 'image/tiff' }[format];
+    return downloadBlob(new Blob([bytes], { type: mime }), `vectorized.${format}`);
+  }
+  const canvas = await svgCanvas(svg, format === 'jpg', scale);
   if (format === 'tiff') return downloadBlob(tiffBlob(canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height)), 'vectorized.tiff');
   const mime = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }[format];
   if (!mime) throw new Error(`Unsupported export format: ${format}`);
   downloadBlob(await canvasBlob(canvas, mime, 0.95), `vectorized.${format}`);
+}
+
+function imageDiff(a, b) {
+  if (a.width !== b.width || a.height !== b.height) return { sameDimensions: false, canvas: [a.width, a.height], wasmVips: [b.width, b.height] };
+  let rgbTotal = 0, alphaTotal = 0, max = 0, changed = 0, significant = 0;
+  for (let i = 0; i < a.data.length; i += 4) {
+    let pixelDelta = 0;
+    for (let channel = 0; channel < 3; channel += 1) {
+      const delta = Math.abs(a.data[i + channel] - b.data[i + channel]);
+      pixelDelta = Math.max(pixelDelta, delta);
+      rgbTotal += delta;
+    }
+    const alphaDelta = Math.abs(a.data[i + 3] - b.data[i + 3]);
+    pixelDelta = Math.max(pixelDelta, alphaDelta);
+    alphaTotal += alphaDelta;
+    max = Math.max(max, pixelDelta);
+    if (pixelDelta > 0) changed += 1;
+    if (pixelDelta > 8) significant += 1;
+  }
+  const pixels = a.width * a.height;
+  return { sameDimensions: true, width: a.width, height: a.height, rgb: rgbTotal / (pixels * 3), alpha: alphaTotal / pixels, max, changed: changed / pixels, significant: significant / pixels };
+}
+
+async function compareEngines() {
+  if (!selectedFile) return;
+  const button = $('compareEngines'), report = $('compareReport');
+  button.disabled = true; report.hidden = false; report.textContent = 'Comparing engines…';
+  try {
+    const resolution = Number($('resolution').value), cleanup = Number($('cleanup').value);
+    const canvasStart = performance.now();
+    const canvas = await canvasImageData(selectedFile, resolution, cleanup);
+    const canvasMs = Math.round(performance.now() - canvasStart);
+    const wasmStart = performance.now();
+    const wasm = await wasmImageData(selectedFile, cleanup);
+    const wasmMs = Math.round(performance.now() - wasmStart);
+    const diff = imageDiff(canvas, wasm);
+    const lines = [`canvas: ${canvas.width}×${canvas.height} · ${canvasMs} ms`, `wasm-vips: ${wasm.width}×${wasm.height} · ${wasmMs} ms`];
+    if (diff.sameDimensions) lines.push(`diff: ${(diff.changed * 100).toFixed(2)}% pixels differ (${(diff.significant * 100).toFixed(2)}% by >8) · rgb ${diff.rgb.toFixed(2)} · alpha ${diff.alpha.toFixed(2)} · max ${diff.max}`);
+    else lines.push(`diff: dimensions differ · canvas ${diff.canvas.join('×')} · wasm-vips ${diff.wasmVips.join('×')}`);
+    report.textContent = lines.join('\n');
+    setStatus('Comparison complete.');
+  } catch (error) {
+    report.textContent = error.message || String(error);
+    setStatus(error.message || 'Comparison failed.', true);
+  } finally { button.disabled = false; }
 }
 
 const initialFile = $('file');
@@ -815,12 +962,24 @@ document.querySelectorAll('[data-preset]').forEach((button) => button.addEventLi
 }));
 $('resetDefaults').addEventListener('click', () => {
   for (const [id, value] of Object.entries(defaults)) $(id).value = value;
+  $('engine').value = 'canvas'; engineOptions.canvas = { ...ENGINE_OPTION_DEFAULTS }; saveEngineOptions(); saveEngineChoice(); syncEngineOptionControls();
   $('paletteMode').value = 'balanced'; $('removeBackground').checked = false; $('monochrome').checked = false;
   $('previewZoom').value = '1'; $('compareSlider').value = '50'; refreshControls();
   document.querySelector('[data-preset="balanced"]').classList.add('active'); setPreviewZoom('1'); updateCompare('50');
 });
 $('sample').addEventListener('click', loadRandomSample);
 $('trace').addEventListener('click', traceImage);
+$('compareEngines').addEventListener('click', compareEngines);
+$('engine').addEventListener('change', async () => {
+  saveEngineChoice(); syncEngineOptionControls();
+  if (currentEngine() === 'wasm-vips' && !window.crossOriginIsolated) {
+    setStatus('Enabling the WebAssembly engine…');
+    await ensureCrossOriginIsolation();
+  }
+});
+$('resizeKernel').addEventListener('change', readEngineOptionControls);
+for (const id of ['rasterQuality', 'pngCompression', 'svgScale']) $(id).addEventListener('input', readEngineOptionControls);
+$('resetEngineOptions').addEventListener('click', () => { engineOptions[currentEngine()] = { ...ENGINE_OPTION_DEFAULTS }; saveEngineOptions(); syncEngineOptionControls(); });
 $('compareSlider').addEventListener('input', (event) => updateCompare(event.target.value));
 $('previewZoom').addEventListener('change', (event) => setPreviewZoom(event.target.value));
 $('compare').addEventListener('pointermove', (event) => {
@@ -870,6 +1029,9 @@ $('clearHistory').addEventListener('click', async () => {
 });
 $('historyInfoDialog').addEventListener('click', (event) => { if (event.target === $('historyInfoDialog')) $('historyInfoDialog').close(); });
 
+try { if (localStorage.getItem(ENGINE_KEY) === 'wasm-vips') $('engine').value = 'wasm-vips'; } catch {}
+syncEngineOptionControls();
+if (currentEngine() === 'wasm-vips' && !window.crossOriginIsolated) ensureCrossOriginIsolation();
 refreshControls();
 renderHistory();
 loadRandomSample();

@@ -6,3 +6,4 @@ Browser libraries included in this directory:
 - svg2pdf.js 2.9.0: MIT. License: `licenses/svg2pdf.js.txt`.
 
 - TIFF decoder WASM (built from the Rust `image` and `tiff` crates): MIT OR Apache-2.0. Sources: `tools/tiff-decode/`.
+- wasm-vips 0.0.20 (libvips compiled to WebAssembly): wasm-vips bindings MIT; libvips LGPL-2.1-or-later, with bundled dependencies under their own licenses. Notices: `wasm-vips/THIRD-PARTY-NOTICES.md` and `wasm-vips/LICENSE`. Source: https://github.com/kleisauke/wasm-vips.

@@ -40,6 +40,7 @@ The browser Potrace WASM bundle and its GPL-2.0 license notice are vendored in `
 ## Features
 
 - Fast, balanced, and detailed presets; color depth, trace resolution, smoothing, simplification, cleanup, palette, grayscale, and edge-background controls.
+- Optional wasm-vips engine (libvips compiled to WebAssembly): opt-in in both the browser app and the local dashboard, with per-engine defaults and a Sharp-vs-wasm comparison report. Client-side use needs cross-origin isolation, which the service worker provides on static hosting. See [docs/wasm-vips-engine.md](docs/wasm-vips-engine.md).
 - Random sample artwork with recommended settings, a before/after comparison slider, zoom, and hover detail lens.
 - Browser PWA: trace history in the Vector preview tabs, with load, pop-out preview, download, and details actions. History is stored in IndexedDB and grouped by date.
 - Browser PWA: color-layer replacement and visibility controls, plus brightness, contrast, saturation, and hue post-processing carried into exports.
