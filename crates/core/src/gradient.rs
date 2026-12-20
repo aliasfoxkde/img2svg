@@ -1,16 +1,20 @@
 use crate::preprocess::RgbaImage;
 
-/// A linear gradient fitted to the whole image, in SVG user space.
+/// Shape of a detected gradient, in SVG user space.
 #[derive(Clone, Debug, PartialEq)]
-pub struct LinearGradient {
-    pub x1: f64,
-    pub y1: f64,
-    pub x2: f64,
-    pub y2: f64,
+pub enum GradientKind {
+    Linear { x1: f64, y1: f64, x2: f64, y2: f64 },
+    Radial { cx: f64, cy: f64, r: f64 },
+}
+
+/// A one-dimensional color ramp fitted to the image.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gradient {
+    pub kind: GradientKind,
     pub stops: Vec<(f64, [u8; 3])>,
 }
 
-impl LinearGradient {
+impl Gradient {
     pub fn to_svg(&self, width: u32, height: u32) -> String {
         let stops: String = self
             .stops
@@ -22,45 +26,130 @@ impl LinearGradient {
                 )
             })
             .collect();
+        let (tag, attributes) = match &self.kind {
+            GradientKind::Linear { x1, y1, x2, y2 } => (
+                "linearGradient",
+                format!(
+                    "x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\"",
+                    crate::svg::format_number(*x1),
+                    crate::svg::format_number(*y1),
+                    crate::svg::format_number(*x2),
+                    crate::svg::format_number(*y2)
+                ),
+            ),
+            GradientKind::Radial { cx, cy, r } => (
+                "radialGradient",
+                format!(
+                    "cx=\"{}\" cy=\"{}\" r=\"{}\"",
+                    crate::svg::format_number(*cx),
+                    crate::svg::format_number(*cy),
+                    crate::svg::format_number(*r)
+                ),
+            ),
+        };
         format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">\
-<defs><linearGradient id=\"gradient\" gradientUnits=\"userSpaceOnUse\" x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\">{stops}</linearGradient></defs>\
-<rect width=\"{width}\" height=\"{height}\" fill=\"url(#gradient)\"/></svg>",
-            crate::svg::format_number(self.x1),
-            crate::svg::format_number(self.y1),
-            crate::svg::format_number(self.x2),
-            crate::svg::format_number(self.y2)
+<defs><{tag} id=\"gradient\" gradientUnits=\"userSpaceOnUse\" {attributes}>{stops}</{tag}></defs>\
+<rect width=\"{width}\" height=\"{height}\" fill=\"url(#gradient)\"/></svg>"
         )
     }
 }
 
-fn solve3(matrix: [[f64; 3]; 3], rhs: [f64; 3]) -> Option<[f64; 3]> {
-    let det = |m: [[f64; 3]; 3]| {
-        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
-            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
-            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
-    };
-    let base = det(matrix);
-    if base.abs() < 1e-9 {
-        return None;
-    }
-    let mut out = [0.0; 3];
-    for column in 0..3 {
-        let mut replaced = matrix;
-        for row in 0..3 {
-            replaced[row][column] = rhs[row];
-        }
-        out[column] = det(replaced) / base;
-    }
-    Some(out)
+#[derive(Clone, Copy)]
+struct Sample {
+    x: f64,
+    y: f64,
+    color: [u8; 3],
 }
 
-/// Fit a single linear gradient across the image. Returns `None` when the
-/// image is not explained by one smooth ramp (photos, flat fills, textures).
-pub fn detect(image: &RgbaImage) -> Option<LinearGradient> {
+/// How much of the color variance is explained by binning pixels along one
+/// coordinate. 1.0 is a perfect one-dimensional ramp.
+fn score(samples: &[Sample], coordinate: impl Fn(&Sample) -> f64, bins: usize) -> Option<(f64, Vec<[u8; 3]>)> {
+    let mut min = f64::INFINITY;
+    let mut max = f64::NEG_INFINITY;
+    for sample in samples {
+        let value = coordinate(sample);
+        min = min.min(value);
+        max = max.max(value);
+    }
+    if !(max > min) {
+        return None;
+    }
+    let mut buckets: Vec<Vec<&Sample>> = vec![Vec::new(); bins];
+    for sample in samples {
+        let index = (((coordinate(sample) - min) / (max - min)) * bins as f64) as usize;
+        buckets[index.min(bins - 1)].push(sample);
+    }
+    let mut means = vec![[0.0f64; 3]; bins];
+    let mut total = [0.0f64; 3];
+    let mut count = 0usize;
+    for (bucket, mean) in buckets.iter().zip(means.iter_mut()) {
+        if bucket.is_empty() {
+            continue;
+        }
+        for sample in bucket {
+            for channel in 0..3 {
+                mean[channel] += sample.color[channel] as f64;
+            }
+        }
+        for channel in 0..3 {
+            mean[channel] /= bucket.len() as f64;
+            total[channel] += mean[channel] * bucket.len() as f64;
+        }
+        count += bucket.len();
+    }
+    for channel in total.iter_mut() {
+        *channel /= count.max(1) as f64;
+    }
+    let mut between = 0.0;
+    let mut within = 0.0;
+    for (bucket, mean) in buckets.iter().zip(means.iter()) {
+        for sample in bucket {
+            for channel in 0..3 {
+                between += (mean[channel] - total[channel]).powi(2);
+                within += (sample.color[channel] as f64 - mean[channel]).powi(2);
+            }
+        }
+    }
+    let explained = between / (between + within).max(1e-9);
+    let stops: Vec<[u8; 3]> = means
+        .iter()
+        .map(|mean| {
+            [
+                mean[0].round().clamp(0.0, 255.0) as u8,
+                mean[1].round().clamp(0.0, 255.0) as u8,
+                mean[2].round().clamp(0.0, 255.0) as u8,
+            ]
+        })
+        .collect();
+    Some((explained, stops))
+}
+
+fn sample_stops(stops: &[[u8; 3]], count: usize) -> Vec<(f64, [u8; 3])> {
+    (0..count)
+        .map(|index| {
+            let offset = index as f64 / (count - 1).max(1) as f64;
+            let source = ((offset * (stops.len() - 1) as f64).round() as usize).min(stops.len() - 1);
+            (offset, stops[source])
+        })
+        .collect()
+}
+
+fn spread(stops: &[(f64, [u8; 3])]) -> i32 {
+    let first = stops.first().map(|stop| stop.1).unwrap_or([0; 3]);
+    let last = stops.last().map(|stop| stop.1).unwrap_or([0; 3]);
+    (0..3)
+        .map(|channel| (first[channel] as i32 - last[channel] as i32).abs())
+        .max()
+        .unwrap_or(0)
+}
+
+/// Fit the best linear or radial ramp. Returns `None` for photos, textures,
+/// flat fills and anything that is not essentially one-dimensional.
+pub fn detect(image: &RgbaImage) -> Option<Gradient> {
     let (width, height) = (image.width, image.height);
-    let count = width * height;
-    if count < 100 {
+    let pixels = width * height;
+    if pixels < 100 {
         return None;
     }
     for pixel in image.data.chunks_exact(4) {
@@ -68,133 +157,88 @@ pub fn detect(image: &RgbaImage) -> Option<LinearGradient> {
             return None;
         }
     }
-
-    // Basis sums for the least-squares plane c = a + bx*x + by*y per channel.
-    let mut basis = [[0.0f64; 3]; 3];
-    let mut sums = [[0.0f64; 3]; 3];
-    for y in 0..height {
-        for x in 0..width {
-            let offset = (y * width + x) * 4;
-            let row = [1.0, x as f64, y as f64];
-            for i in 0..3 {
-                for j in 0..3 {
-                    basis[i][j] += row[i] * row[j];
-                }
-                for channel in 0..3 {
-                    sums[channel][i] += row[i] * image.data[offset + channel] as f64;
-                }
+    let stride = (pixels / 20_000).max(1);
+    let samples: Vec<Sample> = (0..pixels)
+        .step_by(stride)
+        .map(|index| {
+            let offset = index * 4;
+            Sample {
+                x: (index % width) as f64,
+                y: (index / width) as f64,
+                color: [
+                    image.data[offset],
+                    image.data[offset + 1],
+                    image.data[offset + 2],
+                ],
             }
-        }
-    }
-    let mut planes = [[0.0f64; 3]; 3];
-    for channel in 0..3 {
-        planes[channel] = solve3(basis, sums[channel])?;
-    }
-
-    // Goodness of fit and color spread.
-    let mut residual = 0.0f64;
-    let mut mean = [0.0f64; 3];
-    for pixel in image.data.chunks_exact(4) {
-        for channel in 0..3 {
-            mean[channel] += pixel[channel] as f64;
-        }
-    }
-    for value in mean.iter_mut() {
-        *value /= count as f64;
-    }
-    let mut variance = 0.0f64;
-    for pixel in image.data.chunks_exact(4) {
-        for channel in 0..3 {
-            variance += (pixel[channel] as f64 - mean[channel]).powi(2);
-        }
-    }
-    for y in 0..height {
-        for x in 0..width {
-            let offset = (y * width + x) * 4;
-            for channel in 0..3 {
-                let predicted =
-                    planes[channel][0] + planes[channel][1] * x as f64 + planes[channel][2] * y as f64;
-                residual += (image.data[offset + channel] as f64 - predicted).powi(2);
-            }
-        }
-    }
-    let rms = (residual / (3.0 * count as f64)).sqrt();
-    if rms > 3.0 || variance <= 0.0 {
-        return None;
-    }
-    if 1.0 - residual / variance < 0.985 {
-        return None;
-    }
-
-    // Direction of the strongest color change. Averaging the per-channel
-    // gradients can cancel out (red rising while blue falls), so keep the
-    // channel with the largest spatial derivative.
-    let mut direction = [0.0f64, 0.0f64];
-    let mut length = 0.0f64;
-    for plane in &planes {
-        let candidate = (plane[1] * plane[1] + plane[2] * plane[2]).sqrt();
-        if candidate > length {
-            length = candidate;
-            direction = [plane[1], plane[2]];
-        }
-    }
-    if length < 1e-6 {
-        return None;
-    }
-    direction[0] /= length;
-    direction[1] /= length;
-
-    // Project the image corners onto the direction.
-    let corners = [
-        (0.0, 0.0),
-        (width as f64, 0.0),
-        (0.0, height as f64),
-        (width as f64, height as f64),
-    ];
-    let mut min = f64::INFINITY;
-    let mut max = f64::NEG_INFINITY;
-    for (x, y) in corners {
-        let projection = x * direction[0] + y * direction[1];
-        min = min.min(projection);
-        max = max.max(projection);
-    }
-    if max - min < 1.0 {
-        return None;
-    }
-
-    let color_at = |projection: f64| -> [u8; 3] {
-        let x = projection * direction[0];
-        let y = projection * direction[1];
-        let mut color = [0u8; 3];
-        for (channel, plane) in planes.iter().enumerate() {
-            let value = plane[0] + plane[1] * x + plane[2] * y;
-            color[channel] = value.round().clamp(0.0, 255.0) as u8;
-        }
-        color
-    };
-    let first = color_at(min);
-    let last = color_at(max);
-    let spread = (0..3)
-        .map(|channel| (first[channel] as i32 - last[channel] as i32).abs())
-        .max()
-        .unwrap_or(0);
-    if spread < 16 {
-        return None;
-    }
-
-    let stops = (0..=4)
-        .map(|step| {
-            let offset = step as f64 / 4.0;
-            (offset, color_at(min + (max - min) * offset))
         })
         .collect();
-    Some(LinearGradient {
-        x1: direction[0] * min,
-        y1: direction[1] * min,
-        x2: direction[0] * max,
-        y2: direction[1] * max,
-        stops,
-    })
+
+    let mut best_linear = (0.0, 0.0, 0.0, Vec::new());
+    for step in 0..18 {
+        let angle = step as f64 * std::f64::consts::PI / 18.0;
+        let (sin, cos) = angle.sin_cos();
+        if let Some((explained, stops)) = score(&samples, |sample| sample.x * cos + sample.y * sin, 16) {
+            if explained > best_linear.0 {
+                best_linear = (explained, cos, sin, stops);
+            }
+        }
+    }
+
+    let mut best_radial = (0.0, 0.0, 0.0, Vec::new());
+    for grid_x in 1..=6 {
+        for grid_y in 1..=6 {
+            let cx = width as f64 * grid_x as f64 / 7.0;
+            let cy = height as f64 * grid_y as f64 / 7.0;
+            if let Some((explained, stops)) =
+                score(&samples, |sample| ((sample.x - cx).powi(2) + (sample.y - cy).powi(2)).sqrt(), 16)
+            {
+                if explained > best_radial.0 {
+                    best_radial = (explained, cx, cy, stops);
+                }
+            }
+        }
+    }
+    // Refine the center locally: the grid alone can be off by several pixels.
+    for step in [width.max(height) as f64 / 14.0, width.max(height) as f64 / 56.0] {
+        for dx in [-step, 0.0, step] {
+            for dy in [-step, 0.0, step] {
+                let cx = best_radial.1 + dx;
+                let cy = best_radial.2 + dy;
+                if let Some((explained, stops)) =
+                    score(&samples, |sample| ((sample.x - cx).powi(2) + (sample.y - cy).powi(2)).sqrt(), 16)
+                {
+                    if explained > best_radial.0 {
+                        best_radial = (explained, cx, cy, stops);
+                    }
+                }
+            }
+        }
+    }
+
+    const MIN_SCORE: f64 = 0.90;
+    let kind = if best_radial.0 >= MIN_SCORE && best_radial.0 > best_linear.0 + 0.02 {
+        let (_, cx, cy, stops) = best_radial;
+        let radius = [ (0.0 - cx).powi(2) + (0.0 - cy).powi(2), (width as f64 - cx).powi(2) + (0.0 - cy).powi(2), (0.0 - cx).powi(2) + (height as f64 - cy).powi(2), (width as f64 - cx).powi(2) + (height as f64 - cy).powi(2) ].iter().cloned().fold(0.0f64, f64::max).sqrt();
+        let stops = sample_stops(&stops, 10);
+        if spread(&stops) < 16 { return None; }
+        Gradient { kind: GradientKind::Radial { cx, cy, r: radius }, stops }
+    } else if best_linear.0 >= MIN_SCORE {
+        let (_, cos, sin, stops) = best_linear;
+        let corners = [(0.0, 0.0), (width as f64, 0.0), (0.0, height as f64), (width as f64, height as f64)];
+        let projections: Vec<f64> = corners.iter().map(|(x, y)| x * cos + y * sin).collect();
+        let min = projections.iter().cloned().fold(f64::INFINITY, f64::min);
+        let max = projections.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let stops = sample_stops(&stops, 10);
+        if spread(&stops) < 16 { return None; }
+        Gradient {
+            kind: GradientKind::Linear { x1: cos * min, y1: sin * min, x2: cos * max, y2: sin * max },
+            stops,
+        }
+    } else {
+        return None;
+    };
+    Some(kind)
 }
 
 #[cfg(test)]
@@ -213,14 +257,23 @@ mod tests {
 
     #[test]
     fn detects_a_horizontal_ramp() {
-        let img = image(64, 32, |x, _| {
-            let value = (x * 255 / 63) as u8;
-            [value, 40, 255 - value, 255]
-        });
+        let img = image(64, 32, |x, _| [ (x * 255 / 63) as u8, 40, 255 - (x * 255 / 63) as u8, 255 ]);
         let gradient = detect(&img).expect("a smooth ramp");
-        assert!(gradient.x2 > gradient.x1);
-        assert_eq!(gradient.stops.len(), 5);
+        assert!(matches!(gradient.kind, GradientKind::Linear { .. }));
+        assert_eq!(gradient.stops.len(), 10);
         assert!(gradient.to_svg(64, 32).contains("<linearGradient"));
+    }
+
+    #[test]
+    fn detects_a_radial_glow() {
+        let img = image(80, 80, |x, y| {
+            let distance = ((x as f64 - 40.0).powi(2) + (y as f64 - 40.0).powi(2)).sqrt();
+            let value = (255.0 - distance * 4.0).clamp(0.0, 255.0) as u8;
+            [value, value / 2, 255 - value, 255]
+        });
+        let gradient = detect(&img).expect("a radial glow");
+        assert!(matches!(gradient.kind, GradientKind::Radial { .. }));
+        assert!(gradient.to_svg(80, 80).contains("<radialGradient"));
     }
 
     #[test]

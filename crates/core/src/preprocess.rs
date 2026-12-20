@@ -1,5 +1,5 @@
 use crate::error::{Error, Result};
-use crate::gradient::{detect, LinearGradient};
+use crate::gradient::{detect, Gradient};
 use crate::settings::{PaletteMode, Settings};
 use std::collections::HashMap;
 
@@ -42,7 +42,7 @@ pub struct Prepared {
     pub palette: Vec<[u8; 3]>,
     pub background: Option<[u8; 3]>,
     /// Set when the whole image is explained by one smooth color ramp.
-    pub gradient: Option<LinearGradient>,
+    pub gradient: Option<Gradient>,
 }
 
 fn grayscale(image: &mut RgbaImage) {
