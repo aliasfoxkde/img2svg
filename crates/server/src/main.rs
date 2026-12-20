@@ -325,7 +325,7 @@ async fn vectorize_result(
             (header::CONTENT_TYPE, "application/zip"),
             (
                 header::CONTENT_DISPOSITION,
-                "inline; filename=\"vector-result.zip\"",
+                "inline; filename=\"vectorized.zip\"",
             ),
         ],
         job.result.clone(),

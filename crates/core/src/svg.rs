@@ -332,6 +332,58 @@ pub fn offset_path_data(data: &str, dx: f64, dy: f64) -> Result<String> {
     Ok(out)
 }
 
+/// Apply an affine matrix `[a, b, c, d, e, f]` to path data and re-emit it as
+/// absolute move/line/cubic/close segments.
+pub fn transform_path_data(data: &str, matrix: [f64; 6]) -> Result<String> {
+    let [a, b, c, d, e, f] = matrix;
+    let point = |x: f64, y: f64| (a * x + c * y + e, b * x + d * y + f);
+    let mut out = String::new();
+    for segment in parse_path(data)? {
+        match segment {
+            Segment::Move { x, y } => {
+                let (x, y) = point(x, y);
+                out.push_str(&format!("M{} {}", format_number(x), format_number(y)));
+            }
+            Segment::Line { x, y } => {
+                let (x, y) = point(x, y);
+                out.push_str(&format!("L{} {}", format_number(x), format_number(y)));
+            }
+            Segment::Cubic { x1, y1, x2, y2, x, y } => {
+                let (x1, y1) = point(x1, y1);
+                let (x2, y2) = point(x2, y2);
+                let (x, y) = point(x, y);
+                out.push_str(&format!(
+                    "C{} {} {} {} {} {}",
+                    format_number(x1),
+                    format_number(y1),
+                    format_number(x2),
+                    format_number(y2),
+                    format_number(x),
+                    format_number(y)
+                ));
+            }
+            Segment::Close => out.push('Z'),
+        }
+    }
+    Ok(out)
+}
+
+/// Every `<path>` `d` attribute in document order, regardless of fill.
+pub fn path_data(svg: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = svg;
+    while let Some(start) = rest.find("<path") {
+        rest = &rest[start..];
+        let end = rest.find('>').map(|at| at + 1).unwrap_or(rest.len());
+        let tag = &rest[..end];
+        if let Some((_, value)) = attributes(tag).iter().find(|(key, _)| *key == "d") {
+            out.push(value.to_string());
+        }
+        rest = &rest[end..];
+    }
+    out
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct SvgPath {
     pub d: String,
@@ -562,6 +614,18 @@ mod tests {
             dimensions(r#"<svg width="12px" height="34px">"#),
             (12.0, 34.0)
         );
+    }
+
+    #[test]
+    fn applies_an_affine_transform() {
+        let shifted = transform_path_data("M10 10 L20 20", [0.1, 0.0, 0.0, -0.1, 0.0, 100.0]).unwrap();
+        assert_eq!(shifted, "M1 99L2 98");
+    }
+
+    #[test]
+    fn reads_path_data_regardless_of_fill() {
+        let svg = r##"<svg><path d="M0 0 L1 1 Z" fill="none"/><path d="M2 2" fill="#ff0000"/></svg>"##;
+        assert_eq!(path_data(svg), vec!["M0 0 L1 1 Z".to_string(), "M2 2".to_string()]);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-# Image to Vector
+# img2svg
 
 Convert raster images into editable SVG artwork. The demo is a client-side progressive web app: images are traced in your browser and are not uploaded to a server.
 

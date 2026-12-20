@@ -2,6 +2,14 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
+pub enum Tracer {
+    #[default]
+    Potrace,
+    Vtracer,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
 pub enum PaletteMode {
     #[default]
     Balanced,
@@ -41,6 +49,8 @@ pub struct Settings {
     pub remove_background: bool,
     #[serde(default)]
     pub monochrome: bool,
+    #[serde(default)]
+    pub tracer: Tracer,
 }
 
 impl Default for Settings {
@@ -54,6 +64,7 @@ impl Default for Settings {
             palette_mode: PaletteMode::Balanced,
             remove_background: false,
             monochrome: false,
+            tracer: Tracer::default(),
         }
     }
 }
@@ -70,6 +81,7 @@ impl Settings {
             palette_mode: self.palette_mode,
             remove_background: self.remove_background,
             monochrome: self.monochrome,
+            tracer: self.tracer,
         }
     }
 }

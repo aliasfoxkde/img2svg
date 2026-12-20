@@ -23,6 +23,14 @@ fn document() -> web_sys::Document {
     web_sys::Window::document(&window()).expect("a document")
 }
 
+fn system_prefers_dark() -> bool {
+    web_sys::Window::match_media(&window(), "(prefers-color-scheme: dark)")
+        .ok()
+        .flatten()
+        .map(|query| web_sys::MediaQueryList::matches(&query))
+        .unwrap_or(true)
+}
+
 fn blob_from_bytes(bytes: &[u8], mime: &str) -> Result<web_sys::Blob, JsValue> {
     let array = js_sys::Uint8Array::from(bytes);
     let parts = js_sys::Array::new();
@@ -202,9 +210,21 @@ async fn decode_source(
     if img2svg_core::codecs::looks_like_jxl(&bytes) {
         return decode_jxl_via_js(&bytes).await;
     }
-    if let Ok(image) = img2svg_core::decode(&bytes) {
-        return Ok((image.width as u32, image.height as u32, image.data));
+    // The browser applies EXIF orientation and ICC color conversion like
+    // Sharp does; the Rust decoder is the fallback for formats it cannot show.
+    match decode_with_browser(blob, resolution).await {
+        Ok(decoded) => Ok(decoded),
+        Err(browser_error) => match img2svg_core::decode(&bytes) {
+            Ok(image) => Ok((image.width as u32, image.height as u32, image.data)),
+            Err(_) => Err(browser_error),
+        },
     }
+}
+
+async fn decode_with_browser(
+    blob: &web_sys::Blob,
+    resolution: u32,
+) -> Result<(u32, u32, Vec<u8>), String> {
     let url = web_sys::Url::create_object_url_with_blob(blob)
         .map_err(|_| "The source image could not be opened.".to_string())?;
     let result = decode_source_url(&url, resolution).await;
@@ -383,6 +403,7 @@ fn App() -> impl IntoView {
     let vivid = RwSignal::new(false);
     let remove_background = RwSignal::new(false);
     let monochrome = RwSignal::new(false);
+    let tracer = RwSignal::new("potrace".to_string());
 
     let selected_file: RwSignal<Option<web_sys::Blob>> = RwSignal::new(None);
     let original_url: RwSignal<Option<String>> = RwSignal::new(None);
@@ -401,6 +422,13 @@ fn App() -> impl IntoView {
     let zoom = RwSignal::new("1".to_string());
     let export_scale = RwSignal::new(1u32);
     let history: RwSignal<Vec<HistoryItem>> = RwSignal::new(read_history());
+    let history_open = RwSignal::new(false);
+    let theme = RwSignal::new(
+        local_storage()
+            .and_then(|storage| web_sys::Storage::get_item(&storage, "img2svg-theme").ok().flatten())
+            .filter(|value| matches!(value.as_str(), "system" | "light" | "dark"))
+            .unwrap_or_else(|| "system".to_string()),
+    );
     let selection_version = RwSignal::new(0u32);
     let base_svg: RwSignal<Option<String>> = RwSignal::new(None);
     let layers: RwSignal<Vec<LayerEdit>> = RwSignal::new(Vec::new());
@@ -408,7 +436,6 @@ fn App() -> impl IntoView {
     let contrast = RwSignal::new(100i32);
     let saturation = RwSignal::new(100i32);
     let hue = RwSignal::new(0i32);
-    let history_open = RwSignal::new(false);
 
     let compare_ref = NodeRef::<html::Div>::new();
     let before_clip_ref = NodeRef::<html::Div>::new();
@@ -443,6 +470,33 @@ fn App() -> impl IntoView {
         }
     };
 
+    let apply_theme = move || {
+        let dark = match theme.get_untracked().as_str() {
+            "dark" => true,
+            "light" => false,
+            _ => system_prefers_dark(),
+        };
+        if let Some(root) = web_sys::Window::document(&window())
+            .and_then(|document| web_sys::Document::document_element(&document))
+        {
+            let _ = web_sys::Element::class_list(&root).toggle_with_force("dark", dark);
+        }
+    };
+
+    let cycle_theme = move || {
+        let next = match theme.get_untracked().as_str() {
+            "system" => "light",
+            "light" => "dark",
+            _ => "system",
+        };
+        theme.set(next.to_string());
+        if let Some(storage) = local_storage() {
+            let _ = web_sys::Storage::set_item(&storage, "img2svg-theme", next);
+        }
+        apply_theme();
+    };
+    apply_theme();
+
     let set_zoom = move |value: f64| {
         if let Some(element) = compare_ref.get() {
             let style =
@@ -463,6 +517,13 @@ fn App() -> impl IntoView {
         vivid.set(settings.palette_mode == PaletteMode::Vivid);
         remove_background.set(settings.remove_background);
         monochrome.set(settings.monochrome);
+        tracer.set(
+            if settings.tracer == img2svg_core::settings::Tracer::Vtracer {
+                "vtracer".to_string()
+            } else {
+                "potrace".to_string()
+            },
+        );
         preset.set(String::new());
     };
 
@@ -520,12 +581,33 @@ fn App() -> impl IntoView {
         refresh_edits();
     };
 
+    let read_settings = move || Settings {
+        quantize_k: colors.get_untracked(),
+        resolution: resolution.get_untracked(),
+        smoothing: smooth.get_untracked(),
+        simplify: simplify.get_untracked(),
+        cleanup: cleanup.get_untracked(),
+        palette_mode: if vivid.get_untracked() {
+            PaletteMode::Vivid
+        } else {
+            PaletteMode::Balanced
+        },
+        remove_background: remove_background.get_untracked(),
+        monochrome: monochrome.get_untracked(),
+        tracer: if tracer.get_untracked() == "vtracer" {
+            img2svg_core::settings::Tracer::Vtracer
+        } else {
+            img2svg_core::settings::Tracer::Potrace
+        },
+    };
+
     let detect = move |blob: web_sys::Blob| {
         let version = selection_version.get_untracked();
+        let snapshot = read_settings();
         spawn_local(async move {
             if let Ok((width, height, data)) = decode_source(&blob, 1500).await {
                 if let Ok(image) = RgbaImage::new(width as usize, height as usize, data) {
-                    if selection_version.get_untracked() == version {
+                    if selection_version.get_untracked() == version && read_settings() == snapshot {
                         apply_settings(suggest_settings(&image));
                         status.set((
                             "Settings detected from the image. Adjust anything before tracing."
@@ -619,6 +701,8 @@ fn App() -> impl IntoView {
         }
         sample_loading.set(true);
         status.set(("Loading a random sample…".to_string(), false));
+        let version = selection_version.get_untracked();
+        let snapshot = read_settings();
         spawn_local(async move {
             let result = async {
                 if sample_manifest.get_untracked().is_empty() {
@@ -665,8 +749,14 @@ fn App() -> impl IntoView {
                     .next()
                     .unwrap_or("sample")
                     .to_string();
+                // The user picked a file while this request was in flight: keep theirs.
+                if selection_version.get_untracked() != version {
+                    return Ok(());
+                }
                 choose(blob, filename, bytes.len() as f64);
-                apply_settings(sample.settings.clone());
+                if read_settings() == snapshot {
+                    apply_settings(sample.settings.clone());
+                }
                 source_name.set(format!("{} · {}", sample.name, sample.category));
                 status.set((
                     format!("{} Recommended settings loaded.", sample.description),
@@ -692,20 +782,7 @@ fn App() -> impl IntoView {
         tracing.set(true);
         downloads_visible.set(false);
         status.set(("Tracing in your browser…".to_string(), false));
-        let settings = Settings {
-            quantize_k: colors.get_untracked(),
-            resolution: resolution.get_untracked(),
-            smoothing: smooth.get_untracked(),
-            simplify: simplify.get_untracked(),
-            cleanup: cleanup.get_untracked(),
-            palette_mode: if vivid.get_untracked() {
-                PaletteMode::Vivid
-            } else {
-                PaletteMode::Balanced
-            },
-            remove_background: remove_background.get_untracked(),
-            monochrome: monochrome.get_untracked(),
-        };
+        let settings = read_settings();
         spawn_local(async move {
             match trace_blob(blob, settings).await {
                 Ok(traced) => {
@@ -912,7 +989,25 @@ fn App() -> impl IntoView {
 
     view! {
         <div class="wrap">
-            <header class="hero"><h1>"Image to Vector"</h1></header>
+            <header class="hero">
+                <div class="hero-copy">
+                    <h1>"img2svg"</h1>
+                    <p class="tagline">
+                        "A fully free to use, open source and non-AI simple Raster Image to Vector graphics converter proof of concept experiment for "
+                        <a href="https://github.com/aliasfoxkde/FireCraft" target="_blank" rel="noopener">"FireCraft"</a>
+                        ". Fast and runs client side on your machine, nothing is uploaded to the cloud. "
+                        <a href="https://github.com/aliasfoxkde/img2svg" target="_blank" rel="noopener">"Source on GitHub"</a>
+                        "."
+                    </p>
+                </div>
+                <button class="theme-toggle" type="button" on:click=move |_| cycle_theme() aria-label="Toggle color theme">
+                    {move || match theme.get().as_str() {
+                        "light" => "☀ Light",
+                        "dark" => "🌙 Dark",
+                        _ => "◐ Auto",
+                    }}
+                </button>
+            </header>
             <main class="grid">
                 <section class="card">
                     <h2>"Source image"</h2>
@@ -990,6 +1085,19 @@ fn App() -> impl IntoView {
                                 on:change=move |event| { if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) { monochrome.set(web_sys::HtmlInputElement::checked(&input)); } }/>
                             " Trace in grayscale"
                         </label>
+                        <div class="control" style="margin-top:14px">
+                            <label for="tracer">"Tracer"</label>
+                            <select id="tracer" class="btn" style="width:100%" prop:value=move || tracer.get()
+                                on:change=move |event| {
+                                    if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
+                                        tracer.set(web_sys::HtmlSelectElement::value(&select));
+                                    }
+                                }>
+                                <option value="potrace">"Potrace · layered masks (matches the original)"</option>
+                                <option value="vtracer">"VTracer · smooth color tracing"</option>
+                            </select>
+                            <div class="hint">"Potrace traces each color layer separately; VTracer handles rich color images more smoothly."</div>
+                        </div>
                         <div class="control" style="margin-top:14px">
                             <label for="paletteMode">"Palette selection"</label>
                             <select id="paletteMode" class="btn" style="width:100%" prop:value=move || if vivid.get() { "vivid" } else { "balanced" }
@@ -1232,9 +1340,151 @@ fn main() {
     }
 }
 
+fn multiply_transform(m: [f64; 6], n: [f64; 6]) -> [f64; 6] {
+    [
+        m[0] * n[0] + m[2] * n[1],
+        m[1] * n[0] + m[3] * n[1],
+        m[0] * n[2] + m[2] * n[3],
+        m[1] * n[2] + m[3] * n[3],
+        m[0] * n[4] + m[2] * n[5] + m[4],
+        m[1] * n[4] + m[3] * n[5] + m[5],
+    ]
+}
+
+/// Potrace emits paths in a scaled, flipped space declared on a group:
+/// `translate(0,height) scale(0.1,-0.1)`. Exports parse raw path data, so the
+/// transform has to be baked into the coordinates.
+fn potrace_transform(svg: &str) -> Option<[f64; 6]> {
+    let index = svg.find("transform=\"")?;
+    let start = index + "transform=\"".len();
+    let end = start + svg[start..].find('"')?;
+    let mut matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    for part in svg[start..end].split(')') {
+        let part = part.trim();
+        if let Some(values) = part.strip_prefix("translate(") {
+            let mut numbers = values.split([',', ' ']).filter(|value| !value.is_empty());
+            let tx = numbers.next().and_then(|value| value.parse::<f64>().ok()).unwrap_or(0.0);
+            let ty = numbers.next().and_then(|value| value.parse::<f64>().ok()).unwrap_or(0.0);
+            matrix = multiply_transform(matrix, [1.0, 0.0, 0.0, 1.0, tx, ty]);
+        } else if let Some(values) = part.strip_prefix("scale(") {
+            let mut numbers = values.split([',', ' ']).filter(|value| !value.is_empty());
+            let sx = numbers.next().and_then(|value| value.parse::<f64>().ok()).unwrap_or(1.0);
+            let sy = numbers.next().and_then(|value| value.parse::<f64>().ok()).unwrap_or(1.0);
+            matrix = multiply_transform(matrix, [sx, 0.0, 0.0, sy, 0.0, 0.0]);
+        }
+    }
+    Some(matrix)
+}
+
+async fn potrace_mask(
+    bytes: &[u8],
+    width: u32,
+    height: u32,
+    options: &JsValue,
+) -> Result<String, String> {
+    let function = js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("potraceMask"))
+        .ok()
+        .and_then(|value| value.dyn_into::<js_sys::Function>().ok())
+        .ok_or_else(|| "Potrace is unavailable.".to_string())?;
+    let array = js_sys::Uint8Array::from(bytes);
+    let promise = function
+        .call4(
+            &JsValue::UNDEFINED,
+            &array,
+            &JsValue::from_f64(width as f64),
+            &JsValue::from_f64(height as f64),
+            options,
+        )
+        .map_err(|_| "Potrace could not run.".to_string())?
+        .dyn_into::<js_sys::Promise>()
+        .map_err(|_| "Potrace could not run.".to_string())?;
+    let value = JsFuture::from(promise)
+        .await
+        .map_err(|_| "Potrace could not run.".to_string())?;
+    value
+        .as_string()
+        .ok_or_else(|| "Potrace returned no SVG.".to_string())
+}
+
+/// Layered Potrace pipeline: one binary mask per palette color, matching the
+/// original server's output model.
+async fn trace_with_potrace(image: RgbaImage, settings: &Settings) -> Result<String, String> {
+    let prepared =
+        img2svg_core::preprocess::prepare_layers(image, settings).map_err(|error| error.to_string())?;
+    let options = js_sys::Object::new();
+    let set = |key: &str, value: &JsValue| {
+        let _ = js_sys::Reflect::set(&options, &JsValue::from_str(key), value);
+    };
+    set("pathonly", &JsValue::FALSE);
+    set("extractcolors", &JsValue::FALSE);
+    set("posterizelevel", &JsValue::from_f64(1.0));
+    set("posterizationalgorithm", &JsValue::from_f64(0.0));
+    set("turdsize", &JsValue::from_f64(settings.simplify.max(1) as f64));
+    set(
+        "opttolerance",
+        &JsValue::from_f64((settings.smoothing as f64 / 100.0).clamp(0.05, 1.0)),
+    );
+    let mut mask = vec![255u8; prepared.width * prepared.height * 4];
+    let mut output = String::new();
+    for (layer, color) in prepared.palette.iter().enumerate() {
+        if Some(layer) == prepared.background_index {
+            continue;
+        }
+        let pixels = &prepared.layers[layer];
+        for pixel in pixels {
+            let offset = *pixel as usize * 4;
+            mask[offset] = 0;
+            mask[offset + 1] = 0;
+            mask[offset + 2] = 0;
+        }
+        let layer_svg = potrace_mask(
+            &mask,
+            prepared.width as u32,
+            prepared.height as u32,
+            &options,
+        )
+        .await?;
+        for pixel in pixels {
+            let offset = *pixel as usize * 4;
+            mask[offset] = 255;
+            mask[offset + 1] = 255;
+            mask[offset + 2] = 255;
+        }
+        let matrix = potrace_transform(&layer_svg).unwrap_or([
+            0.1,
+            0.0,
+            0.0,
+            -0.1,
+            0.0,
+            prepared.height as f64,
+        ]);
+        for data in img2svg_core::svg::path_data(&layer_svg) {
+            let transformed = img2svg_core::svg::transform_path_data(&data, matrix)
+                .map_err(|error| error.to_string())?;
+            output.push_str(&format!(
+                "<path d=\"{transformed}\" fill=\"#{:02x}{:02x}{:02x}\"/>",
+                color[0], color[1], color[2]
+            ));
+        }
+    }
+    let layer_sizes: Vec<String> = prepared
+        .layers
+        .iter()
+        .map(|pixels| pixels.len().to_string())
+        .collect();
+    Ok(format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" data-resolution=\"{resolution}\" data-palette=\"{palette}\" data-layers=\"{layers}\">{output}</svg>",
+        w = prepared.width,
+        h = prepared.height,
+        resolution = settings.resolution,
+        palette = prepared.palette.len(),
+        layers = layer_sizes.join(",")
+    ))
+}
+
 /// Entry point used by the tracing worker.
 #[wasm_bindgen::prelude::wasm_bindgen]
-pub fn trace_image(
+pub async fn trace_image(
     width: u32,
     height: u32,
     data: &[u8],
@@ -1244,6 +1494,18 @@ pub fn trace_image(
         .map_err(|error| JsValue::from_str(&error.to_string()))?;
     let image = RgbaImage::new(width as usize, height as usize, data.to_vec())
         .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    if settings.tracer == img2svg_core::settings::Tracer::Potrace {
+        match trace_with_potrace(image.clone(), &settings).await {
+            Ok(svg) => {
+                web_sys::console::log_1(&"img2svg: traced with potrace".into());
+                return Ok(svg);
+            }
+            Err(error) => {
+                web_sys::console::warn_1(&format!("img2svg: potrace failed: {error}").into());
+            }
+        }
+    }
+    web_sys::console::log_1(&"img2svg: traced with vtracer".into());
     img2svg_core::vectorize(image, &settings)
         .map(|traced| traced.svg)
         .map_err(|error| JsValue::from_str(&error.to_string()))

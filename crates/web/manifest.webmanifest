@@ -1,6 +1,6 @@
 {
-  "name": "Image to Vector",
-  "short_name": "Image to Vector",
+  "name": "img2svg",
+  "short_name": "img2svg",
   "description": "Convert images into editable SVG artwork in your browser.",
   "start_url": "./",
   "scope": "./",

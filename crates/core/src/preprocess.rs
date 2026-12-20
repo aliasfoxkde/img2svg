@@ -299,21 +299,26 @@ pub fn prepare(mut input: RgbaImage, settings: &Settings) -> Result<Prepared> {
     let mut data = vec![0u8; input.data.len()];
     // Nearest-palette lookups are cached per 5-bit color bucket: big images
     // have millions of pixels but tens of thousands of distinct buckets.
+    let use_cache = palette.len() > 32;
     let mut cache: HashMap<u32, [u8; 3]> = HashMap::new();
     for (index, pixel) in input.data.chunks_exact(4).enumerate() {
         if pixel[3] < 16 {
             continue;
         }
-        let key = ((pixel[0] as u32 >> 3) << 10)
-            | ((pixel[1] as u32 >> 3) << 5)
-            | (pixel[2] as u32 >> 3);
-        let color = match cache.get(&key) {
-            Some(color) => *color,
-            None => {
-                let color = closest_color(pixel[0], pixel[1], pixel[2], &palette);
-                cache.insert(key, color);
-                color
+        let color = if use_cache {
+            let key = ((pixel[0] as u32 >> 3) << 10)
+                | ((pixel[1] as u32 >> 3) << 5)
+                | (pixel[2] as u32 >> 3);
+            match cache.get(&key) {
+                Some(color) => *color,
+                None => {
+                    let color = closest_color(pixel[0], pixel[1], pixel[2], &palette);
+                    cache.insert(key, color);
+                    color
+                }
             }
+        } else {
+            closest_color(pixel[0], pixel[1], pixel[2], &palette)
         };
         data[index * 4] = color[0];
         data[index * 4 + 1] = color[1];
@@ -329,6 +334,126 @@ pub fn prepare(mut input: RgbaImage, settings: &Settings) -> Result<Prepared> {
         palette,
         background,
         gradient,
+    })
+}
+
+/// Pixels grouped by palette entry, with the border-derived background layer.
+/// Matches the layer model of the original server so each layer can be traced
+/// as an independent black-and-white mask.
+pub struct PreparedLayers {
+    pub width: usize,
+    pub height: usize,
+    pub palette: Vec<[u8; 3]>,
+    pub background_index: Option<usize>,
+    pub layers: Vec<Vec<u32>>,
+}
+
+fn closest_index(r: u8, g: u8, b: u8, palette: &[[u8; 3]]) -> usize {
+    let mut best = 0usize;
+    let mut distance = u32::MAX;
+    for (index, color) in palette.iter().enumerate() {
+        let dr = r as i32 - color[0] as i32;
+        let dg = g as i32 - color[1] as i32;
+        let db = b as i32 - color[2] as i32;
+        let candidate = (dr * dr + dg * dg + db * db) as u32;
+        if candidate < distance {
+            distance = candidate;
+            best = index;
+        }
+    }
+    best
+}
+
+fn border_background_index(
+    assignments: &[i16],
+    width: usize,
+    height: usize,
+    palette_len: usize,
+) -> Option<usize> {
+    let mut counts = vec![0u32; palette_len];
+    for x in 0..width {
+        for y in [0, height - 1] {
+            let index = assignments[y * width + x];
+            if index >= 0 {
+                counts[index as usize] += 1;
+            }
+        }
+    }
+    for y in 1..height.saturating_sub(1) {
+        for x in [0, width - 1] {
+            let index = assignments[y * width + x];
+            if index >= 0 {
+                counts[index as usize] += 1;
+            }
+        }
+    }
+    let (index, count) = counts.iter().enumerate().max_by_key(|(_, count)| **count)?;
+    if *count < (width.max(height) as f64 * 0.15) as u32 {
+        None
+    } else {
+        Some(index)
+    }
+}
+
+/// Preprocess exactly like `prepare`, but keep the per-layer pixel groups and
+/// the most common border color so Potrace can trace each layer separately.
+pub fn prepare_layers(mut input: RgbaImage, settings: &Settings) -> Result<PreparedLayers> {
+    let settings = settings.clamped();
+    if settings.monochrome {
+        grayscale(&mut input);
+    }
+    blur(&mut input, settings.cleanup as f32 * 0.3);
+    resize(&mut input, settings.resolution);
+    let palette = palette_for(
+        &input,
+        settings.quantize_k as usize,
+        settings.palette_mode,
+        settings.monochrome,
+    );
+    if palette.is_empty() {
+        return Err(Error::EmptyImage);
+    }
+    let (width, height) = (input.width, input.height);
+    let mut assignments = vec![-1i16; width * height];
+    let use_cache = palette.len() > 32;
+    let mut cache: HashMap<u32, i16> = HashMap::new();
+    for (pixel, chunk) in input.data.chunks_exact(4).enumerate() {
+        if chunk[3] < 16 {
+            continue;
+        }
+        assignments[pixel] = if use_cache {
+            let key = ((chunk[0] as u32 >> 3) << 10)
+                | ((chunk[1] as u32 >> 3) << 5)
+                | (chunk[2] as u32 >> 3);
+            match cache.get(&key) {
+                Some(index) => *index,
+                None => {
+                    let index = closest_index(chunk[0], chunk[1], chunk[2], &palette) as i16;
+                    cache.insert(key, index);
+                    index
+                }
+            }
+        } else {
+            closest_index(chunk[0], chunk[1], chunk[2], &palette) as i16
+        };
+    }
+    let background_index = if settings.remove_background {
+        border_background_index(&assignments, width, height, palette.len())
+    } else {
+        None
+    };
+    let mut layers = vec![Vec::new(); palette.len()];
+    for (pixel, assignment) in assignments.iter().enumerate() {
+        if *assignment >= 0 {
+            layers[*assignment as usize].push(pixel as u32);
+        }
+    }
+    Ok(PreparedLayers {
+        width,
+        height,
+        palette,
+        background_index,
+        layers,
     })
 }
 
@@ -394,6 +519,30 @@ mod tests {
         assert_eq!(balanced[1], [0, 0, 250]);
         assert_eq!(vivid.len(), 2);
         assert!(vivid.contains(&[0, 0, 250]));
+    }
+
+    #[test]
+    fn groups_pixels_into_layers_and_finds_the_background() {
+        let mut pixels = vec![[255u8, 255, 255, 255]; 20 * 20];
+        for y in 5..15 {
+            for x in 5..15 {
+                pixels[y * 20 + x] = [0, 0, 0, 255];
+            }
+        }
+        let prepared = prepare_layers(
+            image(20, 20, &pixels),
+            &Settings {
+                remove_background: true,
+                ..Settings::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(prepared.palette.len(), 2);
+        let white = prepared.palette.iter().position(|color| *color == [255, 255, 255]).unwrap();
+        let black = prepared.palette.iter().position(|color| *color == [0, 0, 0]).unwrap();
+        assert_eq!(prepared.layers[black].len(), 100);
+        assert_eq!(prepared.layers[white].len(), 300);
+        assert_eq!(prepared.background_index, Some(white));
     }
 
     #[test]

@@ -15,6 +15,8 @@ pub struct ImageProfile {
     pub grayscale_share: f64,
     /// Share of pixels with alpha below 16.
     pub transparent_share: f64,
+    /// Share of border pixels matching the average border color.
+    pub border_share: f64,
     /// True when the border is a single near-uniform color.
     pub uniform_border: bool,
 }
@@ -115,13 +117,22 @@ pub fn profile(image: &RgbaImage) -> ImageProfile {
     }
     let average = border_sum.map(|value| value / border_count.max(1));
     let mut border_variance = 0f64;
+    let mut border_matches = 0u64;
     for index in (0..pixels).filter(|index| {
         let (x, y) = (index % width, index / width);
         x == 0 || y == 0 || x + 1 == width || y + 1 == height
     }) {
         let offset = index * 4;
+        let mut close = true;
         for channel in 0..3 {
-            border_variance += (image.data[offset + channel] as f64 - average[channel] as f64).powi(2);
+            let delta = image.data[offset + channel] as f64 - average[channel] as f64;
+            border_variance += delta.powi(2);
+            if delta.abs() > 16.0 {
+                close = false;
+            }
+        }
+        if close {
+            border_matches += 1;
         }
     }
     border_variance /= (border_count.max(1) * 3) as f64;
@@ -135,6 +146,7 @@ pub fn profile(image: &RgbaImage) -> ImageProfile {
         edge_density: edges as f64 / pairs.max(1) as f64,
         grayscale_share: grayscale as f64 / visible as f64,
         transparent_share: transparent as f64 / sampled.max(1) as f64,
+        border_share: border_matches as f64 / border_count.max(1) as f64,
         uniform_border: border_variance.sqrt() < 12.0,
     }
 }
@@ -147,33 +159,33 @@ pub fn suggest_settings(image: &RgbaImage) -> Settings {
         resolution: profile.resolution,
         ..Settings::default()
     };
-    let line_art = profile.grayscale_share > 0.7 && profile.edge_density > 0.05 && profile.color_buckets < 64;
-    let flat = profile.color_buckets <= 16 || profile.dominant_share > 0.4;
-    let photo = profile.color_buckets > 200;
+    let grayscale = profile.grayscale_share > 0.6 && profile.color_buckets <= 64;
+    let rich = profile.color_buckets > 200;
 
-    if line_art {
-        settings.quantize_k = 4;
+    if grayscale {
+        settings.monochrome = true;
+        settings.quantize_k = (profile.color_buckets as u16).clamp(2, 6);
         settings.smoothing = 10;
         settings.simplify = 1;
-        settings.cleanup = 1;
-        settings.monochrome = true;
-    } else if flat {
-        settings.quantize_k = (profile.color_buckets as u16).clamp(4, 12);
-        settings.smoothing = 20;
-        settings.simplify = 2;
-        settings.palette_mode = PaletteMode::Balanced;
-    } else if photo {
+        settings.cleanup = 0;
+    } else if rich {
         settings.quantize_k = 14;
         settings.smoothing = 30;
         settings.simplify = 3;
-        settings.cleanup = 2;
+        settings.cleanup = 1;
         settings.palette_mode = PaletteMode::Vivid;
+    } else if profile.color_buckets <= 16 || profile.dominant_share > 0.4 {
+        settings.quantize_k = (profile.color_buckets as u16).clamp(4, 12);
+        settings.smoothing = 20;
+        settings.simplify = 2;
     } else {
         settings.quantize_k = 10;
         settings.smoothing = 20;
         settings.simplify = 2;
     }
-    if profile.uniform_border && !line_art && profile.transparent_share < 0.05 {
+    // Only suggest dropping a background that is uniform and actually dominant;
+    // busy photo borders should stay.
+    if !rich && profile.uniform_border && profile.border_share > 0.7 && profile.dominant_share > 0.2 {
         settings.remove_background = true;
     }
     settings.clamped()
@@ -200,7 +212,7 @@ mod tests {
         });
         let settings = suggest_settings(&img);
         assert!(settings.monochrome);
-        assert!(settings.quantize_k <= 4);
+        assert!(settings.quantize_k <= 6);
         assert_eq!(settings.simplify, 1);
     }
 

@@ -15,7 +15,7 @@ rm -rf "$DIST"
 mkdir -p "$DIST"
 wasm-bindgen "$WASM" --out-dir "$DIST" --target web --no-typescript
 cp crates/web/styles.css crates/web/manifest.webmanifest crates/web/icon.svg crates/web/sw.js "$DIST/"
-cp -r crates/web/fonts crates/web/samples "$DIST/"
+cp -r crates/web/fonts crates/web/samples crates/web/vendor "$DIST/"
 if [ -d crates/web/jxl-decode ]; then
   cp -r crates/web/jxl-decode "$DIST/jxl-decode"
 fi
@@ -27,10 +27,17 @@ cat > "$DIST/index.html" <<'HTML'
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0c0a09">
+  <script>
+    try {
+      const stored = localStorage.getItem("img2svg-theme") || "system";
+      const dark = stored === "dark" || (stored === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.classList.toggle("dark", dark);
+    } catch {}
+  </script>
   <link rel="icon" href="./icon.svg">
   <link rel="icon" href="./icon.svg">
   <link rel="manifest" href="./manifest.webmanifest">
-  <title>Image to Vector</title>
+  <title>img2svg</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -56,6 +63,16 @@ cat > "$DIST/index.html" <<'HTML'
     init();
   </script>
   <script type="module">
+    let potraceModule = null;
+    // Main-thread fallback; the worker gets its own copy below.
+    window.potraceMask = async (bytes, width, height, options) => {
+      potraceModule ??= import("./vendor/potrace-wasm.js").then(async (module) => {
+        await module.init();
+        return module;
+      });
+      const module = await potraceModule;
+      return await module.potrace(new ImageData(new Uint8ClampedArray(bytes), width, height), options);
+    };
     // The worker runs the same wasm instance (main() no-ops without a window),
     // so tracing leaves the UI thread without a second download.
     const glue = Array.from(document.scripts)
@@ -64,13 +81,23 @@ cat > "$DIST/index.html" <<'HTML'
       .match(/from\s+['"]([^'"]*img2svg-web[^'"]*\.js)['"]/)?.[1];
     if (glue) {
       const glueUrl = new URL(glue, location.href).href;
+      const potraceUrl = new URL("./vendor/potrace-wasm.js", location.href).href;
       const source = `import init, { trace_image } from ${JSON.stringify(glueUrl)};
 const ready = init();
+let potraceModule = null;
+self.potraceMask = async (bytes, width, height, options) => {
+  potraceModule ??= import(${JSON.stringify(potraceUrl)}).then(async (module) => {
+    await module.init();
+    return module;
+  });
+  const module = await potraceModule;
+  return await module.potrace(new ImageData(new Uint8ClampedArray(bytes), width, height), options);
+};
 self.onmessage = async (event) => {
   const { id, width, height, buffer, settings } = event.data;
   try {
     await ready;
-    const svg = trace_image(width, height, new Uint8Array(buffer), JSON.stringify(settings));
+    const svg = await trace_image(width, height, new Uint8Array(buffer), JSON.stringify(settings));
     self.postMessage({ id, type: 'done', svg });
   } catch (error) {
     self.postMessage({ id, type: 'error', message: String(error) });
