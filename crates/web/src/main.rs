@@ -545,7 +545,12 @@ fn App() -> impl IntoView {
             saturation: saturation.get_untracked(),
             hue: hue.get_untracked(),
         };
-        let edited = apply_edits(&base, &layers.get_untracked(), &adjustments);
+        let cleaned = img2svg_core::svg::clean_paths(
+            &base,
+            min_area.get_untracked() as f64,
+            precision.get_untracked(),
+        );
+        let edited = apply_edits(&cleaned, &layers.get_untracked(), &adjustments);
         if let Ok(blob) = blob_from_text(&edited, "image/svg+xml") {
             if let Ok(url) = web_sys::Url::create_object_url_with_blob(&blob) {
                 if let Some(old) = preview_url.get_untracked() {
@@ -694,9 +699,24 @@ fn App() -> impl IntoView {
                 if let Some(old) = preview_url.get_untracked() {
                     let _ = web_sys::Url::revoke_object_url(&old);
                 }
-                preview_url.set(Some(url));
-                svg_text.set(Some(item.svg));
+                base_svg.set(Some(item.svg.clone()));
+                layers.set(
+                    unique_fills(&item.svg)
+                        .into_iter()
+                        .map(|color| LayerEdit {
+                            original: color,
+                            color,
+                            visible: true,
+                        })
+                        .collect(),
+                );
+                brightness.set(100);
+                contrast.set(100);
+                saturation.set(100);
+                hue.set(0);
                 downloads_visible.set(true);
+                history_open.set(false);
+                refresh_edits();
                 status.set((format!("Loaded {} from device history.", item.name), false));
             }
             Err(_) => status.set(("The saved trace could not be opened.".to_string(), true)),
@@ -709,6 +729,17 @@ fn App() -> impl IntoView {
             let _ = web_sys::Storage::remove_item(&storage, HISTORY_KEY);
         }
         history.set(Vec::new());
+    };
+
+    let delete_history = move |created: f64| {
+        let mut items = read_history();
+        items.retain(|item| item.created != created);
+        if let Some(storage) = local_storage() {
+            if let Ok(text) = serde_json::to_string(&items) {
+                let _ = web_sys::Storage::set_item(&storage, HISTORY_KEY, &text);
+            }
+        }
+        history.set(items);
     };
 
     let choose = move |blob: web_sys::Blob, name: String, size: f64| {
@@ -1050,13 +1081,20 @@ fn App() -> impl IntoView {
                         "."
                     </p>
                 </div>
-                <button class="theme-toggle" type="button" on:click=move |_| cycle_theme() aria-label="Toggle color theme">
-                    {move || match theme.get().as_str() {
-                        "light" => "☀ Light",
-                        "dark" => "🌙 Dark",
-                        _ => "◐ Auto",
-                    }}
-                </button>
+                <div class="hero-actions">
+                    <button class="theme-toggle" type="button" on:click=move |_| cycle_theme() aria-label="Toggle color theme">
+                        {move || match theme.get().as_str() {
+                            "light" => "☀ Light",
+                            "dark" => "🌙 Dark",
+                            _ => "◐ Auto",
+                        }}
+                    </button>
+                    <button id="historyToggle" class="theme-toggle history-toggle" type="button" aria-controls="historyDrawer" aria-expanded=move || history_open.get().to_string()
+                        on:click=move |_| history_open.update(|open| *open = !*open)>
+                        "History"
+                        <span class="history-badge">{move || if history.get().is_empty() { String::new() } else { history.get().len().to_string() }}</span>
+                    </button>
+                </div>
             </header>
             <main class="grid">
                 <section class="card">
@@ -1219,11 +1257,6 @@ fn App() -> impl IntoView {
                             <option value="3">"3x"</option>
                         </select>
                         <span>"Hover over the preview for a 3x detail box"</span>
-                        <button id="historyToggle" class="preset history-toggle" type="button" aria-controls="historyDrawer" aria-expanded=move || history_open.get().to_string()
-                            on:click=move |_| history_open.update(|open| *open = !*open)>
-                            "History"
-                            <span class="history-badge">{move || if history.get().is_empty() { String::new() } else { history.get().len().to_string() }}</span>
-                        </button>
                     </div>
                     <div id="downloads" class="downloads" class:hidden=move || !downloads_visible.get()>
                         <div class="export-row">
@@ -1285,7 +1318,7 @@ fn App() -> impl IntoView {
                             <div class="control">
                                 <label for="minArea">"Remove specks " <span id="minAreaValue">{move || if min_area.get() == 0 { "off".to_string() } else { format!("< {} px²", min_area.get()) }}</span></label>
                                 <input id="minArea" type="range" min="0" max="50" prop:value=move || min_area.get().to_string()
-                                    on:input=move |event| { if let Some(value) = range_input(event) { min_area.set(value); } }/>
+                                    on:input=move |event| { if let Some(value) = range_input(event) { min_area.set(value); refresh_edits(); } }/>
                                 <div class="hint">"Drops traced shapes smaller than this area."</div>
                             </div>
                             <div class="control">
@@ -1294,6 +1327,7 @@ fn App() -> impl IntoView {
                                     on:change=move |event| {
                                         if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
                                             precision.set(web_sys::HtmlSelectElement::value(&select).parse().unwrap_or(0));
+                                            refresh_edits();
                                         }
                                     }>
                                     <option value="0">"Keep full detail"</option>
@@ -1384,20 +1418,31 @@ fn App() -> impl IntoView {
                         </div>
                         <button class="preset" type="button" style="margin-top:8px" on:click=move |_| reset_edits()>"Reset color edits"</button>
                     </details>
-                    <div id="historyDrawer" class="history-drawer" class:open=move || history_open.get()>
+                    <div class="history-backdrop" class:open=move || history_open.get() on:click=move |_| history_open.set(false)></div>
+                    <aside id="historyDrawer" class="history-drawer" class:open=move || history_open.get() role="dialog" aria-label="History"
+                        aria-hidden=move || (!history_open.get()).to_string()>
                         <div class="history-drawer-head">
-                            <strong>"History " <span class="history-count">{move || history.get().len()}</span></strong>
+                            <div class="history-heading">
+                                "History"
+                                <span class="history-count">{move || history.get().len()}</span>
+                            </div>
                             <button class="history-close" type="button" aria-label="Close history" on:click=move |_| history_open.set(false)>"×"</button>
                         </div>
-                        <p class="history-note">"Stored in this browser. Select an entry to restore a result."</p>
+                        <p class="history-note">"Saved in this browser. Select a trace to restore it, or remove the ones you no longer need."</p>
                         <div class="history-list">
                         {move || {
                             if history.get().is_empty() {
-                                view! { <span class="history-empty">"No saved traces yet"</span> }.into_any()
+                                view! {
+                                    <div class="history-empty">
+                                        <strong>"Nothing saved yet"</strong>
+                                        <span>"Each trace you convert is kept here, up to 12."</span>
+                                    </div>
+                                }.into_any()
                             } else {
                                 view! {
                                     <For each=move || history.get() key=|item| format!("{}-{}", item.created, item.name) children=move |item| {
                                         let for_click = item.clone();
+                                        let for_delete = item.created;
                                         let thumbnail = format!(
                                             "data:image/svg+xml;charset=utf-8,{}",
                                             js_sys::encode_uri_component(&item.svg).as_string().unwrap_or_default()
@@ -1413,21 +1458,26 @@ fn App() -> impl IntoView {
                                         );
                                         let name = item.name.clone();
                                         view! {
-                                            <button class="history-entry" type="button" on:click=move |_| load_history(for_click.clone())>
-                                                <img class="history-thumb" src=thumbnail alt=""/>
-                                                <span>
-                                                    <span class="history-title">{name.clone()}</span>
-                                                    <span class="history-time">{when.clone()}</span>
-                                                </span>
-                                            </button>
+                                            <div class="history-entry">
+                                                <button class="history-open" type="button" on:click=move |_| load_history(for_click.clone())>
+                                                    <img class="history-thumb" src=thumbnail alt=""/>
+                                                    <span class="history-meta">
+                                                        <span class="history-title">{name.clone()}</span>
+                                                        <span class="history-time">{when.clone()}</span>
+                                                    </span>
+                                                </button>
+                                                <button class="history-remove" type="button" aria-label="Remove saved trace" on:click=move |_| delete_history(for_delete)>"×"</button>
+                                            </div>
                                         }
                                     }/>
                                 }.into_any()
                             }
                         }}
                         </div>
-                        <button class="preset" type="button" style="margin-top:8px" on:click=move |_| clear_history()>"Clear history"</button>
-                    </div>
+                        <div class="history-drawer-foot">
+                            <button class="preset" type="button" disabled=move || history.get().is_empty() on:click=move |_| clear_history()>"Clear all"</button>
+                        </div>
+                    </aside>
                     </div>
                 </section>
             </main>
@@ -1471,6 +1521,36 @@ fn grow(mask: &[u8], width: usize, height: usize, radius: usize) -> Vec<u8> {
             for ny in y0..=y1 {
                 for nx in x0..=x1 {
                     let neighbor = (ny * width + nx) * 4;
+                    out[neighbor] = 0;
+                    out[neighbor + 1] = 0;
+                    out[neighbor + 2] = 0;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Dilate a mask by `radius` pixels, but only into pixels that `allowed`
+/// marks as shape. Used to overlap neighboring layers without growing the
+/// outer silhouette.
+fn grow_within(mask: &[u8], allowed: &[u8], width: usize, height: usize, radius: usize) -> Vec<u8> {
+    let mut out = mask.to_vec();
+    for y in 0..height {
+        for x in 0..width {
+            if mask[(y * width + x) * 4] != 0 {
+                continue;
+            }
+            let x0 = x.saturating_sub(radius);
+            let x1 = (x + radius).min(width - 1);
+            let y0 = y.saturating_sub(radius);
+            let y1 = (y + radius).min(height - 1);
+            for ny in y0..=y1 {
+                for nx in x0..=x1 {
+                    let neighbor = (ny * width + nx) * 4;
+                    if allowed[neighbor] != 0 {
+                        continue;
+                    }
                     out[neighbor] = 0;
                     out[neighbor + 1] = 0;
                     out[neighbor + 2] = 0;
@@ -1601,6 +1681,15 @@ async fn trace_with_potrace(image: RgbaImage, settings: &Settings) -> Result<Str
         &JsValue::from_f64((settings.smoothing as f64 / 100.0).clamp(0.05, 1.0)),
     );
     let mut mask = vec![255u8; prepared.width * prepared.height * 4];
+    let mut union = vec![255u8; mask.len()];
+    for pixels in &prepared.layers {
+        for pixel in pixels {
+            let offset = *pixel as usize * 4;
+            union[offset] = 0;
+            union[offset + 1] = 0;
+            union[offset + 2] = 0;
+        }
+    }
     let (width, height) = (prepared.width, prepared.height);
     let mut output = String::new();
     for (layer, color) in prepared.palette.iter().enumerate() {
@@ -1616,9 +1705,10 @@ async fn trace_with_potrace(image: RgbaImage, settings: &Settings) -> Result<Str
             mask[offset + 2] = 0;
         }
         // Each layer is smoothed on its own, so neighboring contours drift
-        // apart and leave transparent seams. Grow every mask by two pixels:
-        // the later layer then paints over the earlier one.
-        let mut layer_mask = grow(&mask, width, height, 2);
+        // apart and leave transparent seams. Grow each mask into the other
+        // layers only: the silhouette keeps its exact size, and the later
+        // layer paints over the earlier one.
+        let mut layer_mask = grow_within(&mask, &union, width, height, 1);
         if settings.connect_lines > 0 {
             let radius = settings.connect_lines as usize;
             layer_mask = erode(&grow(&layer_mask, width, height, radius), width, height, radius);
@@ -1647,8 +1737,8 @@ async fn trace_with_potrace(image: RgbaImage, settings: &Settings) -> Result<Str
             let transformed = img2svg_core::svg::transform_path_data(&data, matrix)
                 .map_err(|error| error.to_string())?;
             output.push_str(&format!(
-                "<path d=\"{transformed}\" fill=\"#{:02x}{:02x}{:02x}\"/>",
-                color[0], color[1], color[2]
+                "<path d=\"{transformed}\" fill=\"#{:02x}{:02x}{:02x}\" stroke=\"#{:02x}{:02x}{:02x}\" stroke-width=\"1\" stroke-linejoin=\"round\"/>",
+                color[0], color[1], color[2], color[0], color[1], color[2]
             ));
         }
     }
@@ -1699,9 +1789,5 @@ pub async fn trace_image(
             .map(|traced| traced.svg)
             .map_err(|error| JsValue::from_str(&error.to_string()))?
     };
-    Ok(img2svg_core::svg::clean_paths(
-        &svg,
-        settings.min_area as f64,
-        settings.precision,
-    ))
+    Ok(svg)
 }
