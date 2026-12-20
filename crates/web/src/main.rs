@@ -285,6 +285,7 @@ fn App() -> impl IntoView {
     let contrast = RwSignal::new(100i32);
     let saturation = RwSignal::new(100i32);
     let hue = RwSignal::new(0i32);
+    let history_open = RwSignal::new(false);
 
     let compare_ref = NodeRef::<html::Div>::new();
     let before_clip_ref = NodeRef::<html::Div>::new();
@@ -897,6 +898,12 @@ fn App() -> impl IntoView {
                 </section>
                 <section class="card">
                     <h2>"Vector preview"</h2>
+                    <div class="preview-tabs">
+                        <button class="preset" type="button" on:click=move |_| history_open.update(|open| *open = !*open)>
+                            "History " <span class="history-count">{move || history.get().len()}</span>
+                        </button>
+                    </div>
+                    <div class="preview-shell">
                     <div id="result" class="result">
                         <div id="empty" class="empty" class:hidden=move || preview_url.get().is_some()>"Your vector preview will appear here"</div>
                         <div id="compare" class="compare" class:hidden=move || preview_url.get().is_none()
@@ -941,18 +948,6 @@ fn App() -> impl IntoView {
                             <option value="3">"3x"</option>
                         </select>
                         <span>"Hover over the preview for a 3x detail box"</span>
-                        <label for="exportScale">"Raster export"</label>
-                        <select id="exportScale" class="btn" prop:value=move || export_scale.get().to_string()
-                            on:change=move |event| {
-                                if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
-                                    export_scale.set(web_sys::HtmlSelectElement::value(&select).parse().unwrap_or(1));
-                                }
-                            }>
-                            <option value="1">"1×"</option>
-                            <option value="2">"2×"</option>
-                            <option value="4">"4×"</option>
-                            <option value="8">"8×"</option>
-                        </select>
                     </div>
                     <div id="downloads" class="downloads" class:hidden=move || !downloads_visible.get()>
                         <div class="export-row">
@@ -963,6 +958,20 @@ fn App() -> impl IntoView {
                         </div>
                         <section class="export-section">
                             <h3>"Other export formats"</h3>
+                            <div class="export-scale">
+                                <label for="exportScale">"Raster scale"</label>
+                                <select id="exportScale" class="btn" prop:value=move || export_scale.get().to_string()
+                                    on:change=move |event| {
+                                        if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
+                                            export_scale.set(web_sys::HtmlSelectElement::value(&select).parse().unwrap_or(1));
+                                        }
+                                    }>
+                                    <option value="1">"1×"</option>
+                                    <option value="2">"2×"</option>
+                                    <option value="4">"4×"</option>
+                                    <option value="8">"8×"</option>
+                                </select>
+                            </div>
                             <div class="export-row">
                                 <button class="btn" on:click=move |_| download("png")>"PNG"</button>
                                 <button class="btn" on:click=move |_| download("jpg")>"JPG"</button>
@@ -975,7 +984,7 @@ fn App() -> impl IntoView {
                             </div>
                         </section>
                     </div>
-                    <details class="advanced" open=true>
+                    <details class="advanced">
                         <summary>"Color layers and post-processing"</summary>
                         <p class="hint">"Edits recolor the vector preview and are included in every export."</p>
                         <div class="controls">
@@ -1041,11 +1050,13 @@ fn App() -> impl IntoView {
                         </div>
                         <button class="preset" type="button" style="margin-top:8px" on:click=move |_| reset_edits()>"Reset color edits"</button>
                     </details>
-                </section>
-                <details class="card history-panel" open=true>
-                    <summary class="history-heading">"Saved traces " <span class="history-count">{move || history.get().len()}</span></summary>
-                    <p class="history-note">"Stored in this browser. Select an entry to restore a result."</p>
-                    <div class="history-list">
+                    <div class="history-drawer" class:open=move || history_open.get()>
+                        <div class="history-drawer-head">
+                            <strong>"Saved traces " <span class="history-count">{move || history.get().len()}</span></strong>
+                            <button class="preset" type="button" on:click=move |_| history_open.set(false)>"Close"</button>
+                        </div>
+                        <p class="history-note">"Stored in this browser. Select an entry to restore a result."</p>
+                        <div class="history-list">
                         {move || {
                             if history.get().is_empty() {
                                 view! { <span class="history-empty">"No saved traces yet"</span> }.into_any()
@@ -1080,9 +1091,11 @@ fn App() -> impl IntoView {
                                 }.into_any()
                             }
                         }}
+                        </div>
+                        <button class="preset" type="button" style="margin-top:8px" on:click=move |_| clear_history()>"Clear history"</button>
                     </div>
-                    <button class="preset" type="button" style="margin-top:8px" on:click=move |_| clear_history()>"Clear history"</button>
-                </details>
+                    </div>
+                </section>
             </main>
             <p class="note">"Images are traced in your browser. Higher detail settings take longer and cannot restore details missing from the source."</p>
         </div>

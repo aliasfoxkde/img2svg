@@ -28,6 +28,7 @@ cat > "$DIST/index.html" <<'HTML'
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0c0a09">
   <link rel="icon" href="./icon.svg">
+  <link rel="icon" href="./icon.svg">
   <link rel="manifest" href="./manifest.webmanifest">
   <title>Image to Vector</title>
   <link rel="stylesheet" href="./styles.css">
@@ -58,4 +59,11 @@ cat > "$DIST/index.html" <<'HTML'
 </html>
 HTML
 
+if command -v wasm-opt >/dev/null 2>&1; then
+  # Binaryen 132 output is only valid for WebKit with these explicit feature flags.
+  wasm-opt -Oz --enable-bulk-memory --enable-reference-types --enable-sign-ext \
+    --enable-mutable-globals --enable-multivalue --enable-nontrapping-float-to-int \
+    -o "$DIST/img2svg-web_bg.wasm" "$DIST/img2svg-web_bg.wasm"
+  echo "wasm-opt applied"
+fi
 echo "Assembled $DIST"

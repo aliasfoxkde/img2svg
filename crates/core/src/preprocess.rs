@@ -71,13 +71,36 @@ fn resize(image: &mut RgbaImage, resolution: u32) {
     let scale = resolution as f64 / longest as f64;
     let width = ((image.width as f64 * scale).round() as usize).max(1);
     let height = ((image.height as f64 * scale).round() as usize).max(1);
-    let buffer = image::imageops::resize(
-        &image.to_buffer(),
+    let mut buffer = image.to_buffer();
+    // Resize in premultiplied alpha, like sharp, so transparent pixels do not
+    // bleed dark halos into the edges.
+    let has_alpha = buffer.pixels().any(|pixel| pixel[3] < 255);
+    if has_alpha {
+        for pixel in buffer.pixels_mut() {
+            let alpha = pixel[3] as u32;
+            for channel in 0..3 {
+                pixel[channel] = ((pixel[channel] as u32 * alpha + 127) / 255) as u8;
+            }
+        }
+    }
+    let mut resized = image::imageops::resize(
+        &buffer,
         width as u32,
         height as u32,
         image::imageops::FilterType::Lanczos3,
     );
-    *image = RgbaImage::from_buffer(buffer);
+    if has_alpha {
+        for pixel in resized.pixels_mut() {
+            let alpha = pixel[3] as u32;
+            if alpha > 0 {
+                for channel in 0..3 {
+                    pixel[channel] =
+                        (((pixel[channel] as u32 * 255 + alpha / 2) / alpha).min(255)) as u8;
+                }
+            }
+        }
+    }
+    *image = RgbaImage::from_buffer(resized);
 }
 
 /// Flood-fill the border color away and return the average border color,
@@ -274,11 +297,24 @@ pub fn prepare(mut input: RgbaImage, settings: &Settings) -> Result<Prepared> {
         return Err(Error::EmptyImage);
     }
     let mut data = vec![0u8; input.data.len()];
+    // Nearest-palette lookups are cached per 5-bit color bucket: big images
+    // have millions of pixels but tens of thousands of distinct buckets.
+    let mut cache: HashMap<u32, [u8; 3]> = HashMap::new();
     for (index, pixel) in input.data.chunks_exact(4).enumerate() {
         if pixel[3] < 16 {
             continue;
         }
-        let color = closest_color(pixel[0], pixel[1], pixel[2], &palette);
+        let key = ((pixel[0] as u32 >> 3) << 10)
+            | ((pixel[1] as u32 >> 3) << 5)
+            | (pixel[2] as u32 >> 3);
+        let color = match cache.get(&key) {
+            Some(color) => *color,
+            None => {
+                let color = closest_color(pixel[0], pixel[1], pixel[2], &palette);
+                cache.insert(key, color);
+                color
+            }
+        };
         data[index * 4] = color[0];
         data[index * 4 + 1] = color[1];
         data[index * 4 + 2] = color[2];
