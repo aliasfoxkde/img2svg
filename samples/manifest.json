@@ -97,7 +97,7 @@
     "description": "Soft fur colors against a pale green backdrop. Preserve the background because its tones blend into the subject.",
     "source": "Added to the sample folder by the user.",
     "license": "User-provided; license not recorded here.",
-    "settings": { "quantize_k": 7, "resolution": 700, "smoothing": 1, "simplify": 1, "cleanup": 1, "palette_mode": "vivid", "remove_background": false, "monochrome": false }
+    "settings": { "quantize_k": 10, "resolution": 700, "smoothing": 1, "simplify": 1, "cleanup": 1, "palette_mode": "vivid", "remove_background": false, "monochrome": false }
   },
   {
     "id": "japanese-moun-fuji",
