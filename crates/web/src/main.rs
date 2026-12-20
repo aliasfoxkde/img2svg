@@ -152,6 +152,36 @@ async fn decode_source_url(url: &str, resolution: u32) -> Result<(u32, u32, Vec<
     ))
 }
 
+/// Calls the on-demand JPEG XL wasm module installed by index.html.
+async fn decode_jxl_via_js(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
+    let function = js_sys::Reflect::get(&window(), &JsValue::from_str("decodeJxl"))
+        .ok()
+        .and_then(|value| value.dyn_into::<js_sys::Function>().ok())
+        .ok_or_else(|| "The JPEG XL decoder is unavailable.".to_string())?;
+    let promise = function
+        .call1(&JsValue::UNDEFINED, &js_sys::Uint8Array::from(bytes))
+        .map_err(|_| "The JPEG XL image could not be decoded.".to_string())?
+        .dyn_into::<js_sys::Promise>()
+        .map_err(|_| "The JPEG XL image could not be decoded.".to_string())?;
+    let value = JsFuture::from(promise).await.map_err(|error| {
+        error
+            .as_string()
+            .unwrap_or_else(|| "The JPEG XL image could not be decoded.".to_string())
+    })?;
+    let field = |key: &str| {
+        js_sys::Reflect::get(&value, &JsValue::from_str(key)).ok()
+    };
+    let width = field("width").and_then(|value| value.as_f64()).unwrap_or(0.0) as u32;
+    let height = field("height").and_then(|value| value.as_f64()).unwrap_or(0.0) as u32;
+    let data = field("data")
+        .map(|value| js_sys::Uint8Array::new(&value).to_vec())
+        .unwrap_or_default();
+    if width == 0 || height == 0 || data.is_empty() {
+        return Err("The JPEG XL image could not be decoded.".to_string());
+    }
+    Ok((width, height, data))
+}
+
 async fn read_blob(blob: &web_sys::Blob) -> Result<Vec<u8>, String> {
     let buffer = JsFuture::from(web_sys::Blob::array_buffer(blob))
         .await
@@ -167,9 +197,7 @@ async fn decode_source(
 ) -> Result<(u32, u32, Vec<u8>), String> {
     let bytes = read_blob(blob).await?;
     if img2svg_core::codecs::looks_like_jxl(&bytes) {
-        return img2svg_core::codecs::decode_jxl(&bytes)
-            .map(|image| (image.width as u32, image.height as u32, image.data))
-            .map_err(|error| error.to_string());
+        return decode_jxl_via_js(&bytes).await;
     }
     if let Ok(image) = img2svg_core::decode(&bytes) {
         return Ok((image.width as u32, image.height as u32, image.data));
@@ -757,8 +785,6 @@ fn App() -> impl IntoView {
         0,
     );
 
-    let container = web_sys::Window::navigator(&window()).service_worker();
-    let _ = web_sys::ServiceWorkerContainer::register(&container, "./sw.js");
 
     view! {
         <div class="wrap">
@@ -941,6 +967,7 @@ fn App() -> impl IntoView {
                                 <button class="btn" on:click=move |_| download("png")>"PNG"</button>
                                 <button class="btn" on:click=move |_| download("jpg")>"JPG"</button>
                                 <button class="btn" on:click=move |_| download("webp")>"WEBP"</button>
+                                <button class="btn" on:click=move |_| download("avif")>"AVIF"</button>
                                 <button class="btn" on:click=move |_| download("tiff")>"TIFF"</button>
                                 <button class="btn" on:click=move |_| download("pdf")>"PDF"</button>
                                 <button class="btn" on:click=move |_| download("eps")>"EPS"</button>

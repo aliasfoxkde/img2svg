@@ -1,0 +1,12 @@
+[package]
+name = "jxl-decode-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wasm-bindgen.workspace = true
+jxl-oxide = { version = "0.12", default-features = false }

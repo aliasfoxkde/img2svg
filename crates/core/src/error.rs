@@ -16,6 +16,8 @@ pub enum Error {
     ExportTooLarge,
     #[error("Unsupported export format: {0}")]
     UnsupportedFormat(String),
+    #[error("The image could not be encoded: {0}")]
+    Encode(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error(transparent)]

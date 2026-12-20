@@ -30,10 +30,6 @@ pub fn decode(bytes: &[u8]) -> Result<RgbaImage> {
     if looks_like_svg(bytes) {
         return decode_svg(bytes);
     }
-    #[cfg(feature = "jxl")]
-    if crate::codecs::looks_like_jxl(bytes) {
-        return crate::codecs::decode_jxl(bytes);
-    }
     let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|error| Error::Decode(error.to_string()))?;

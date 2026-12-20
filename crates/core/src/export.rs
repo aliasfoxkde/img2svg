@@ -17,6 +17,7 @@ pub enum ExportFormat {
     Jpg,
     Webp,
     Tiff,
+    Avif,
 }
 
 impl ExportFormat {
@@ -33,6 +34,7 @@ impl ExportFormat {
             "jpg" | "jpeg" => Self::Jpg,
             "webp" => Self::Webp,
             "tiff" | "tif" => Self::Tiff,
+            "avif" => Self::Avif,
             _ => return Err(Error::UnsupportedFormat(value)),
         })
     }
@@ -49,6 +51,7 @@ impl ExportFormat {
             Self::Jpg => "jpg",
             Self::Webp => "webp",
             Self::Tiff => "tiff",
+            Self::Avif => "avif",
         }
     }
 
@@ -63,6 +66,7 @@ impl ExportFormat {
             Self::Jpg => "image/jpeg",
             Self::Webp => "image/webp",
             Self::Tiff => "image/tiff",
+            Self::Avif => "image/avif",
         }
     }
 }
@@ -340,7 +344,7 @@ pub fn export(svg: &str, format: ExportFormat, scale: u32) -> Result<Vec<u8>> {
         ExportFormat::Pdf => write_pdf(svg),
         ExportFormat::Eps => write_eps(svg),
         ExportFormat::Dxf => write_dxf(svg),
-        ExportFormat::Png | ExportFormat::Jpg | ExportFormat::Webp | ExportFormat::Tiff => {
+        ExportFormat::Png | ExportFormat::Jpg | ExportFormat::Webp | ExportFormat::Tiff | ExportFormat::Avif => {
             raster::encode(svg, format, scale.max(1))
         }
     }

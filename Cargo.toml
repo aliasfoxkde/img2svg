@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/server", "crates/web"]
+members = ["crates/core", "crates/jxl-decode", "crates/server", "crates/web"]
 
 [workspace.package]
 version = "0.1.0"
@@ -28,3 +28,10 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "fs"] }
 tower-http = { version = "0.6", features = ["fs", "cors", "trace"] }
 tracing = "0.1"
 tracing-subscriber = "0.3"
+
+# Keep the wasm bundles small: size-first codegen, single unit, no symbols.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"

@@ -6,15 +6,34 @@
   <meta name="theme-color" content="#0c0a09">
   <link rel="manifest" href="./manifest.webmanifest">
   <title>Image to Vector</title>
+  <link rel="icon" href="./icon.svg">
   <link data-trunk rel="css" href="styles.css">
   <link data-trunk rel="rust" />
   <link data-trunk rel="copy-dir" href="fonts">
   <link data-trunk rel="copy-dir" href="samples">
+  <link data-trunk rel="copy-dir" href="jxl-decode">
   <link data-trunk rel="copy-file" href="manifest.webmanifest">
   <link data-trunk rel="copy-file" href="icon.svg">
   <link data-trunk rel="copy-file" href="sw.js">
   
 </head>
 <body>
+  <script type="module">
+    let jxlDecoder = null;
+    // Loaded on demand: the JPEG XL decoder is its own wasm module.
+    // The version query keeps glue and binary from being pinned by HTTP cache.
+    const jxlVersion = "1";
+    window.decodeJxl = async (bytes) => {
+      jxlDecoder ??= import(`./jxl-decode/jxl_decode_wasm.js?v=`).then(async (module) => {
+        await module.default(new URL(`./jxl-decode/jxl_decode_wasm_bg.wasm?v=`, location.href).href);
+        return module.decode_jxl;
+      });
+      const decode = await jxlDecoder;
+      const decoded = decode(bytes);
+      const result = { width: decoded.width, height: decoded.height, data: decoded.data };
+      decoded.free();
+      return result;
+    };
+  </script>
 </body>
 </html>

@@ -73,6 +73,21 @@ pub fn encode(svg: &str, format: ExportFormat, scale: u32) -> Result<Vec<u8>> {
             )?;
             out = cursor.into_inner();
         }
+        ExportFormat::Avif => {
+            let pixels: Vec<rgb::RGBA<u8>> = image
+                .data
+                .chunks_exact(4)
+                .map(|pixel| rgb::RGBA::new(pixel[0], pixel[1], pixel[2], pixel[3]))
+                .collect();
+            let encoder = ravif::Encoder::new()
+                .with_quality(80.0)
+                .with_speed(8)
+                .with_num_threads(Some(1));
+            let encoded = encoder
+                .encode_rgba(ravif::Img::new(&pixels, image.width, image.height))
+                .map_err(|error| Error::Encode(error.to_string()))?;
+            out = encoded.avif_file;
+        }
         _ => return Err(Error::UnsupportedFormat(format.extension().into())),
     }
     Ok(out)
