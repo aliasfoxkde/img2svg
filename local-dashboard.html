@@ -32,9 +32,10 @@
           <div class="control"><label for="simplify">Remove tiny details <span id="simplifyValue">2</span></label><input id="simplify" type="range" min="1" max="12" value="2"></div>
           <div class="control"><label for="cleanup">Line cleanup <span id="cleanupValue">0</span></label><input id="cleanup" type="range" min="0" max="10" value="0"><div class="hint">Soften noisy edges before tracing.</div></div>
         </div>
-        <details class="advanced"><summary>More color controls</summary><label class="checkrow"><input id="removeBackground" type="checkbox"> Remove the background color touching image edges</label><label class="checkrow"><input id="monochrome" type="checkbox"> Trace in grayscale</label><div class="control" style="margin-top:14px"><label for="paletteMode">Palette selection</label><select id="paletteMode" class="btn" style="width:100%"><option value="balanced">Balanced · keep common colors</option><option value="vivid">Vivid · favor distinct colors</option></select><div class="hint">Vivid mode spends more layers on colors that look different.</div></div></details>
+        <details class="advanced"><summary>More color controls</summary><label class="checkrow"><input id="removeBackground" type="checkbox"> Remove the background color touching image edges</label><label class="checkrow"><input id="monochrome" type="checkbox"> Trace in grayscale</label><div class="control" style="margin-top:14px"><label for="paletteMode">Palette selection</label><select id="paletteMode" class="btn" style="width:100%"><option value="balanced">Balanced · keep common colors</option><option value="vivid">Vivid · favor distinct colors</option></select><div class="hint">Vivid mode spends more layers on colors that look different.</div></div><div class="control" style="margin-top:14px"><label for="engine">Processing engine</label><select id="engine" class="btn" style="width:100%"><option value="sharp">Sharp · native libvips (default)</option><option value="wasm-vips">wasm-vips · WebAssembly libvips</option></select><div class="hint">wasm-vips is libvips compiled to WebAssembly. Switch engines to compare output; Sharp stays the default.</div></div></details>
         <div id="estimate" class="estimate">8 color layers · 900 px tracing</div>
-        <div class="actions"><button id="trace" class="btn primary" disabled>Trace image</button><button id="sample" class="btn">Load random sample</button></div>
+        <div class="actions"><button id="trace" class="btn primary" disabled>Trace image</button><button id="sample" class="btn">Load random sample</button><button id="compareEngines" class="btn" disabled>Compare engines</button></div>
+<div id="compareReport" class="estimate" style="white-space:pre-line" hidden></div>
         <div id="status" class="status" role="status" aria-live="polite"></div>
       </section>
       <section class="card">
@@ -66,7 +67,7 @@
       if (!file) return;
       if (!file.type.startsWith('image/')) { setStatus('Choose a supported image file.', true); return; }
       if (file.size > 10 * 1024 * 1024) { setStatus('Images must be 10 MB or smaller.', true); return; }
-      selectedFile = file; activeJob = null; $('trace').disabled = false;
+      selectedFile = file; activeJob = null; $('trace').disabled = false; $('compareEngines').disabled = false; $('compareReport').hidden = true;
       if (originalUrl) URL.revokeObjectURL(originalUrl);
       originalUrl = URL.createObjectURL(file);
       $('sourceName').textContent = `${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} MB`;
@@ -96,6 +97,7 @@
     $('resetDefaults').addEventListener('click', () => {
       for (const [id, value] of Object.entries(presets.balanced)) $(id).value = value;
       $('paletteMode').value = 'balanced';
+      $('engine').value = 'sharp';
       $('removeBackground').checked = false;
       $('monochrome').checked = false;
       $('previewZoom').value = '1';
@@ -129,10 +131,33 @@
     }
     $('sample').addEventListener('click', loadRandomSample);
     loadRandomSample();
+    $('compareEngines').addEventListener('click', async () => {
+      if (!selectedFile) return;
+      const button = $('compareEngines'); const report = $('compareReport');
+      button.disabled = true; report.hidden = false; report.textContent = 'Comparing Sharp and wasm-vips…'; setStatus('Comparing engines…');
+      const form = new FormData(); form.append('file', selectedFile); form.append('quantize_k', $('colors').value); form.append('resolution', $('resolution').value); form.append('smoothing', $('smooth').value); form.append('simplify', $('simplify').value); form.append('cleanup', $('cleanup').value); form.append('palette_mode', $('paletteMode').value); form.append('remove_background', String($('removeBackground').checked)); form.append('monochrome', String($('monochrome').checked));
+      try {
+        const response = await fetch('/api/compare', { method: 'POST', body: form });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.detail || body.error || 'Comparison failed.');
+        const lines = [];
+        for (const [name, result] of Object.entries(body.engines)) {
+          if (result.error) { lines.push(`${name}: error · ${result.error}`); continue; }
+          lines.push(`${name}: ${result.width}×${result.height} · ${result.pathCount} paths · ${result.layerColors} colors · ${result.traceMs} ms trace · ${result.renderMs} ms render · ${(result.svgBytes / 1024).toFixed(1)} KB SVG`);
+        }
+        lines.push(`traced SVG: ${body.svgIdentical ? 'identical' : 'differs'}`);
+        if (body.diff.sameDimensions) lines.push(`diff: ${(body.diff.changedPixelRatio * 100).toFixed(2)}% pixels differ (${(body.diff.significantPixelRatio * 100).toFixed(2)}% by >8) · rgb ${body.diff.rgbMeanAbsError.toFixed(2)} · alpha ${body.diff.alphaMeanAbsError.toFixed(2)} · max ${body.diff.maxChannelDelta}`);
+        else if (body.diff.error) lines.push(`diff: ${body.diff.error}`);
+        else lines.push(`diff: dimensions differ · sharp ${body.diff.sharp.width}×${body.diff.sharp.height} · wasm-vips ${body.diff.wasmVips.width}×${body.diff.wasmVips.height}`);
+        report.textContent = lines.join('\n');
+        setStatus('Comparison complete.');
+      } catch (error) { report.textContent = error.message; setStatus(error.message, true); }
+      finally { button.disabled = false; }
+    });
     $('trace').addEventListener('click', async () => {
       if (!selectedFile) return;
       $('trace').disabled = true; $('downloads').classList.add('hidden'); setStatus('Tracing image…');
-      const form = new FormData(); form.append('file', selectedFile); form.append('quantize_k', $('colors').value); form.append('resolution', $('resolution').value); form.append('smoothing', $('smooth').value); form.append('simplify', $('simplify').value); form.append('cleanup', $('cleanup').value); form.append('palette_mode', $('paletteMode').value); form.append('remove_background', String($('removeBackground').checked)); form.append('monochrome', String($('monochrome').checked));
+      const form = new FormData(); form.append('file', selectedFile); form.append('quantize_k', $('colors').value); form.append('resolution', $('resolution').value); form.append('smoothing', $('smooth').value); form.append('simplify', $('simplify').value); form.append('cleanup', $('cleanup').value); form.append('palette_mode', $('paletteMode').value); form.append('remove_background', String($('removeBackground').checked)); form.append('monochrome', String($('monochrome').checked)); form.append('engine', $('engine').value);
       try {
         const response = await fetch('/api/vectorize', { method: 'POST', body: form });
         const body = await response.json();
