@@ -5,6 +5,9 @@ use img2svg_core::{export, vectorize, ExportFormat, PaletteMode, RgbaImage, Sett
 use leptos::html;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::{spawn_local, JsFuture};
@@ -214,9 +217,129 @@ async fn trace_blob(
     settings: Settings,
 ) -> Result<img2svg_core::Traced, String> {
     let (width, height, data) = decode_source(&blob, settings.resolution).await?;
-    let image =
-        RgbaImage::new(width as usize, height as usize, data).map_err(|error| error.to_string())?;
-    vectorize(image, &settings).map_err(|error| error.to_string())
+    let settings_json = serde_json::to_string(&settings).map_err(|error| error.to_string())?;
+    match trace_in_worker(width, height, &data, &settings_json) {
+        Ok(promise) => {
+            let value = JsFuture::from(promise).await.map_err(|error| {
+                error
+                    .as_string()
+                    .unwrap_or_else(|| "Tracing failed.".to_string())
+            })?;
+            let svg = value
+                .as_string()
+                .ok_or_else(|| "Tracing failed.".to_string())?;
+            Ok(img2svg_core::Traced {
+                svg,
+                width,
+                height,
+                path_count: 0,
+            })
+        }
+        Err(_) => {
+            // Workers are unavailable: trace on the main thread instead.
+            let image = RgbaImage::new(width as usize, height as usize, data)
+                .map_err(|error| error.to_string())?;
+            vectorize(image, &settings).map_err(|error| error.to_string())
+        }
+    }
+}
+
+struct TraceWorker {
+    worker: web_sys::Worker,
+    jobs: Rc<RefCell<HashMap<u32, (js_sys::Function, js_sys::Function)>>>,
+    next_id: u32,
+    _handler: Closure<dyn FnMut(web_sys::MessageEvent)>,
+}
+
+thread_local! {
+    static TRACE_WORKER: RefCell<Option<TraceWorker>> = const { RefCell::new(None) };
+}
+
+/// Send a trace to the module worker. It runs the same wasm instance, so the
+/// UI thread stays responsive without downloading a second bundle.
+fn trace_in_worker(
+    width: u32,
+    height: u32,
+    data: &[u8],
+    settings_json: &str,
+) -> Result<js_sys::Promise, String> {
+    TRACE_WORKER.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            let url = js_sys::Reflect::get(&window(), &JsValue::from_str("__traceWorkerUrl"))
+                .ok()
+                .and_then(|value| value.as_string())
+                .ok_or_else(|| "The tracing worker is unavailable.".to_string())?;
+            let options = web_sys::WorkerOptions::new();
+            web_sys::WorkerOptions::set_type(&options, web_sys::WorkerType::Module);
+            let worker = web_sys::Worker::new_with_options(&url, &options)
+                .map_err(|_| "The tracing worker could not be started.".to_string())?;
+            let jobs: Rc<RefCell<HashMap<u32, (js_sys::Function, js_sys::Function)>>> =
+                Rc::new(RefCell::new(HashMap::new()));
+            let handler_jobs = jobs.clone();
+            let handler = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(
+                move |event: web_sys::MessageEvent| {
+                    let message = web_sys::MessageEvent::data(&event);
+                    let field =
+                        |key: &str| js_sys::Reflect::get(&message, &JsValue::from_str(key)).ok();
+                    let id = field("id").and_then(|value| value.as_f64()).unwrap_or(0.0) as u32;
+                    let Some((resolve, reject)) = handler_jobs.borrow_mut().remove(&id) else {
+                        return;
+                    };
+                    if field("type").and_then(|value| value.as_string()).as_deref() == Some("done")
+                    {
+                        let svg = field("svg")
+                            .and_then(|value| value.as_string())
+                            .unwrap_or_default();
+                        let _ = resolve.call1(&JsValue::UNDEFINED, &JsValue::from_str(&svg));
+                    } else {
+                        let text = field("message")
+                            .and_then(|value| value.as_string())
+                            .unwrap_or_else(|| "Tracing failed in the worker.".to_string());
+                        let _ = reject.call1(&JsValue::UNDEFINED, &JsValue::from_str(&text));
+                    }
+                },
+            );
+            web_sys::EventTarget::add_event_listener_with_callback(
+                worker.unchecked_ref(),
+                "message",
+                handler.as_ref().unchecked_ref(),
+            )
+            .map_err(|_| "The tracing worker could not be started.".to_string())?;
+            *slot = Some(TraceWorker {
+                worker,
+                jobs,
+                next_id: 0,
+                _handler: handler,
+            });
+        }
+        let trace = slot.as_mut().expect("worker was just created");
+        trace.next_id += 1;
+        let id = trace.next_id;
+        let jobs = trace.jobs.clone();
+        let worker = trace.worker.clone();
+        let promise = js_sys::Promise::new(&mut |resolve, reject| {
+            jobs.borrow_mut().insert(id, (resolve, reject));
+            let message = js_sys::Object::new();
+            let put = |key: &str, value: &JsValue| {
+                let _ = js_sys::Reflect::set(&message, &JsValue::from_str(key), value);
+            };
+            put("id", &JsValue::from_f64(id as f64));
+            put("width", &JsValue::from_f64(width as f64));
+            put("height", &JsValue::from_f64(height as f64));
+            let array = js_sys::Uint8Array::from(data);
+            let buffer = array.buffer();
+            put("buffer", &buffer);
+            put(
+                "settings",
+                &js_sys::JSON::parse(settings_json).unwrap_or(JsValue::NULL),
+            );
+            let transfer = js_sys::Array::new();
+            transfer.push(&buffer);
+            let _ = web_sys::Worker::post_message_with_transfer(&worker, &message, &transfer);
+        });
+        Ok(promise)
+    })
 }
 
 const HISTORY_KEY: &str = "img2svg-history";
@@ -1104,5 +1227,24 @@ fn App() -> impl IntoView {
 
 fn main() {
     console_error_panic_hook::set_once();
-    leptos::mount::mount_to_body(App);
+    if web_sys::window().is_some() {
+        leptos::mount::mount_to_body(App);
+    }
+}
+
+/// Entry point used by the tracing worker.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn trace_image(
+    width: u32,
+    height: u32,
+    data: &[u8],
+    settings_json: &str,
+) -> Result<String, JsValue> {
+    let settings: Settings = serde_json::from_str(settings_json)
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let image = RgbaImage::new(width as usize, height as usize, data.to_vec())
+        .map_err(|error| JsValue::from_str(&error.to_string()))?;
+    img2svg_core::vectorize(image, &settings)
+        .map(|traced| traced.svg)
+        .map_err(|error| JsValue::from_str(&error.to_string()))
 }

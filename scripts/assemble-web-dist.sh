@@ -55,6 +55,30 @@ cat > "$DIST/index.html" <<'HTML'
     import init from './img2svg-web.js';
     init();
   </script>
+  <script type="module">
+    // The worker runs the same wasm instance (main() no-ops without a window),
+    // so tracing leaves the UI thread without a second download.
+    const glue = Array.from(document.scripts)
+      .map((script) => script.textContent)
+      .join("\n")
+      .match(/from\s+['"]([^'"]*img2svg-web[^'"]*\.js)['"]/)?.[1];
+    if (glue) {
+      const glueUrl = new URL(glue, location.href).href;
+      const source = `import init, { trace_image } from ${JSON.stringify(glueUrl)};
+const ready = init();
+self.onmessage = async (event) => {
+  const { id, width, height, buffer, settings } = event.data;
+  try {
+    await ready;
+    const svg = trace_image(width, height, new Uint8Array(buffer), JSON.stringify(settings));
+    self.postMessage({ id, type: 'done', svg });
+  } catch (error) {
+    self.postMessage({ id, type: 'error', message: String(error) });
+  }
+};`;
+      window.__traceWorkerUrl = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+    }
+  </script>
 </body>
 </html>
 HTML
