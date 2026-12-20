@@ -223,38 +223,134 @@ fn palette_for(
         })
         .collect();
     samples.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    if mode != PaletteMode::Vivid || samples.len() <= count {
-        return samples
-            .into_iter()
-            .take(count)
-            .map(|sample| sample.0)
-            .collect();
+    if samples.len() <= count {
+        return samples.into_iter().map(|sample| sample.0).collect();
     }
 
-    let mut selected = vec![samples[0].0];
-    while selected.len() < count {
-        let mut candidate = samples[0];
+    // Seed with the heaviest bucket, then the bucket that is both heavy and far
+    // from everything already chosen. Vivid mode discounts weight so a small
+    // but distinct cluster can still win; balanced keeps common colors ahead.
+    let spread = |weight: u64| -> f64 {
+        if mode == PaletteMode::Vivid {
+            (weight as f64).sqrt()
+        } else {
+            weight as f64
+        }
+    };
+    let mut centers: Vec<[f64; 3]> = vec![sample_center(samples[0].0)];
+    let mut nearest: Vec<f64> = samples
+        .iter()
+        .map(|sample| distance_sq(sample.0, centers[0]))
+        .collect();
+    while centers.len() < count {
+        let mut best = 0usize;
         let mut best_score = -1.0f64;
-        for sample in &samples {
-            let mut nearest = f64::INFINITY;
-            for color in &selected {
-                let dr = sample.0[0] as f64 - color[0] as f64;
-                let dg = sample.0[1] as f64 - color[1] as f64;
-                let db = sample.0[2] as f64 - color[2] as f64;
-                nearest = nearest.min(dr * dr + dg * dg + db * db);
-            }
-            let score = nearest * (sample.1 as f64).sqrt();
+        for (index, sample) in samples.iter().enumerate() {
+            let score = nearest[index] * spread(sample.1);
             if score > best_score {
                 best_score = score;
-                candidate = *sample;
+                best = index;
             }
         }
-        if selected.contains(&candidate.0) {
+        if best_score <= 0.0 {
             break;
         }
-        selected.push(candidate.0);
+        let center = sample_center(samples[best].0);
+        for (index, sample) in samples.iter().enumerate() {
+            nearest[index] = nearest[index].min(distance_sq(sample.0, center));
+        }
+        centers.push(center);
     }
-    selected
+
+    // Lloyd iterations settle each center on the mean of the buckets that
+    // belong to it, removing the histogram grid's bias toward its bucket edges.
+    for _ in 0..8 {
+        let mut sums = vec![[0.0f64; 3]; centers.len()];
+        let mut weights = vec![0u64; centers.len()];
+        for sample in &samples {
+            let index = nearest_index(sample.0, &centers);
+            let weight = sample.1 as f64;
+            for channel in 0..3 {
+                sums[index][channel] += sample.0[channel] as f64 * weight;
+            }
+            weights[index] += sample.1;
+        }
+        for (index, center) in centers.iter_mut().enumerate() {
+            if weights[index] > 0 {
+                let weight = weights[index] as f64;
+                for channel in 0..3 {
+                    center[channel] = sums[index][channel] / weight;
+                }
+            }
+        }
+    }
+
+    // Centers that converged onto the same color collapse into one layer, and
+    // the rest are ranked by how many pixels they explain (background first).
+    let mut merged: Vec<[f64; 3]> = Vec::new();
+    for center in centers {
+        if let Some(entry) = merged
+            .iter_mut()
+            .find(|entry| distance_between(**entry, center) < 12.0 * 12.0)
+        {
+            for channel in 0..3 {
+                entry[channel] = (entry[channel] + center[channel]) / 2.0;
+            }
+        } else {
+            merged.push(center);
+        }
+    }
+    let mut palette: Vec<([u8; 3], u64)> = merged
+        .iter()
+        .enumerate()
+        .map(|(index, center)| {
+            let color = [
+                center[0].round().clamp(0.0, 255.0) as u8,
+                center[1].round().clamp(0.0, 255.0) as u8,
+                center[2].round().clamp(0.0, 255.0) as u8,
+            ];
+            let weight = samples
+                .iter()
+                .filter(|sample| nearest_index(sample.0, &merged) == index)
+                .map(|sample| sample.1)
+                .sum();
+            (color, weight)
+        })
+        .collect();
+    palette.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    palette.dedup_by(|a, b| a.0 == b.0);
+    palette.into_iter().map(|entry| entry.0).collect()
+}
+
+fn sample_center(color: [u8; 3]) -> [f64; 3] {
+    [color[0] as f64, color[1] as f64, color[2] as f64]
+}
+
+fn distance_sq(color: [u8; 3], center: [f64; 3]) -> f64 {
+    let dr = color[0] as f64 - center[0];
+    let dg = color[1] as f64 - center[1];
+    let db = color[2] as f64 - center[2];
+    dr * dr + dg * dg + db * db
+}
+
+fn distance_between(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let dr = a[0] - b[0];
+    let dg = a[1] - b[1];
+    let db = a[2] - b[2];
+    dr * dr + dg * dg + db * db
+}
+
+fn nearest_index(color: [u8; 3], centers: &[[f64; 3]]) -> usize {
+    let mut best = 0;
+    let mut best_distance = f64::INFINITY;
+    for (index, center) in centers.iter().enumerate() {
+        let distance = distance_sq(color, *center);
+        if distance < best_distance {
+            best_distance = distance;
+            best = index;
+        }
+    }
+    best
 }
 
 fn closest_color(r: u8, g: u8, b: u8, palette: &[[u8; 3]]) -> [u8; 3] {
