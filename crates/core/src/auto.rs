@@ -1,0 +1,235 @@
+use crate::preprocess::RgbaImage;
+use crate::settings::{PaletteMode, Settings};
+
+/// Heuristics over a decoded image, used to pick better starting settings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ImageProfile {
+    pub resolution: u32,
+    /// Distinct 5-bit color buckets needed to cover 95% of visible pixels.
+    pub color_buckets: usize,
+    /// Share of pixels belonging to the most common bucket.
+    pub dominant_share: f64,
+    /// Share of neighboring pixel pairs whose luma differs noticeably.
+    pub edge_density: f64,
+    /// Share of pixels that are (nearly) grayscale.
+    pub grayscale_share: f64,
+    /// Share of pixels with alpha below 16.
+    pub transparent_share: f64,
+    /// True when the border is a single near-uniform color.
+    pub uniform_border: bool,
+}
+
+pub fn profile(image: &RgbaImage) -> ImageProfile {
+    let (width, height) = (image.width, image.height);
+    let pixels = width * height;
+    // Sample at most ~120k pixels so huge uploads stay fast.
+    let stride = (pixels / 120_000).max(1);
+    let mut histogram = std::collections::HashMap::<u32, u32>::new();
+    let mut sampled = 0u32;
+    let mut grayscale = 0u32;
+    let mut transparent = 0u32;
+    for index in (0..pixels).step_by(stride) {
+        let offset = index * 4;
+        let (red, green, blue, alpha) = (
+            image.data[offset],
+            image.data[offset + 1],
+            image.data[offset + 2],
+            image.data[offset + 3],
+        );
+        sampled += 1;
+        if alpha < 16 {
+            transparent += 1;
+            continue;
+        }
+        let max = red.max(green).max(blue) as i32;
+        let min = red.min(green).min(blue) as i32;
+        if max - min < 8 {
+            grayscale += 1;
+        }
+        let key = ((red >> 3) as u32) << 10 | ((green >> 3) as u32) << 5 | (blue >> 3) as u32;
+        *histogram.entry(key).or_default() += 1;
+    }
+    let visible = sampled.saturating_sub(transparent).max(1);
+    let dominant = histogram.values().copied().max().unwrap_or(0);
+    // Effective color complexity: buckets needed to cover 95% of the image.
+    let mut counts: Vec<u32> = histogram.values().copied().collect();
+    counts.sort_unstable_by(|a, b| b.cmp(a));
+    let target = (visible as f64 * 0.95) as u32;
+    let mut covered = 0u32;
+    let mut color_buckets = 0usize;
+    for count in counts {
+        covered += count;
+        color_buckets += 1;
+        if covered >= target {
+            break;
+        }
+    }
+
+    let mut pairs = 0u32;
+    let mut edges = 0u32;
+    let step = ((width * height) / 40_000).max(1);
+    let luma = |offset: usize| {
+        (image.data[offset] as u32 * 299
+            + image.data[offset + 1] as u32 * 587
+            + image.data[offset + 2] as u32 * 114)
+            / 1000
+    };
+    for index in (0..pixels).step_by(step) {
+        let x = index % width;
+        let y = index / width;
+        if x + 1 < width {
+            let here = luma(index * 4);
+            let right = luma((index + 1) * 4);
+            pairs += 1;
+            if here.abs_diff(right) > 24 {
+                edges += 1;
+            }
+        }
+        if y + 1 < height {
+            let here = luma(index * 4);
+            let below = luma((index + width) * 4);
+            pairs += 1;
+            if here.abs_diff(below) > 24 {
+                edges += 1;
+            }
+        }
+    }
+
+    // Border uniformity: compare every border pixel to the border average.
+    let mut border_sum = [0u64; 3];
+    let mut border_count = 0u64;
+    let border = |index: usize, sum: &mut [u64; 3], count: &mut u64| {
+        let offset = index * 4;
+        for channel in 0..3 {
+            *sum.get_mut(channel).unwrap() += image.data[offset + channel] as u64;
+        }
+        *count += 1;
+    };
+    for x in 0..width {
+        border(x, &mut border_sum, &mut border_count);
+        border((height - 1) * width + x, &mut border_sum, &mut border_count);
+    }
+    for y in 1..height.saturating_sub(1) {
+        border(y * width, &mut border_sum, &mut border_count);
+        border(y * width + width - 1, &mut border_sum, &mut border_count);
+    }
+    let average = border_sum.map(|value| value / border_count.max(1));
+    let mut border_variance = 0f64;
+    for index in (0..pixels).filter(|index| {
+        let (x, y) = (index % width, index / width);
+        x == 0 || y == 0 || x + 1 == width || y + 1 == height
+    }) {
+        let offset = index * 4;
+        for channel in 0..3 {
+            border_variance += (image.data[offset + channel] as f64 - average[channel] as f64).powi(2);
+        }
+    }
+    border_variance /= (border_count.max(1) * 3) as f64;
+
+    let resolution = ((width.max(height).clamp(500, 1500) as f64 / 100.0).round() as u32 * 100)
+        .clamp(500, 1500);
+    ImageProfile {
+        resolution,
+        color_buckets,
+        dominant_share: dominant as f64 / visible as f64,
+        edge_density: edges as f64 / pairs.max(1) as f64,
+        grayscale_share: grayscale as f64 / visible as f64,
+        transparent_share: transparent as f64 / sampled.max(1) as f64,
+        uniform_border: border_variance.sqrt() < 12.0,
+    }
+}
+
+/// Pick starting settings from the image itself. The result is a suggestion:
+/// every knob stays editable in the UI.
+pub fn suggest_settings(image: &RgbaImage) -> Settings {
+    let profile = profile(image);
+    let mut settings = Settings {
+        resolution: profile.resolution,
+        ..Settings::default()
+    };
+    let line_art = profile.grayscale_share > 0.7 && profile.edge_density > 0.05 && profile.color_buckets < 64;
+    let flat = profile.color_buckets <= 16 || profile.dominant_share > 0.4;
+    let photo = profile.color_buckets > 200;
+
+    if line_art {
+        settings.quantize_k = 4;
+        settings.smoothing = 10;
+        settings.simplify = 1;
+        settings.cleanup = 1;
+        settings.monochrome = true;
+    } else if flat {
+        settings.quantize_k = (profile.color_buckets as u16).clamp(4, 12);
+        settings.smoothing = 20;
+        settings.simplify = 2;
+        settings.palette_mode = PaletteMode::Balanced;
+    } else if photo {
+        settings.quantize_k = 14;
+        settings.smoothing = 30;
+        settings.simplify = 3;
+        settings.cleanup = 2;
+        settings.palette_mode = PaletteMode::Vivid;
+    } else {
+        settings.quantize_k = 10;
+        settings.smoothing = 20;
+        settings.simplify = 2;
+    }
+    if profile.uniform_border && !line_art && profile.transparent_share < 0.05 {
+        settings.remove_background = true;
+    }
+    settings.clamped()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn image(width: usize, height: usize, mut pixel: impl FnMut(usize, usize) -> [u8; 4]) -> RgbaImage {
+        let mut data = Vec::with_capacity(width * height * 4);
+        for y in 0..height {
+            for x in 0..width {
+                data.extend_from_slice(&pixel(x, y));
+            }
+        }
+        RgbaImage::new(width, height, data).unwrap()
+    }
+
+    #[test]
+    fn line_art_suggests_grayscale_and_low_color_count() {
+        let img = image(160, 160, |x, y| {
+            if x % 20 == 0 || y % 20 == 0 { [0, 0, 0, 255] } else { [255, 255, 255, 255] }
+        });
+        let settings = suggest_settings(&img);
+        assert!(settings.monochrome);
+        assert!(settings.quantize_k <= 4);
+        assert_eq!(settings.simplify, 1);
+    }
+
+    #[test]
+    fn flat_color_suggests_a_small_palette() {
+        let img = image(120, 120, |x, _| {
+            if x < 60 { [220, 30, 30, 255] } else { [30, 30, 220, 255] }
+        });
+        let settings = suggest_settings(&img);
+        assert!(!settings.monochrome);
+        assert!(settings.quantize_k <= 12);
+    }
+
+    #[test]
+    fn noisy_image_suggests_more_colors_and_cleanup() {
+        let mut seed = 7u32;
+        let img = image(200, 200, |_, _| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            [(seed >> 24) as u8, (seed >> 16) as u8, (seed >> 8) as u8, 255]
+        });
+        let settings = suggest_settings(&img);
+        assert!(settings.quantize_k >= 10, "profile: {:?}", profile(&img));
+    }
+
+    #[test]
+    fn resolution_tracks_image_size() {
+        let small = suggest_settings(&image(300, 200, |_, _| [1, 2, 3, 255]));
+        let large = suggest_settings(&image(1600, 900, |_, _| [1, 2, 3, 255]));
+        assert_eq!(small.resolution, 500);
+        assert_eq!(large.resolution, 1500);
+    }
+}

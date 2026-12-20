@@ -8,22 +8,31 @@ fn looks_like_svg(bytes: &[u8]) -> bool {
     text.starts_with("<svg") || (text.starts_with("<?xml") && text.contains("<svg"))
 }
 
-/// Decode PNG, JPEG, GIF, WebP, TIFF or SVG bytes into RGBA.
+fn decode_svg(bytes: &[u8]) -> Result<RgbaImage> {
+    let text = std::str::from_utf8(bytes).map_err(|error| Error::Decode(error.to_string()))?;
+    let tree = usvg::Tree::from_str(text, &usvg::Options::default())
+        .map_err(|error| Error::Svg(error.to_string()))?;
+    let size = tree.size();
+    let width = size.width().round().max(1.0) as u32;
+    let height = size.height().round().max(1.0) as u32;
+    let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or(Error::InvalidDimensions)?;
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::identity(),
+        &mut pixmap.as_mut(),
+    );
+    RgbaImage::new(width as usize, height as usize, pixmap.data().to_vec())
+}
+
+/// Decode PNG, JPEG, GIF, WebP, TIFF, SVG (and JPEG XL when the feature is
+/// enabled) bytes into RGBA.
 pub fn decode(bytes: &[u8]) -> Result<RgbaImage> {
     if looks_like_svg(bytes) {
-        let text = std::str::from_utf8(bytes).map_err(|error| Error::Decode(error.to_string()))?;
-        let tree = usvg::Tree::from_str(text, &usvg::Options::default())
-            .map_err(|error| Error::Svg(error.to_string()))?;
-        let size = tree.size();
-        let width = size.width().round().max(1.0) as u32;
-        let height = size.height().round().max(1.0) as u32;
-        let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or(Error::InvalidDimensions)?;
-        resvg::render(
-            &tree,
-            tiny_skia::Transform::identity(),
-            &mut pixmap.as_mut(),
-        );
-        return RgbaImage::new(width as usize, height as usize, pixmap.data().to_vec());
+        return decode_svg(bytes);
+    }
+    #[cfg(feature = "jxl")]
+    if crate::codecs::looks_like_jxl(bytes) {
+        return crate::codecs::decode_jxl(bytes);
     }
     let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()

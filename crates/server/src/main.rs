@@ -146,7 +146,7 @@ async fn sample_image(State(state): State<AppState>, Path(id): Path<String>) -> 
 fn parse_settings(fields: &HashMap<String, String>) -> Settings {
     let mut settings = Settings::default();
     let number = |name: &str| fields.get(name).and_then(|value| value.parse::<u8>().ok());
-    if let Some(value) = number("quantize_k") {
+    if let Some(value) = fields.get("quantize_k").and_then(|value| value.parse::<u16>().ok()) {
         settings.quantize_k = value;
     }
     if let Some(value) = fields

@@ -1,5 +1,9 @@
+pub mod auto;
+pub mod codecs;
+pub mod edit;
 pub mod error;
 pub mod export;
+pub mod gradient;
 pub mod native;
 pub mod preprocess;
 pub mod raster;

@@ -17,6 +17,15 @@ pub fn trace(prepared: Prepared, settings: &Settings) -> Result<Traced> {
     let settings = settings.clamped();
     let width = prepared.image.width;
     let height = prepared.image.height;
+    if let Some(gradient) = prepared.gradient.as_ref() {
+        let svg = gradient.to_svg(width as u32, height as u32);
+        return Ok(Traced {
+            svg,
+            width: width as u32,
+            height: height as u32,
+            path_count: 1,
+        });
+    }
     let color_image = ColorImage {
         pixels: prepared.image.data,
         width,
@@ -104,6 +113,23 @@ mod tests {
             vectorize(image, &Settings::default()),
             Err(Error::EmptyImage)
         ));
+    }
+
+    #[test]
+    fn emits_a_real_gradient_for_a_smooth_ramp() {
+        let (width, height) = (64usize, 32usize);
+        let mut data = Vec::with_capacity(width * height * 4);
+        for _y in 0..height {
+            for x in 0..width {
+                let value = (x * 255 / (width - 1)) as u8;
+                data.extend_from_slice(&[value, 40, 255 - value, 255]);
+            }
+        }
+        let traced =
+            vectorize(RgbaImage::new(width, height, data).unwrap(), &Settings::default()).unwrap();
+        assert!(traced.svg.contains("<linearGradient"));
+        assert!(traced.svg.contains("stop-color"));
+        assert!(!traced.svg.contains("<path"));
     }
 
     #[test]

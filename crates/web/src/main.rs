@@ -1,3 +1,6 @@
+use img2svg_core::auto::suggest_settings;
+use img2svg_core::edit::{apply_edits, unique_fills, Adjustments, LayerEdit};
+use img2svg_core::svg::parse_color;
 use img2svg_core::{export, vectorize, ExportFormat, PaletteMode, RgbaImage, Settings};
 use leptos::html;
 use leptos::prelude::*;
@@ -149,10 +152,28 @@ async fn decode_source_url(url: &str, resolution: u32) -> Result<(u32, u32, Vec<
     ))
 }
 
+async fn read_blob(blob: &web_sys::Blob) -> Result<Vec<u8>, String> {
+    let buffer = JsFuture::from(web_sys::Blob::array_buffer(blob))
+        .await
+        .map_err(|_| "The source image could not be read.".to_string())?;
+    Ok(js_sys::Uint8Array::new(&buffer).to_vec())
+}
+
+/// Decode in Rust when possible (PNG, JPEG, GIF, WebP, TIFF, SVG, JPEG XL),
+/// falling back to the browser's image decoder for everything else (AVIF...).
 async fn decode_source(
     blob: &web_sys::Blob,
     resolution: u32,
 ) -> Result<(u32, u32, Vec<u8>), String> {
+    let bytes = read_blob(blob).await?;
+    if img2svg_core::codecs::looks_like_jxl(&bytes) {
+        return img2svg_core::codecs::decode_jxl(&bytes)
+            .map(|image| (image.width as u32, image.height as u32, image.data))
+            .map_err(|error| error.to_string());
+    }
+    if let Ok(image) = img2svg_core::decode(&bytes) {
+        return Ok((image.width as u32, image.height as u32, image.data));
+    }
     let url = web_sys::Url::create_object_url_with_blob(blob)
         .map_err(|_| "The source image could not be opened.".to_string())?;
     let result = decode_source_url(&url, resolution).await;
@@ -203,7 +224,7 @@ struct SampleEntry {
 
 #[component]
 fn App() -> impl IntoView {
-    let colors = RwSignal::new(8u8);
+    let colors = RwSignal::new(8u16);
     let resolution = RwSignal::new(900u32);
     let smooth = RwSignal::new(20u8);
     let simplify = RwSignal::new(2u8);
@@ -229,6 +250,13 @@ fn App() -> impl IntoView {
     let zoom = RwSignal::new("1".to_string());
     let export_scale = RwSignal::new(1u32);
     let history: RwSignal<Vec<HistoryItem>> = RwSignal::new(read_history());
+    let selection_version = RwSignal::new(0u32);
+    let base_svg: RwSignal<Option<String>> = RwSignal::new(None);
+    let layers: RwSignal<Vec<LayerEdit>> = RwSignal::new(Vec::new());
+    let brightness = RwSignal::new(100i32);
+    let contrast = RwSignal::new(100i32);
+    let saturation = RwSignal::new(100i32);
+    let hue = RwSignal::new(0i32);
 
     let compare_ref = NodeRef::<html::Div>::new();
     let before_clip_ref = NodeRef::<html::Div>::new();
@@ -284,6 +312,78 @@ fn App() -> impl IntoView {
         remove_background.set(settings.remove_background);
         monochrome.set(settings.monochrome);
         preset.set(String::new());
+    };
+
+    let refresh_edits = move || {
+        let Some(base) = base_svg.get_untracked() else {
+            return;
+        };
+        let adjustments = Adjustments {
+            brightness: brightness.get_untracked(),
+            contrast: contrast.get_untracked(),
+            saturation: saturation.get_untracked(),
+            hue: hue.get_untracked(),
+        };
+        let edited = apply_edits(&base, &layers.get_untracked(), &adjustments);
+        if let Ok(blob) = blob_from_text(&edited, "image/svg+xml") {
+            if let Ok(url) = web_sys::Url::create_object_url_with_blob(&blob) {
+                if let Some(old) = preview_url.get_untracked() {
+                    let _ = web_sys::Url::revoke_object_url(&old);
+                }
+                preview_url.set(Some(url));
+            }
+        }
+        svg_text.set(Some(edited));
+    };
+
+    let set_layer_color = move |original: [u8; 3], color: [u8; 3]| {
+        layers.update(|list| {
+            if let Some(layer) = list.iter_mut().find(|layer| layer.original == original) {
+                layer.color = color;
+            }
+        });
+        refresh_edits();
+    };
+
+    let set_layer_visible = move |original: [u8; 3], visible: bool| {
+        layers.update(|list| {
+            if let Some(layer) = list.iter_mut().find(|layer| layer.original == original) {
+                layer.visible = visible;
+            }
+        });
+        refresh_edits();
+    };
+
+    let reset_edits = move || {
+        brightness.set(100);
+        contrast.set(100);
+        saturation.set(100);
+        hue.set(0);
+        layers.update(|list| {
+            for layer in list.iter_mut() {
+                layer.color = layer.original;
+                layer.visible = true;
+            }
+        });
+        refresh_edits();
+    };
+
+    let detect = move |blob: web_sys::Blob| {
+        let version = selection_version.get_untracked();
+        spawn_local(async move {
+            if let Ok((width, height, data)) = decode_source(&blob, 1500).await {
+                if let Ok(image) = RgbaImage::new(width as usize, height as usize, data) {
+                    if selection_version.get_untracked() == version {
+                        apply_settings(suggest_settings(&image));
+                        status.set((
+                            "Settings detected from the image. Adjust anything before tracing."
+                                .to_string(),
+                            false,
+                        ));
+                    }
+                }
+            }
+        });
     };
 
     let save_history = move |name: String, svg: String| {
@@ -354,6 +454,7 @@ fn App() -> impl IntoView {
                 return;
             }
         }
+        selection_version.update(|version| *version += 1);
         source_name.set(format!("{name} · {:.2} MB", size / 1024.0 / 1024.0));
         selected_file.set(Some(blob));
         downloads_visible.set(false);
@@ -455,27 +556,34 @@ fn App() -> impl IntoView {
         };
         spawn_local(async move {
             match trace_blob(blob, settings).await {
-                Ok(traced) => match blob_from_text(&traced.svg, "image/svg+xml") {
-                    Ok(blob) => match web_sys::Url::create_object_url_with_blob(&blob) {
-                        Ok(url) => {
-                            if let Some(old) = preview_url.get_untracked() {
-                                let _ = web_sys::Url::revoke_object_url(&old);
-                            }
-                            preview_url.set(Some(url));
-                            save_history(source_name.get_untracked(), traced.svg.clone());
-                            svg_text.set(Some(traced.svg));
-                            downloads_visible.set(true);
-                            status.set((
-                                "Trace complete. Choose an export format to download.".to_string(),
-                                false,
-                            ));
-                        }
-                        Err(_) => {
-                            status.set(("The preview could not be created.".to_string(), true))
-                        }
-                    },
-                    Err(_) => status.set(("The preview could not be created.".to_string(), true)),
-                },
+                Ok(traced) => {
+                    let fills = unique_fills(&traced.svg);
+                    layers.set(
+                        fills
+                            .into_iter()
+                            .map(|color| LayerEdit {
+                                original: color,
+                                color,
+                                visible: true,
+                            })
+                            .collect(),
+                    );
+                    base_svg.set(Some(traced.svg));
+                    brightness.set(100);
+                    contrast.set(100);
+                    saturation.set(100);
+                    hue.set(0);
+                    refresh_edits();
+                    save_history(
+                        source_name.get_untracked(),
+                        svg_text.get_untracked().unwrap_or_default(),
+                    );
+                    downloads_visible.set(true);
+                    status.set((
+                        "Trace complete. Choose an export format to download.".to_string(),
+                        false,
+                    ));
+                }
                 Err(message) => status.set((message, true)),
             }
             tracing.set(false);
@@ -512,7 +620,9 @@ fn App() -> impl IntoView {
             {
                 let name = web_sys::File::name(&file);
                 let size = web_sys::Blob::size(file.unchecked_ref::<web_sys::Blob>());
-                choose(file.unchecked_into::<web_sys::Blob>(), name, size);
+                let blob: web_sys::Blob = file.unchecked_into();
+                choose(blob.clone(), name, size);
+                detect(blob);
             }
             web_sys::HtmlInputElement::set_value(&input, "");
         }
@@ -527,7 +637,9 @@ fn App() -> impl IntoView {
         {
             let name = web_sys::File::name(&file);
             let size = web_sys::Blob::size(file.unchecked_ref::<web_sys::Blob>());
-            choose(file.unchecked_into::<web_sys::Blob>(), name, size);
+            let blob: web_sys::Blob = file.unchecked_into();
+            choose(blob.clone(), name, size);
+            detect(blob);
         }
     };
 
@@ -614,9 +726,9 @@ fn App() -> impl IntoView {
 
     let set_preset = move |name: &str| {
         let settings = match name {
-            "fast" => (5u8, 600u32, 40u8, 5u8, 0u8),
-            "detailed" => (18, 1400, 10, 1, 1),
-            _ => (8, 900, 20, 2, 0),
+            "fast" => (5u16, 600u32, 40u8, 5u8, 0u8),
+            "detailed" => (18u16, 1400u32, 10u8, 1u8, 1u8),
+            _ => (8u16, 900u32, 20u8, 2u8, 0u8),
         };
         colors.set(settings.0);
         resolution.set(settings.1);
@@ -678,7 +790,7 @@ fn App() -> impl IntoView {
                                     }.into_any()
                                 }
                             }}
-                            <input id="file" type="file" accept="image/*,.avif,.gif,.tif,.tiff" on:change=on_file_change/>
+                            <input id="file" type="file" accept="image/*,.avif,.jxl,.webp,.gif,.tif,.tiff,.svg" on:change=on_file_change/>
                         </span>
                     </label>
                     <div id="sourceName" class="status">{move || source_name.get()}</div>
@@ -691,8 +803,8 @@ fn App() -> impl IntoView {
                     <div class="controls">
                         <div class="control">
                             <label for="colors">"Color layers " <span id="colorsValue">{move || colors.get()}</span></label>
-                            <input id="colors" type="range" min="2" max="24" prop:value=move || colors.get().to_string()
-                                on:input=move |event| { if let Some(value) = range_input(event) { colors.set(value as u8); preset.set(String::new()); } }/>
+                            <input id="colors" type="range" min="2" max="256" prop:value=move || colors.get().to_string()
+                                on:input=move |event| { if let Some(value) = range_input(event) { colors.set(value as u16); preset.set(String::new()); } }/>
                         </div>
                         <div class="control">
                             <label for="resolution">"Trace resolution " <span id="resolutionValue">{move || format!("{} px", resolution.get())}</span></label>
@@ -746,10 +858,15 @@ fn App() -> impl IntoView {
                     <div class="actions">
                         <button id="trace" class="btn primary" disabled=move || selected_file.get().is_none() || tracing.get() on:click=move |_| trace()>"Trace image"</button>
                         <button id="sample" class="btn" disabled=move || sample_loading.get() on:click=move |_| load_sample()>"Load random sample"</button>
+                        <button id="detect" class="btn" disabled=move || selected_file.get().is_none() || tracing.get()
+                            on:click=move |_| { if let Some(blob) = selected_file.get_untracked() { detect(blob); } }>"Detect settings"</button>
                     </div>
                     <div id="status" class="status" role="status" aria-live="polite"
                         style=move || format!("color:{}", if status.get().1 { "#f87171" } else { "#fbbf24" })>
                         {move || status.get().0}
+                    </div>
+                    <div class="progress" class:hidden=move || !tracing.get() role="progressbar" aria-label="Conversion in progress">
+                        <div class="progress-bar"></div>
                     </div>
                 </section>
                 <section class="card">
@@ -831,6 +948,72 @@ fn App() -> impl IntoView {
                             </div>
                         </section>
                     </div>
+                    <details class="advanced" open=true>
+                        <summary>"Color layers and post-processing"</summary>
+                        <p class="hint">"Edits recolor the vector preview and are included in every export."</p>
+                        <div class="controls">
+                            <div class="control">
+                                <label for="brightness">"Brightness " <span id="brightnessValue">{move || format!("{}%", brightness.get())}</span></label>
+                                <input id="brightness" type="range" min="0" max="200" prop:value=move || brightness.get().to_string()
+                                    on:input=move |event| { if let Some(value) = range_input(event) { brightness.set(value as i32); refresh_edits(); } }/>
+                            </div>
+                            <div class="control">
+                                <label for="contrast">"Contrast " <span id="contrastValue">{move || format!("{}%", contrast.get())}</span></label>
+                                <input id="contrast" type="range" min="0" max="200" prop:value=move || contrast.get().to_string()
+                                    on:input=move |event| { if let Some(value) = range_input(event) { contrast.set(value as i32); refresh_edits(); } }/>
+                            </div>
+                            <div class="control">
+                                <label for="saturation">"Saturation " <span id="saturationValue">{move || format!("{}%", saturation.get())}</span></label>
+                                <input id="saturation" type="range" min="0" max="200" prop:value=move || saturation.get().to_string()
+                                    on:input=move |event| { if let Some(value) = range_input(event) { saturation.set(value as i32); refresh_edits(); } }/>
+                            </div>
+                            <div class="control">
+                                <label for="hue">"Hue " <span id="hueValue">{move || format!("{}°", hue.get())}</span></label>
+                                <input id="hue" type="range" min="-180" max="180" prop:value=move || hue.get().to_string()
+                                    on:input=move |event| {
+                                        if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                            hue.set(web_sys::HtmlInputElement::value(&input).parse::<i32>().unwrap_or(0));
+                                            refresh_edits();
+                                        }
+                                    }/>
+                            </div>
+                        </div>
+                        <div class="history-list" style="margin-top:10px">
+                            <For each=move || layers.get() key=|layer| layer.original children=move |layer| {
+                                let original = layer.original;
+                                let hex = format!("#{:02x}{:02x}{:02x}", original[0], original[1], original[2]);
+                                let hex_fallback = hex.clone();
+                                let hex_label = hex.clone();
+                                view! {
+                                    <div class="history-entry" style="cursor:default">
+                                        <input type="color" style="width:38px;height:38px;padding:2px;border:none;background:none"
+                                            prop:value=move || {
+                                                layers.get().iter()
+                                                    .find(|layer| layer.original == original)
+                                                    .map(|layer| format!("#{:02x}{:02x}{:02x}", layer.color[0], layer.color[1], layer.color[2]))
+                                                    .unwrap_or_else(|| hex_fallback.clone())
+                                            }
+                                            on:input=move |event| {
+                                                if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                                    if let Some(color) = parse_color(&web_sys::HtmlInputElement::value(&input)) {
+                                                        set_layer_color(original, color);
+                                                    }
+                                                }
+                                            }/>
+                                        <input type="checkbox"
+                                            prop:checked=move || layers.get().iter().find(|layer| layer.original == original).map(|layer| layer.visible).unwrap_or(true)
+                                            on:change=move |event| {
+                                                if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                                    set_layer_visible(original, web_sys::HtmlInputElement::checked(&input));
+                                                }
+                                            }/>
+                                        <span class="history-title">{hex_label.clone()}</span>
+                                    </div>
+                                }
+                            }/>
+                        </div>
+                        <button class="preset" type="button" style="margin-top:8px" on:click=move |_| reset_edits()>"Reset color edits"</button>
+                    </details>
                 </section>
                 <details class="card history-panel" open=true>
                     <summary class="history-heading">"Saved traces " <span class="history-count">{move || history.get().len()}</span></summary>

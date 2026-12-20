@@ -338,7 +338,7 @@ pub struct SvgPath {
     pub fill: [u8; 3],
 }
 
-fn attributes(tag: &str) -> Vec<(&str, &str)> {
+pub(crate) fn attributes(tag: &str) -> Vec<(&str, &str)> {
     let bytes = tag.as_bytes();
     let mut index = tag.find("<path").map(|at| at + 5).unwrap_or(0);
     let mut out = Vec::new();

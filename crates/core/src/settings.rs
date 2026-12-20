@@ -8,7 +8,7 @@ pub enum PaletteMode {
     Vivid,
 }
 
-fn d_quantize_k() -> u8 {
+fn d_quantize_k() -> u16 {
     8
 }
 fn d_resolution() -> u32 {
@@ -26,7 +26,7 @@ fn d_simplify() -> u8 {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     #[serde(default = "d_quantize_k")]
-    pub quantize_k: u8,
+    pub quantize_k: u16,
     #[serde(default = "d_resolution")]
     pub resolution: u32,
     #[serde(default = "d_smoothing")]
@@ -62,7 +62,7 @@ impl Settings {
     /// Clamp every knob to the range the original API accepted.
     pub fn clamped(&self) -> Self {
         Self {
-            quantize_k: self.quantize_k.clamp(2, 24),
+            quantize_k: self.quantize_k.clamp(2, 256),
             resolution: self.resolution.clamp(400, 1500),
             smoothing: self.smoothing.clamp(1, 100),
             simplify: self.simplify.clamp(1, 12),
