@@ -3,3 +3,5 @@ npm-debug.log*
 .wrangler/
 .dev.vars*
 tools/tiff-decode/target/
+target/
+crates/web/dist/

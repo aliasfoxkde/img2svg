@@ -1,0 +1,432 @@
+use axum::body::Body;
+use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, Request, State};
+use axum::http::{header, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{any, get, post};
+use axum::{Json, Router};
+use img2svg_core::{export, vectorize, ExportFormat, PaletteMode, Settings};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tower_http::services::{ServeDir, ServeFile};
+
+const JOB_TTL: Duration = Duration::from_secs(60 * 60);
+const MAX_UPLOAD: usize = 10 * 1024 * 1024;
+const MAX_PIXELS: u64 = 40_000_000;
+
+struct Job {
+    result: Vec<u8>,
+    svg: String,
+    preview: Vec<u8>,
+    created_at: Instant,
+}
+
+#[derive(Clone)]
+struct AppState {
+    samples_dir: PathBuf,
+    jobs: Arc<Mutex<HashMap<String, Job>>>,
+    previous_sample: Arc<Mutex<Option<String>>>,
+}
+
+fn fail(status: StatusCode, message: &str) -> Response {
+    (status, Json(json!({ "error": message, "detail": message }))).into_response()
+}
+
+fn cleanup(state: &AppState) {
+    let mut jobs = state.jobs.lock().expect("jobs lock");
+    jobs.retain(|_, job| job.created_at.elapsed() < JOB_TTL);
+}
+
+async fn samples_manifest(state: &AppState) -> Result<Vec<Value>, Response> {
+    let text = tokio::fs::read_to_string(state.samples_dir.join("manifest.json"))
+        .await
+        .map_err(|error| {
+            eprintln!("sample manifest missing: {error}");
+            fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Sample list is unavailable.",
+            )
+        })?;
+    serde_json::from_str::<Vec<Value>>(&text)
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "Sample list is invalid."))
+}
+
+async fn samples_index(State(state): State<AppState>) -> Response {
+    match samples_manifest(&state).await {
+        Ok(manifest) => {
+            let mut response = Json(manifest).into_response();
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+            response
+        }
+        Err(response) => response,
+    }
+}
+
+async fn random_sample(State(state): State<AppState>) -> Response {
+    let manifest = match samples_manifest(&state).await {
+        Ok(manifest) => manifest,
+        Err(response) => return response,
+    };
+    let previous = state.previous_sample.lock().expect("sample lock").clone();
+    let choices: Vec<&Value> = manifest
+        .iter()
+        .filter(|sample| sample.get("id").and_then(Value::as_str) != previous.as_deref())
+        .collect();
+    let sample = choices
+        .first()
+        .copied()
+        .or_else(|| manifest.first())
+        .cloned();
+    let Some(mut sample) = sample else {
+        return fail(StatusCode::NOT_FOUND, "No sample images are installed.");
+    };
+    if let Some(id) = sample.get("id").and_then(Value::as_str) {
+        *state.previous_sample.lock().expect("sample lock") = Some(id.to_string());
+        sample["imageUrl"] = json!(format!("/api/samples/{}/image", urlencoding(id)));
+    }
+    let mut response = Json(sample).into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    response
+}
+
+fn urlencoding(value: &str) -> String {
+    value
+        .bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (byte as char).to_string()
+            }
+            other => format!("%{other:02X}"),
+        })
+        .collect()
+}
+
+async fn sample_image(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    let manifest = match samples_manifest(&state).await {
+        Ok(manifest) => manifest,
+        Err(response) => return response,
+    };
+    let Some(sample) = manifest
+        .iter()
+        .find(|sample| sample.get("id").and_then(Value::as_str) == Some(id.as_str()))
+    else {
+        return fail(StatusCode::NOT_FOUND, "Sample image not found.");
+    };
+    let Some(file) = sample.get("file").and_then(Value::as_str) else {
+        return fail(StatusCode::NOT_FOUND, "Sample image file is missing.");
+    };
+    let path = state.samples_dir.join(file);
+    match tokio::fs::read(&path).await {
+        Ok(bytes) => {
+            let mime = mime_guess::from_path(&path).first_or_octet_stream();
+            let mut response = Response::new(Body::from(bytes));
+            response
+                .headers_mut()
+                .insert(header::CONTENT_TYPE, mime.to_string().parse().unwrap());
+            response.headers_mut().insert(
+                header::CACHE_CONTROL,
+                "public, max-age=3600".parse().unwrap(),
+            );
+            response
+        }
+        Err(error) => {
+            eprintln!("sample image missing: {error}");
+            fail(StatusCode::NOT_FOUND, "Sample image file is missing.")
+        }
+    }
+}
+
+fn parse_settings(fields: &HashMap<String, String>) -> Settings {
+    let mut settings = Settings::default();
+    let number = |name: &str| fields.get(name).and_then(|value| value.parse::<u8>().ok());
+    if let Some(value) = number("quantize_k") {
+        settings.quantize_k = value;
+    }
+    if let Some(value) = fields
+        .get("resolution")
+        .and_then(|value| value.parse::<u32>().ok())
+    {
+        settings.resolution = value;
+    }
+    if let Some(value) = number("smoothing") {
+        settings.smoothing = value;
+    }
+    if let Some(value) = number("simplify") {
+        settings.simplify = value;
+    }
+    if let Some(value) = number("cleanup") {
+        settings.cleanup = value;
+    }
+    settings.palette_mode = match fields.get("palette_mode").map(String::as_str) {
+        Some("vivid") => PaletteMode::Vivid,
+        _ => PaletteMode::Balanced,
+    };
+    settings.remove_background =
+        fields.get("remove_background").map(String::as_str) == Some("true");
+    settings.monochrome = fields.get("monochrome").map(String::as_str) == Some("true");
+    settings.clamped()
+}
+
+#[derive(Deserialize)]
+struct VectorizeQuery {
+    classify: Option<String>,
+}
+
+async fn vectorize_upload(
+    State(state): State<AppState>,
+    Query(query): Query<VectorizeQuery>,
+    mut multipart: Multipart,
+) -> Response {
+    cleanup(&state);
+    let mut file: Option<Vec<u8>> = None;
+    let mut fields = HashMap::new();
+    loop {
+        match multipart.next_field().await {
+            Ok(Some(field)) => {
+                let name = field.name().unwrap_or_default().to_string();
+                if name == "file" {
+                    match field.bytes().await {
+                        Ok(bytes) => {
+                            if bytes.len() > MAX_UPLOAD {
+                                return fail(
+                                    StatusCode::PAYLOAD_TOO_LARGE,
+                                    "Images must be 10 MB or smaller.",
+                                );
+                            }
+                            file = Some(bytes.to_vec());
+                        }
+                        Err(_) => return fail(StatusCode::BAD_REQUEST, "Invalid request."),
+                    }
+                } else if let Ok(text) = field.text().await {
+                    fields.insert(name, text);
+                }
+            }
+            Ok(None) => break,
+            Err(_) => {
+                return fail(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "Images must be 10 MB or smaller.",
+                )
+            }
+        }
+    }
+    let Some(file) = file else {
+        return fail(StatusCode::BAD_REQUEST, "Choose an image to convert.");
+    };
+    let image = match img2svg_core::decode(&file) {
+        Ok(image) => image,
+        Err(_) => {
+            return fail(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "The uploaded file is not a supported image.",
+            )
+        }
+    };
+    if image.width as u64 * image.height as u64 > MAX_PIXELS {
+        return fail(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Image dimensions exceed the 40 megapixel limit.",
+        );
+    }
+    if query.classify.as_deref() == Some("1") {
+        return Json(json!({ "imageType": "artwork", "photoScore": 0 })).into_response();
+    }
+    let settings = parse_settings(&fields);
+    let traced = match vectorize(image, &settings) {
+        Ok(traced) => traced,
+        Err(error) => {
+            eprintln!("vectorize failed: {error}");
+            return fail(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Could not read or trace this image. Try a PNG, JPEG, or WebP file.",
+            );
+        }
+    };
+    let result = match export(&traced.svg, ExportFormat::Zip, 1) {
+        Ok(bytes) => bytes,
+        Err(error) => return fail(StatusCode::INTERNAL_SERVER_ERROR, &error.to_string()),
+    };
+    let preview = match export(&traced.svg, ExportFormat::Png, 1) {
+        Ok(bytes) => bytes,
+        Err(error) => return fail(StatusCode::INTERNAL_SERVER_ERROR, &error.to_string()),
+    };
+    let job_id = uuid::Uuid::new_v4().to_string();
+    state.jobs.lock().expect("jobs lock").insert(
+        job_id.clone(),
+        Job {
+            result,
+            svg: traced.svg,
+            preview,
+            created_at: Instant::now(),
+        },
+    );
+    Json(json!({ "jobId": job_id, "imageType": "artwork", "photoScore": 0 })).into_response()
+}
+
+#[derive(Deserialize, Default)]
+struct JobQuery {
+    job: Option<String>,
+    preview: Option<String>,
+    download: Option<String>,
+    format: Option<String>,
+}
+
+async fn vectorize_result(
+    State(state): State<AppState>,
+    Query(query): Query<JobQuery>,
+) -> Response {
+    cleanup(&state);
+    let job_id = query.job.unwrap_or_default();
+    let jobs = state.jobs.lock().expect("jobs lock");
+    let Some(job) = jobs.get(&job_id) else {
+        return fail(
+            StatusCode::NOT_FOUND,
+            "This conversion expired. Please run it again.",
+        );
+    };
+    if query.preview.as_deref() == Some("svg") {
+        return (
+            [
+                (header::CONTENT_TYPE, "image/svg+xml; charset=utf-8"),
+                (
+                    header::CONTENT_DISPOSITION,
+                    "inline; filename=\"vectorized.svg\"",
+                ),
+            ],
+            job.svg.clone(),
+        )
+            .into_response();
+    }
+    if query.download.as_deref() == Some("svg") || query.format.as_deref() == Some("svg") {
+        return (
+            [
+                (header::CONTENT_TYPE, "image/svg+xml; charset=utf-8"),
+                (
+                    header::CONTENT_DISPOSITION,
+                    "attachment; filename=\"vectorized.svg\"",
+                ),
+            ],
+            job.svg.clone(),
+        )
+            .into_response();
+    }
+    if query.preview.as_deref() == Some("1") {
+        return ([(header::CONTENT_TYPE, "image/png")], job.preview.clone()).into_response();
+    }
+    (
+        [
+            (header::CONTENT_TYPE, "application/zip"),
+            (
+                header::CONTENT_DISPOSITION,
+                "inline; filename=\"vector-result.zip\"",
+            ),
+        ],
+        job.result.clone(),
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct ConvertRequest {
+    #[serde(rename = "jobId")]
+    job_id: String,
+    format: String,
+}
+
+async fn convert(State(state): State<AppState>, Json(body): Json<ConvertRequest>) -> Response {
+    cleanup(&state);
+    let jobs = state.jobs.lock().expect("jobs lock");
+    let Some(job) = jobs.get(&body.job_id) else {
+        return fail(
+            StatusCode::NOT_FOUND,
+            "This conversion expired. Please run it again.",
+        );
+    };
+    let format = match ExportFormat::parse(&body.format) {
+        Ok(format) => format,
+        Err(error) => return fail(StatusCode::BAD_REQUEST, &error.to_string()),
+    };
+    match export(&job.svg, format, 1) {
+        Ok(bytes) => (
+            [
+                (header::CONTENT_TYPE, format.mime()),
+                (
+                    header::CONTENT_DISPOSITION,
+                    &format!("attachment; filename=\"vectorized.{}\"", format.extension()),
+                ),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Err(error) => fail(StatusCode::BAD_REQUEST, &error.to_string()),
+    }
+}
+
+async fn track() -> StatusCode {
+    StatusCode::NO_CONTENT
+}
+
+async fn api_not_found(_request: Request) -> Response {
+    fail(StatusCode::NOT_FOUND, "API endpoint not found.")
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tracing_subscriber::fmt().init();
+
+    let port: u16 = std::env::var("PORT")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(3000);
+    let host: std::net::IpAddr = std::env::var("HOST")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+    let root = PathBuf::from(std::env::var("IMG2SVG_ROOT").unwrap_or_else(|_| ".".into()));
+    let samples_dir = root.join("samples");
+    let configured_site = std::env::var("IMG2SVG_SITE").ok().map(PathBuf::from);
+    let site_dir = configured_site.unwrap_or_else(|| {
+        let built = root.join("crates/web/dist");
+        if built.exists() {
+            built
+        } else {
+            root.join("crates/web")
+        }
+    });
+
+    let state = AppState {
+        samples_dir,
+        jobs: Arc::new(Mutex::new(HashMap::new())),
+        previous_sample: Arc::new(Mutex::new(None)),
+    };
+
+    let index = site_dir.join("index.html");
+    let static_files = ServeDir::new(&site_dir).fallback(ServeFile::new(index));
+
+    let app = Router::new()
+        .route("/api/samples", get(samples_index))
+        .route("/api/sample", get(random_sample))
+        .route("/api/samples/{id}/image", get(sample_image))
+        .route(
+            "/api/vectorize",
+            get(vectorize_result).post(vectorize_upload),
+        )
+        .route("/api/convert", post(convert))
+        .route("/api/track", post(track))
+        .route("/api/{*rest}", any(api_not_found))
+        .layer(DefaultBodyLimit::max(MAX_UPLOAD + 2 * 1024 * 1024))
+        .with_state(state)
+        .fallback_service(static_files);
+
+    let listener = tokio::net::TcpListener::bind((host, port)).await?;
+    tracing::info!("img2svg server listening on http://{host}:{port}");
+    axum::serve(listener, app).await?;
+    Ok(())
+}

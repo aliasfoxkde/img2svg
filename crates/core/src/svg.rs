@@ -1,0 +1,572 @@
+use crate::error::{Error, Result};
+
+/// Absolute path segments used by every vector exporter.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Segment {
+    Move {
+        x: f64,
+        y: f64,
+    },
+    Line {
+        x: f64,
+        y: f64,
+    },
+    Cubic {
+        x1: f64,
+        y1: f64,
+        x2: f64,
+        y2: f64,
+        x: f64,
+        y: f64,
+    },
+    Close,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Token {
+    Command(char),
+    Number(f64),
+}
+
+fn tokenize(data: &str) -> Vec<Token> {
+    let bytes = data.as_bytes();
+    let mut tokens = Vec::new();
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        let ch = byte as char;
+        if ch.is_ascii_alphabetic() {
+            tokens.push(Token::Command(ch));
+            index += 1;
+        } else if ch.is_ascii_whitespace() || ch == ',' {
+            index += 1;
+        } else {
+            let start = index;
+            if byte == b'+' || byte == b'-' {
+                index += 1;
+            }
+            let mut digits = 0;
+            let mut dot = false;
+            while index < bytes.len() {
+                let next = bytes[index];
+                if next.is_ascii_digit() {
+                    digits += 1;
+                    index += 1;
+                } else if next == b'.' && !dot {
+                    dot = true;
+                    index += 1;
+                } else {
+                    break;
+                }
+            }
+            if index < bytes.len() && (bytes[index] == b'e' || bytes[index] == b'E') {
+                let exponent = index;
+                index += 1;
+                if index < bytes.len() && (bytes[index] == b'+' || bytes[index] == b'-') {
+                    index += 1;
+                }
+                if index < bytes.len() && bytes[index].is_ascii_digit() {
+                    while index < bytes.len() && bytes[index].is_ascii_digit() {
+                        index += 1;
+                    }
+                } else {
+                    index = exponent;
+                }
+            }
+            if digits == 0 {
+                index = start + 1;
+                continue;
+            }
+            if let Ok(value) = data[start..index].parse::<f64>() {
+                tokens.push(Token::Number(value));
+            }
+        }
+    }
+    tokens
+}
+
+/// Parse SVG path data into absolute move/line/cubic/close segments.
+pub fn parse_path(data: &str) -> Result<Vec<Segment>> {
+    let tokens = tokenize(data);
+    let mut segments = Vec::new();
+    let mut index = 0usize;
+    let mut command = '\0';
+    let (mut x, mut y) = (0.0f64, 0.0f64);
+    let (mut start_x, mut start_y) = (0.0f64, 0.0f64);
+    let mut previous = '\0';
+    let (mut control_x, mut control_y) = (0.0f64, 0.0f64);
+
+    let number = |tokens: &[Token], index: usize| -> Option<f64> {
+        match tokens.get(index) {
+            Some(Token::Number(value)) if value.is_finite() => Some(*value),
+            _ => None,
+        }
+    };
+
+    while index < tokens.len() {
+        if let Some(Token::Command(next)) = tokens.get(index) {
+            command = *next;
+            index += 1;
+        }
+        if command == '\0' {
+            return Err(Error::Path("missing command".into()));
+        }
+        let upper = command.to_ascii_uppercase();
+        let relative = command != upper;
+        if upper == 'Z' {
+            segments.push(Segment::Close);
+            x = start_x;
+            y = start_y;
+            previous = upper;
+            command = '\0';
+            continue;
+        }
+        let count = match upper {
+            'M' | 'L' | 'T' => 2,
+            'H' | 'V' => 1,
+            'C' => 6,
+            'S' | 'Q' => 4,
+            'A' => 7,
+            _ => return Err(Error::Path(format!("unsupported command {command}"))),
+        };
+        if index + count > tokens.len() {
+            return Err(Error::Path("truncated command".into()));
+        }
+        let mut values = [0.0f64; 7];
+        for slot in values.iter_mut().take(count) {
+            *slot = number(&tokens, index).ok_or_else(|| Error::Path("invalid number".into()))?;
+            index += 1;
+        }
+        let point = |px: f64, py: f64| {
+            if relative {
+                (x + px, y + py)
+            } else {
+                (px, py)
+            }
+        };
+        match upper {
+            'M' | 'L' | 'T' => {
+                let (nx, ny) = point(values[0], values[1]);
+                if upper == 'T' {
+                    let (qx, qy) = if previous == 'Q' || previous == 'T' {
+                        (2.0 * x - control_x, 2.0 * y - control_y)
+                    } else {
+                        (x, y)
+                    };
+                    segments.push(Segment::Cubic {
+                        x1: x + (qx - x) * 2.0 / 3.0,
+                        y1: y + (qy - y) * 2.0 / 3.0,
+                        x2: nx + (qx - nx) * 2.0 / 3.0,
+                        y2: ny + (qy - ny) * 2.0 / 3.0,
+                        x: nx,
+                        y: ny,
+                    });
+                    control_x = qx;
+                    control_y = qy;
+                } else if upper == 'M' {
+                    segments.push(Segment::Move { x: nx, y: ny });
+                    start_x = nx;
+                    start_y = ny;
+                } else {
+                    segments.push(Segment::Line { x: nx, y: ny });
+                }
+                x = nx;
+                y = ny;
+                if upper != 'T' {
+                    control_x = x;
+                    control_y = y;
+                }
+                previous = upper;
+                if upper == 'M' {
+                    command = if relative { 'l' } else { 'L' };
+                }
+            }
+            'H' | 'V' => {
+                if upper == 'H' {
+                    x = if relative { x + values[0] } else { values[0] };
+                } else {
+                    y = if relative { y + values[0] } else { values[0] };
+                }
+                segments.push(Segment::Line { x, y });
+                control_x = x;
+                control_y = y;
+                previous = upper;
+            }
+            'C' | 'S' => {
+                let (x1, y1, x2, y2, nx, ny);
+                if upper == 'C' {
+                    let (mut ax, mut ay, mut bx, mut by, mut cx, mut cy) = (
+                        values[0], values[1], values[2], values[3], values[4], values[5],
+                    );
+                    if relative {
+                        ax += x;
+                        ay += y;
+                        bx += x;
+                        by += y;
+                        cx += x;
+                        cy += y;
+                    }
+                    (x1, y1, x2, y2, nx, ny) = (ax, ay, bx, by, cx, cy);
+                } else {
+                    let (mut bx, mut by, mut cx, mut cy) =
+                        (values[0], values[1], values[2], values[3]);
+                    if relative {
+                        bx += x;
+                        by += y;
+                        cx += x;
+                        cy += y;
+                    }
+                    (x2, y2, nx, ny) = (bx, by, cx, cy);
+                    (x1, y1) = if previous == 'C' || previous == 'S' {
+                        (2.0 * x - control_x, 2.0 * y - control_y)
+                    } else {
+                        (x, y)
+                    };
+                }
+                segments.push(Segment::Cubic {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    x: nx,
+                    y: ny,
+                });
+                x = nx;
+                y = ny;
+                control_x = x2;
+                control_y = y2;
+                previous = upper;
+            }
+            'Q' => {
+                let (mut qx, mut qy, mut nx, mut ny) = (values[0], values[1], values[2], values[3]);
+                if relative {
+                    qx += x;
+                    qy += y;
+                    nx += x;
+                    ny += y;
+                }
+                segments.push(Segment::Cubic {
+                    x1: x + (qx - x) * 2.0 / 3.0,
+                    y1: y + (qy - y) * 2.0 / 3.0,
+                    x2: nx + (qx - nx) * 2.0 / 3.0,
+                    y2: ny + (qy - ny) * 2.0 / 3.0,
+                    x: nx,
+                    y: ny,
+                });
+                x = nx;
+                y = ny;
+                control_x = qx;
+                control_y = qy;
+                previous = upper;
+            }
+            'A' => {
+                let (nx, ny) = point(values[5], values[6]);
+                segments.push(Segment::Line { x: nx, y: ny });
+                x = nx;
+                y = ny;
+                control_x = x;
+                control_y = y;
+                previous = upper;
+            }
+            _ => unreachable!(),
+        }
+    }
+    Ok(segments)
+}
+
+pub fn format_number(value: f64) -> String {
+    let value = if value.abs() < 0.0005 { 0.0 } else { value };
+    let mut text = format!("{value:.3}");
+    while text.ends_with('0') {
+        text.pop();
+    }
+    if text.ends_with('.') {
+        text.pop();
+    }
+    if text == "-0" {
+        text = "0".into();
+    }
+    text
+}
+
+/// Re-emit path data as absolute segments shifted by `(dx, dy)`.
+pub fn offset_path_data(data: &str, dx: f64, dy: f64) -> Result<String> {
+    let mut out = String::new();
+    for segment in parse_path(data)? {
+        match segment {
+            Segment::Move { x, y } => {
+                out.push_str(&format!(
+                    "M{} {}",
+                    format_number(x + dx),
+                    format_number(y + dy)
+                ));
+            }
+            Segment::Line { x, y } => {
+                out.push_str(&format!(
+                    "L{} {}",
+                    format_number(x + dx),
+                    format_number(y + dy)
+                ));
+            }
+            Segment::Cubic {
+                x1,
+                y1,
+                x2,
+                y2,
+                x,
+                y,
+            } => {
+                out.push_str(&format!(
+                    "C{} {} {} {} {} {}",
+                    format_number(x1 + dx),
+                    format_number(y1 + dy),
+                    format_number(x2 + dx),
+                    format_number(y2 + dy),
+                    format_number(x + dx),
+                    format_number(y + dy)
+                ));
+            }
+            Segment::Close => out.push('Z'),
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SvgPath {
+    pub d: String,
+    pub fill: [u8; 3],
+}
+
+fn attributes(tag: &str) -> Vec<(&str, &str)> {
+    let bytes = tag.as_bytes();
+    let mut index = tag.find("<path").map(|at| at + 5).unwrap_or(0);
+    let mut out = Vec::new();
+    while index < bytes.len() {
+        while index < bytes.len() && (bytes[index] as char).is_ascii_whitespace() {
+            index += 1;
+        }
+        let name_start = index;
+        while index < bytes.len()
+            && !(bytes[index] as char).is_ascii_whitespace()
+            && bytes[index] != b'='
+            && bytes[index] != b'>'
+            && bytes[index] != b'/'
+        {
+            index += 1;
+        }
+        if name_start == index {
+            index += 1;
+            continue;
+        }
+        let name = &tag[name_start..index];
+        while index < bytes.len() && (bytes[index] as char).is_ascii_whitespace() {
+            index += 1;
+        }
+        if index >= bytes.len() || bytes[index] != b'=' {
+            continue;
+        }
+        index += 1;
+        while index < bytes.len() && (bytes[index] as char).is_ascii_whitespace() {
+            index += 1;
+        }
+        if index >= bytes.len() || (bytes[index] != b'"' && bytes[index] != b'\'') {
+            continue;
+        }
+        let quote = bytes[index];
+        index += 1;
+        let value_start = index;
+        while index < bytes.len() && bytes[index] != quote {
+            index += 1;
+        }
+        out.push((name, &tag[value_start..index]));
+        index += 1;
+    }
+    out
+}
+
+pub fn parse_color(value: &str) -> Option<[u8; 3]> {
+    let value = value.trim();
+    if value.eq_ignore_ascii_case("none") || value.eq_ignore_ascii_case("transparent") {
+        return None;
+    }
+    if let Some(hex) = value.strip_prefix('#') {
+        let digits: Vec<u8> = hex
+            .chars()
+            .map(|ch| ch.to_digit(16).map(|digit| digit as u8))
+            .collect::<Option<_>>()?;
+        return match digits.len() {
+            3 => Some([digits[0] * 17, digits[1] * 17, digits[2] * 17]),
+            4 => Some([digits[0] * 17, digits[1] * 17, digits[2] * 17]),
+            6 => Some([
+                digits[0] * 16 + digits[1],
+                digits[2] * 16 + digits[3],
+                digits[4] * 16 + digits[5],
+            ]),
+            8 => Some([
+                digits[0] * 16 + digits[1],
+                digits[2] * 16 + digits[3],
+                digits[4] * 16 + digits[5],
+            ]),
+            _ => None,
+        };
+    }
+    if let Some(inner) = value
+        .strip_prefix("rgb(")
+        .or_else(|| value.strip_prefix("rgba("))
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
+        let channels: Vec<u8> = inner
+            .split([',', ' '])
+            .filter(|part| !part.is_empty())
+            .filter_map(|part| part.trim().parse::<f64>().ok())
+            .map(|channel| channel.clamp(0.0, 255.0) as u8)
+            .collect();
+        if channels.len() >= 3 {
+            return Some([channels[0], channels[1], channels[2]]);
+        }
+        return None;
+    }
+    match value.to_ascii_lowercase().as_str() {
+        "black" => Some([0, 0, 0]),
+        "white" => Some([255, 255, 255]),
+        "red" => Some([255, 0, 0]),
+        "green" => Some([0, 128, 0]),
+        "blue" => Some([0, 0, 255]),
+        "gray" | "grey" => Some([128, 128, 128]),
+        _ => None,
+    }
+}
+
+/// Every visible filled `<path>` in an SVG document, in document order.
+pub fn collect_paths(svg: &str) -> Vec<SvgPath> {
+    let mut out = Vec::new();
+    let mut rest = svg;
+    while let Some(start) = rest.find("<path") {
+        rest = &rest[start..];
+        let end = rest.find('>').map(|at| at + 1).unwrap_or(rest.len());
+        let tag = &rest[..end];
+        let attrs = attributes(tag);
+        let get = |name: &str| {
+            attrs
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| *value)
+        };
+        let opacity = get("opacity")
+            .and_then(|value| value.parse::<f64>().ok())
+            .unwrap_or(1.0);
+        if opacity > 0.0 {
+            if let Some(d) = get("d") {
+                if !d.trim().is_empty() {
+                    let fill = match get("fill") {
+                        Some(value) => match parse_color(value) {
+                            Some(color) => color,
+                            None => {
+                                rest = &rest[end..];
+                                continue;
+                            }
+                        },
+                        None => [0, 0, 0],
+                    };
+                    out.push(SvgPath {
+                        d: d.to_string(),
+                        fill,
+                    });
+                }
+            }
+        }
+        rest = &rest[end..];
+    }
+    out
+}
+
+pub fn dimensions(svg: &str) -> (f64, f64) {
+    let root_end = svg.find('>').unwrap_or(svg.len());
+    let root = &svg[..root_end];
+    let normalized = root.replacen("<svg", "<path", 1);
+    let attrs = attributes(&normalized);
+    let get = |name: &str| {
+        attrs
+            .iter()
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| *value)
+    };
+    if let Some(view_box) = get("viewBox") {
+        let values: Vec<f64> = view_box
+            .split([' ', ',', '\t', '\n'])
+            .filter(|part| !part.is_empty())
+            .filter_map(|part| part.parse().ok())
+            .collect();
+        if values.len() == 4 && values[2] > 0.0 && values[3] > 0.0 {
+            return (values[2], values[3]);
+        }
+    }
+    let parse_length = |value: Option<&str>| {
+        value
+            .map(|text| {
+                text.trim_end_matches(|ch: char| ch.is_ascii_alphabetic() || ch == '%')
+                    .parse::<f64>()
+                    .unwrap_or(0.0)
+            })
+            .filter(|number| *number > 0.0)
+    };
+    (
+        parse_length(get("width")).unwrap_or(1000.0),
+        parse_length(get("height")).unwrap_or(1000.0),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_absolute_and_relative_commands() {
+        let segments = parse_path("M10 10 h 5 v 5 l -5 0 z").unwrap();
+        assert_eq!(segments[0], Segment::Move { x: 10.0, y: 10.0 });
+        assert_eq!(segments[1], Segment::Line { x: 15.0, y: 10.0 });
+        assert_eq!(segments[2], Segment::Line { x: 15.0, y: 15.0 });
+        assert_eq!(segments[3], Segment::Line { x: 10.0, y: 15.0 });
+        assert_eq!(segments[4], Segment::Close);
+    }
+
+    #[test]
+    fn converts_quadratics_to_cubics() {
+        let segments = parse_path("M0 0 Q 10 0 10 10").unwrap();
+        assert!(matches!(segments[1], Segment::Cubic { .. }));
+    }
+
+    #[test]
+    fn handles_compact_numbers() {
+        let segments = parse_path("M.5.5L1e-2-2").unwrap();
+        assert_eq!(segments[0], Segment::Move { x: 0.5, y: 0.5 });
+        assert_eq!(segments[1], Segment::Line { x: 0.01, y: -2.0 });
+    }
+
+    #[test]
+    fn collects_filled_paths_only() {
+        let svg = r##"<svg width="10" height="10"><path d="M0 0 L1 1 Z" fill="#ff0000"/><path d="M2 2" fill="none"/><path d="M3 3" fill="rgb(0, 128, 255)" opacity="0"/></svg>"##;
+        let paths = collect_paths(svg);
+        assert_eq!(paths.len(), 1);
+        assert_eq!(paths[0].fill, [255, 0, 0]);
+    }
+
+    #[test]
+    fn reads_viewbox_dimensions() {
+        assert_eq!(
+            dimensions(r#"<svg viewBox="0 0 12 34" width="1" height="1">"#),
+            (12.0, 34.0)
+        );
+        assert_eq!(
+            dimensions(r#"<svg width="12px" height="34px">"#),
+            (12.0, 34.0)
+        );
+    }
+
+    #[test]
+    fn offsets_path_data() {
+        let shifted = offset_path_data("M1 2 L3 4", 10.0, -1.0).unwrap();
+        assert_eq!(shifted, "M11 1L13 3");
+    }
+}

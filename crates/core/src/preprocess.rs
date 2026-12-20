@@ -1,0 +1,368 @@
+use crate::error::{Error, Result};
+use crate::settings::{PaletteMode, Settings};
+use std::collections::HashMap;
+
+/// Plain RGBA8 image; the only pixel container the core needs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RgbaImage {
+    pub width: usize,
+    pub height: usize,
+    pub data: Vec<u8>,
+}
+
+impl RgbaImage {
+    pub fn new(width: usize, height: usize, data: Vec<u8>) -> Result<Self> {
+        if width == 0 || height == 0 || data.len() != width * height * 4 {
+            return Err(Error::InvalidDimensions);
+        }
+        Ok(Self {
+            width,
+            height,
+            data,
+        })
+    }
+
+    pub fn to_buffer(&self) -> image::RgbaImage {
+        image::RgbaImage::from_raw(self.width as u32, self.height as u32, self.data.clone())
+            .expect("dimensions were validated on construction")
+    }
+
+    pub fn from_buffer(buffer: image::RgbaImage) -> Self {
+        Self {
+            width: buffer.width() as usize,
+            height: buffer.height() as usize,
+            data: buffer.into_raw(),
+        }
+    }
+}
+
+pub struct Prepared {
+    pub image: RgbaImage,
+    pub palette: Vec<[u8; 3]>,
+    pub background: Option<[u8; 3]>,
+}
+
+fn grayscale(image: &mut RgbaImage) {
+    for pixel in image.data.chunks_exact_mut(4) {
+        let gray = (pixel[0] as f32 * 0.299 + pixel[1] as f32 * 0.587 + pixel[2] as f32 * 0.114)
+            .round() as u8;
+        pixel[0] = gray;
+        pixel[1] = gray;
+        pixel[2] = gray;
+    }
+}
+
+fn blur(image: &mut RgbaImage, sigma: f32) {
+    if sigma <= 0.0 {
+        return;
+    }
+    let buffer = image::imageops::blur(&image.to_buffer(), sigma);
+    *image = RgbaImage::from_buffer(buffer);
+}
+
+fn resize(image: &mut RgbaImage, resolution: u32) {
+    let longest = image.width.max(image.height);
+    if longest <= resolution as usize {
+        return;
+    }
+    let scale = resolution as f64 / longest as f64;
+    let width = ((image.width as f64 * scale).round() as usize).max(1);
+    let height = ((image.height as f64 * scale).round() as usize).max(1);
+    let buffer = image::imageops::resize(
+        &image.to_buffer(),
+        width as u32,
+        height as u32,
+        image::imageops::FilterType::Lanczos3,
+    );
+    *image = RgbaImage::from_buffer(buffer);
+}
+
+/// Flood-fill the border color away and return the average border color,
+/// mirroring the browser implementation.
+pub fn remove_edge_background(image: &mut RgbaImage) -> [u8; 3] {
+    let (width, height) = (image.width, image.height);
+    let count = width * height;
+    let mut seen = vec![false; count];
+    let mut queue = vec![0usize; count];
+    let mut edges = Vec::with_capacity(2 * width + 2 * height);
+    for x in 0..width {
+        edges.push(x);
+        edges.push((height - 1) * width + x);
+    }
+    for y in 1..height.saturating_sub(1) {
+        edges.push(y * width);
+        edges.push(y * width + width - 1);
+    }
+    let mut red = 0u64;
+    let mut green = 0u64;
+    let mut blue = 0u64;
+    for &index in &edges {
+        red += image.data[index * 4] as u64;
+        green += image.data[index * 4 + 1] as u64;
+        blue += image.data[index * 4 + 2] as u64;
+    }
+    let len = edges.len().max(1) as u64;
+    let (red, green, blue) = (
+        (red / len) as i32,
+        (green / len) as i32,
+        (blue / len) as i32,
+    );
+
+    let mut head = 0usize;
+    let mut tail = 0usize;
+    for &index in &edges {
+        if !seen[index] {
+            seen[index] = true;
+            queue[tail] = index;
+            tail += 1;
+        }
+    }
+    while head < tail {
+        let index = queue[head];
+        head += 1;
+        let offset = index * 4;
+        let delta = (image.data[offset] as i32 - red).abs()
+            + (image.data[offset + 1] as i32 - green).abs()
+            + (image.data[offset + 2] as i32 - blue).abs();
+        if delta > 72 {
+            continue;
+        }
+        image.data[offset + 3] = 0;
+        let x = index % width;
+        let add = |neighbor: usize, seen: &mut [bool], queue: &mut [usize], tail: &mut usize| {
+            if !seen[neighbor] {
+                seen[neighbor] = true;
+                queue[*tail] = neighbor;
+                *tail += 1;
+            }
+        };
+        if x > 0 {
+            add(index - 1, &mut seen, &mut queue, &mut tail);
+        }
+        if x + 1 < width {
+            add(index + 1, &mut seen, &mut queue, &mut tail);
+        }
+        if index >= width {
+            add(index - width, &mut seen, &mut queue, &mut tail);
+        }
+        if index + width < count {
+            add(index + width, &mut seen, &mut queue, &mut tail);
+        }
+    }
+    [red as u8, green as u8, blue as u8]
+}
+
+fn color_key(r: u8, g: u8, b: u8) -> (u8, u8, u8) {
+    (r >> 3, g >> 3, b >> 3)
+}
+
+fn palette_for(
+    image: &RgbaImage,
+    count: usize,
+    mode: PaletteMode,
+    monochrome: bool,
+) -> Vec<[u8; 3]> {
+    if monochrome {
+        return (0..count)
+            .map(|index| {
+                let shade = ((index as f64 / (count - 1).max(1) as f64) * 255.0).round() as u8;
+                [shade, shade, shade]
+            })
+            .collect();
+    }
+    let mut histogram: HashMap<(u8, u8, u8), (u64, u64, u64, u64)> = HashMap::new();
+    for pixel in image.data.chunks_exact(4) {
+        if pixel[3] < 16 {
+            continue;
+        }
+        let entry = histogram
+            .entry(color_key(pixel[0], pixel[1], pixel[2]))
+            .or_default();
+        entry.0 += 1;
+        entry.1 += pixel[0] as u64;
+        entry.2 += pixel[1] as u64;
+        entry.3 += pixel[2] as u64;
+    }
+    let mut samples: Vec<([u8; 3], u64)> = histogram
+        .into_values()
+        .map(|(weight, red, green, blue)| {
+            (
+                [
+                    (red / weight) as u8,
+                    (green / weight) as u8,
+                    (blue / weight) as u8,
+                ],
+                weight,
+            )
+        })
+        .collect();
+    samples.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    if mode != PaletteMode::Vivid || samples.len() <= count {
+        return samples
+            .into_iter()
+            .take(count)
+            .map(|sample| sample.0)
+            .collect();
+    }
+
+    let mut selected = vec![samples[0].0];
+    while selected.len() < count {
+        let mut candidate = samples[0];
+        let mut best_score = -1.0f64;
+        for sample in &samples {
+            let mut nearest = f64::INFINITY;
+            for color in &selected {
+                let dr = sample.0[0] as f64 - color[0] as f64;
+                let dg = sample.0[1] as f64 - color[1] as f64;
+                let db = sample.0[2] as f64 - color[2] as f64;
+                nearest = nearest.min(dr * dr + dg * dg + db * db);
+            }
+            let score = nearest * (sample.1 as f64).sqrt();
+            if score > best_score {
+                best_score = score;
+                candidate = *sample;
+            }
+        }
+        if selected.contains(&candidate.0) {
+            break;
+        }
+        selected.push(candidate.0);
+    }
+    selected
+}
+
+fn closest_color(r: u8, g: u8, b: u8, palette: &[[u8; 3]]) -> [u8; 3] {
+    let mut best = palette[0];
+    let mut distance = u32::MAX;
+    for color in palette {
+        let dr = r as i32 - color[0] as i32;
+        let dg = g as i32 - color[1] as i32;
+        let db = b as i32 - color[2] as i32;
+        let candidate = (dr * dr + dg * dg + db * db) as u32;
+        if candidate < distance {
+            distance = candidate;
+            best = *color;
+        }
+    }
+    best
+}
+
+/// Grayscale, blur, resize, background removal and palette assignment.
+pub fn prepare(mut input: RgbaImage, settings: &Settings) -> Result<Prepared> {
+    let settings = settings.clamped();
+    if settings.monochrome {
+        grayscale(&mut input);
+    }
+    blur(&mut input, settings.cleanup as f32 * 0.3);
+    resize(&mut input, settings.resolution);
+    let background = if settings.remove_background {
+        Some(remove_edge_background(&mut input))
+    } else {
+        None
+    };
+    let palette = palette_for(
+        &input,
+        settings.quantize_k as usize,
+        settings.palette_mode,
+        settings.monochrome,
+    );
+    if palette.is_empty() {
+        return Err(Error::EmptyImage);
+    }
+    let mut data = vec![0u8; input.data.len()];
+    for (index, pixel) in input.data.chunks_exact(4).enumerate() {
+        if pixel[3] < 16 {
+            continue;
+        }
+        let color = closest_color(pixel[0], pixel[1], pixel[2], &palette);
+        data[index * 4] = color[0];
+        data[index * 4 + 1] = color[1];
+        data[index * 4 + 2] = color[2];
+        data[index * 4 + 3] = 255;
+    }
+    Ok(Prepared {
+        image: RgbaImage {
+            width: input.width,
+            height: input.height,
+            data,
+        },
+        palette,
+        background,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn image(width: usize, height: usize, pixels: &[[u8; 4]]) -> RgbaImage {
+        RgbaImage::new(width, height, pixels.concat()).unwrap()
+    }
+
+    #[test]
+    fn clamps_and_resizes_to_the_resolution() {
+        let pixels = vec![[255u8, 0, 0, 255]; 200 * 100];
+        let prepared = prepare(
+            image(200, 100, &pixels),
+            &Settings {
+                resolution: 400,
+                ..Settings::default()
+            },
+        )
+        .unwrap();
+        assert_eq!((prepared.image.width, prepared.image.height), (200, 100));
+
+        let prepared = prepare(
+            image(200, 100, &pixels),
+            &Settings {
+                resolution: 1500,
+                ..Settings::default()
+            },
+        )
+        .unwrap();
+        assert_eq!((prepared.image.width, prepared.image.height), (200, 100));
+    }
+
+    #[test]
+    fn removes_the_edge_background() {
+        let mut pixels = vec![[255u8, 255, 255, 255]; 10 * 10];
+        for y in 4..6 {
+            for x in 4..6 {
+                pixels[y * 10 + x] = [0, 0, 0, 255];
+            }
+        }
+        let mut img = image(10, 10, &pixels);
+        let background = remove_edge_background(&mut img);
+        assert_eq!(background, [255, 255, 255]);
+        assert_eq!(img.data[3], 0);
+        assert_eq!(img.data[(5 * 10 + 5) * 4 + 3], 255);
+    }
+
+    #[test]
+    fn vivid_palette_prefers_distinct_colors() {
+        let mut pixels = Vec::new();
+        for _ in 0..100 {
+            pixels.push([250, 0, 0, 255]);
+        }
+        for _ in 0..5 {
+            pixels.push([0, 0, 250, 255]);
+        }
+        let img = image(105, 1, &pixels);
+        let balanced = palette_for(&img, 2, PaletteMode::Balanced, false);
+        let vivid = palette_for(&img, 2, PaletteMode::Vivid, false);
+        assert_eq!(balanced[1], [0, 0, 250]);
+        assert_eq!(vivid.len(), 2);
+        assert!(vivid.contains(&[0, 0, 250]));
+    }
+
+    #[test]
+    fn monochrome_palette_is_a_ramp() {
+        let palette = palette_for(
+            &image(1, 1, &[[0, 0, 0, 255]]),
+            3,
+            PaletteMode::Balanced,
+            true,
+        );
+        assert_eq!(palette, vec![[0, 0, 0], [128, 128, 128], [255, 255, 255]]);
+    }
+}

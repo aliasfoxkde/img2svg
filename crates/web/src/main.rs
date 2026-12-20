@@ -1,0 +1,885 @@
+use img2svg_core::{export, vectorize, ExportFormat, PaletteMode, RgbaImage, Settings};
+use leptos::html;
+use leptos::prelude::*;
+use serde::{Deserialize, Serialize};
+use wasm_bindgen::closure::Closure;
+use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen_futures::{spawn_local, JsFuture};
+
+const PLACEHOLDER: &str = "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=";
+const MAX_FILE_SIZE: f64 = 10.0 * 1024.0 * 1024.0;
+
+fn window() -> web_sys::Window {
+    web_sys::window().expect("a browser window")
+}
+
+fn document() -> web_sys::Document {
+    web_sys::Window::document(&window()).expect("a document")
+}
+
+fn blob_from_bytes(bytes: &[u8], mime: &str) -> Result<web_sys::Blob, JsValue> {
+    let array = js_sys::Uint8Array::from(bytes);
+    let parts = js_sys::Array::new();
+    parts.push(&array);
+    let options = web_sys::BlobPropertyBag::new();
+    web_sys::BlobPropertyBag::set_type(&options, mime);
+    web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &options)
+}
+
+fn blob_from_text(text: &str, mime: &str) -> Result<web_sys::Blob, JsValue> {
+    let parts = js_sys::Array::new();
+    parts.push(&JsValue::from_str(text));
+    let options = web_sys::BlobPropertyBag::new();
+    web_sys::BlobPropertyBag::set_type(&options, mime);
+    web_sys::Blob::new_with_str_sequence_and_options(&parts, &options)
+}
+
+fn download_blob(blob: &web_sys::Blob, filename: &str) {
+    let Ok(url) = web_sys::Url::create_object_url_with_blob(blob) else {
+        return;
+    };
+    let Ok(element) = web_sys::Document::create_element(&document(), "a") else {
+        return;
+    };
+    let Ok(anchor) = element.dyn_into::<web_sys::HtmlAnchorElement>() else {
+        return;
+    };
+    web_sys::HtmlAnchorElement::set_href(&anchor, &url);
+    web_sys::HtmlAnchorElement::set_download(&anchor, filename);
+    web_sys::HtmlElement::click(anchor.unchecked_ref::<web_sys::HtmlElement>());
+    let revoke = Closure::once_into_js(move || {
+        let _ = web_sys::Url::revoke_object_url(&url);
+    });
+    let _ = web_sys::Window::set_timeout_with_callback_and_timeout_and_arguments_0(
+        &window(),
+        revoke.unchecked_ref::<js_sys::Function>(),
+        1000,
+    );
+}
+
+async fn fetch_response(url: &str) -> Result<web_sys::Response, String> {
+    let promise = web_sys::Window::fetch_with_str(&window(), url);
+    let value = JsFuture::from(promise)
+        .await
+        .map_err(|_| "The network request failed.".to_string())?;
+    let response = value
+        .dyn_into::<web_sys::Response>()
+        .map_err(|_| "The network request failed.".to_string())?;
+    if !web_sys::Response::ok(&response) {
+        return Err(format!(
+            "Request failed with status {}.",
+            web_sys::Response::status(&response)
+        ));
+    }
+    Ok(response)
+}
+
+async fn fetch_text(url: &str) -> Result<String, String> {
+    let response = fetch_response(url).await?;
+    let promise = web_sys::Response::text(&response)
+        .map_err(|_| "The response could not be read.".to_string())?;
+    let value = JsFuture::from(promise)
+        .await
+        .map_err(|_| "The response could not be read.".to_string())?;
+    value
+        .as_string()
+        .ok_or_else(|| "The response could not be read.".to_string())
+}
+
+async fn fetch_bytes(url: &str) -> Result<(String, Vec<u8>), String> {
+    let response = fetch_response(url).await?;
+    let headers = web_sys::Response::headers(&response);
+    let mime = web_sys::Headers::get(&headers, "content-type")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let promise = web_sys::Response::array_buffer(&response)
+        .map_err(|_| "The response could not be read.".to_string())?;
+    let value = JsFuture::from(promise)
+        .await
+        .map_err(|_| "The response could not be read.".to_string())?;
+    Ok((mime, js_sys::Uint8Array::new(&value).to_vec()))
+}
+
+async fn decode_source_url(url: &str, resolution: u32) -> Result<(u32, u32, Vec<u8>), String> {
+    let image = web_sys::HtmlImageElement::new()
+        .map_err(|_| "The source image could not be opened.".to_string())?;
+    web_sys::HtmlImageElement::set_src(&image, url);
+    JsFuture::from(web_sys::HtmlImageElement::decode(&image))
+        .await
+        .map_err(|_| "The source image could not be decoded.".to_string())?;
+    let source_width = web_sys::HtmlImageElement::natural_width(&image).max(1);
+    let source_height = web_sys::HtmlImageElement::natural_height(&image).max(1);
+    let scale = (resolution as f64 / source_width.max(source_height) as f64).min(1.0);
+    let width = ((source_width as f64 * scale).round() as u32).max(1);
+    let height = ((source_height as f64 * scale).round() as u32).max(1);
+
+    let canvas = web_sys::Document::create_element(&document(), "canvas")
+        .map_err(|_| "A canvas could not be created.".to_string())?
+        .dyn_into::<web_sys::HtmlCanvasElement>()
+        .map_err(|_| "A canvas could not be created.".to_string())?;
+    web_sys::HtmlCanvasElement::set_width(&canvas, width);
+    web_sys::HtmlCanvasElement::set_height(&canvas, height);
+    let context = web_sys::HtmlCanvasElement::get_context(&canvas, "2d")
+        .map_err(|_| "A canvas context could not be created.".to_string())?
+        .ok_or_else(|| "A canvas context could not be created.".to_string())?
+        .dyn_into::<web_sys::CanvasRenderingContext2d>()
+        .map_err(|_| "A canvas context could not be created.".to_string())?;
+    web_sys::CanvasRenderingContext2d::draw_image_with_html_image_element_and_dw_and_dh(
+        &context,
+        &image,
+        0.0,
+        0.0,
+        width as f64,
+        height as f64,
+    )
+    .map_err(|_| "The image could not be drawn.".to_string())?;
+    let image_data = web_sys::CanvasRenderingContext2d::get_image_data(
+        &context,
+        0.0,
+        0.0,
+        width as f64,
+        height as f64,
+    )
+    .map_err(|_| "The image pixels could not be read.".to_string())?;
+    Ok((
+        width,
+        height,
+        web_sys::ImageData::data(&image_data).to_vec(),
+    ))
+}
+
+async fn decode_source(
+    blob: &web_sys::Blob,
+    resolution: u32,
+) -> Result<(u32, u32, Vec<u8>), String> {
+    let url = web_sys::Url::create_object_url_with_blob(blob)
+        .map_err(|_| "The source image could not be opened.".to_string())?;
+    let result = decode_source_url(&url, resolution).await;
+    let _ = web_sys::Url::revoke_object_url(&url);
+    result
+}
+
+async fn trace_blob(
+    blob: web_sys::Blob,
+    settings: Settings,
+) -> Result<img2svg_core::Traced, String> {
+    let (width, height, data) = decode_source(&blob, settings.resolution).await?;
+    let image =
+        RgbaImage::new(width as usize, height as usize, data).map_err(|error| error.to_string())?;
+    vectorize(image, &settings).map_err(|error| error.to_string())
+}
+
+const HISTORY_KEY: &str = "img2svg-history";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct HistoryItem {
+    name: String,
+    created: f64,
+    svg: String,
+}
+
+fn local_storage() -> Option<web_sys::Storage> {
+    web_sys::Window::local_storage(&window()).ok().flatten()
+}
+
+fn read_history() -> Vec<HistoryItem> {
+    local_storage()
+        .and_then(|storage| web_sys::Storage::get_item(&storage, HISTORY_KEY).ok().flatten())
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct SampleEntry {
+    id: String,
+    file: String,
+    name: String,
+    category: String,
+    description: String,
+    #[serde(default)]
+    settings: Settings,
+}
+
+#[component]
+fn App() -> impl IntoView {
+    let colors = RwSignal::new(8u8);
+    let resolution = RwSignal::new(900u32);
+    let smooth = RwSignal::new(20u8);
+    let simplify = RwSignal::new(2u8);
+    let cleanup = RwSignal::new(0u8);
+    let vivid = RwSignal::new(false);
+    let remove_background = RwSignal::new(false);
+    let monochrome = RwSignal::new(false);
+
+    let selected_file: RwSignal<Option<web_sys::Blob>> = RwSignal::new(None);
+    let original_url: RwSignal<Option<String>> = RwSignal::new(None);
+    let source_name = RwSignal::new(String::new());
+    let status: RwSignal<(String, bool)> = RwSignal::new((String::new(), false));
+    let tracing = RwSignal::new(false);
+    let svg_text: RwSignal<Option<String>> = RwSignal::new(None);
+    let preview_url: RwSignal<Option<String>> = RwSignal::new(None);
+    let downloads_visible = RwSignal::new(false);
+    let over = RwSignal::new(false);
+    let sample_loading = RwSignal::new(false);
+    let previous_sample_id: RwSignal<Option<String>> = RwSignal::new(None);
+    let sample_manifest: RwSignal<Vec<SampleEntry>> = RwSignal::new(Vec::new());
+    let preset = RwSignal::new("balanced".to_string());
+    let compare_value = RwSignal::new(50u32);
+    let zoom = RwSignal::new("1".to_string());
+    let export_scale = RwSignal::new(1u32);
+    let history: RwSignal<Vec<HistoryItem>> = RwSignal::new(read_history());
+
+    let compare_ref = NodeRef::<html::Div>::new();
+    let before_clip_ref = NodeRef::<html::Div>::new();
+    let compare_line_ref = NodeRef::<html::Div>::new();
+    let lens_ref = NodeRef::<html::Div>::new();
+    let after_image_ref = NodeRef::<html::Img>::new();
+
+    let update_compare = move |value: f64| {
+        if let Some(element) = before_clip_ref.get() {
+            let style =
+                web_sys::HtmlElement::style(element.unchecked_ref::<web_sys::HtmlElement>());
+            let _ =
+                web_sys::CssStyleDeclaration::set_property(&style, "width", &format!("{value}%"));
+        }
+        if let Some(element) = compare_line_ref.get() {
+            let style =
+                web_sys::HtmlElement::style(element.unchecked_ref::<web_sys::HtmlElement>());
+            let _ =
+                web_sys::CssStyleDeclaration::set_property(&style, "left", &format!("{value}%"));
+        }
+        if let Some(element) = compare_ref.get() {
+            let style =
+                web_sys::HtmlElement::style(element.unchecked_ref::<web_sys::HtmlElement>());
+            let fraction = (value / 100.0).max(0.001);
+            let _ =
+                web_sys::CssStyleDeclaration::set_property(&style, "--clip", &fraction.to_string());
+            let _ = web_sys::CssStyleDeclaration::set_property(
+                &style,
+                "--clip-inverse",
+                &(1.0 / fraction).to_string(),
+            );
+        }
+    };
+
+    let set_zoom = move |value: f64| {
+        if let Some(element) = compare_ref.get() {
+            let style =
+                web_sys::HtmlElement::style(element.unchecked_ref::<web_sys::HtmlElement>());
+            let _ =
+                web_sys::CssStyleDeclaration::set_property(&style, "--zoom", &value.to_string());
+            let classes = web_sys::Element::class_list(element.unchecked_ref::<web_sys::Element>());
+            let _ = web_sys::DomTokenList::toggle_with_force(&classes, "zoomed", value > 1.0);
+        }
+    };
+
+    let apply_settings = move |settings: Settings| {
+        colors.set(settings.quantize_k);
+        resolution.set(settings.resolution);
+        smooth.set(settings.smoothing);
+        simplify.set(settings.simplify);
+        cleanup.set(settings.cleanup);
+        vivid.set(settings.palette_mode == PaletteMode::Vivid);
+        remove_background.set(settings.remove_background);
+        monochrome.set(settings.monochrome);
+        preset.set(String::new());
+    };
+
+    let save_history = move |name: String, svg: String| {
+        if svg.len() > 750_000 {
+            return;
+        }
+        let mut items = read_history();
+        items.insert(
+            0,
+            HistoryItem {
+                name,
+                created: js_sys::Date::now(),
+                svg,
+            },
+        );
+        items.truncate(8);
+        while items.iter().map(|item| item.svg.len()).sum::<usize>() > 3_000_000 {
+            items.pop();
+        }
+        if let Some(storage) = local_storage() {
+            if let Ok(text) = serde_json::to_string(&items) {
+                let _ = web_sys::Storage::set_item(&storage, HISTORY_KEY, &text);
+            }
+        }
+        history.set(items);
+    };
+
+    let load_history = move |item: HistoryItem| match blob_from_text(&item.svg, "image/svg+xml") {
+        Ok(blob) => match web_sys::Url::create_object_url_with_blob(&blob) {
+            Ok(url) => {
+                if let Some(old) = preview_url.get_untracked() {
+                    let _ = web_sys::Url::revoke_object_url(&old);
+                }
+                preview_url.set(Some(url));
+                svg_text.set(Some(item.svg));
+                downloads_visible.set(true);
+                status.set((format!("Loaded {} from device history.", item.name), false));
+            }
+            Err(_) => status.set(("The saved trace could not be opened.".to_string(), true)),
+        },
+        Err(_) => status.set(("The saved trace could not be opened.".to_string(), true)),
+    };
+
+    let clear_history = move || {
+        if let Some(storage) = local_storage() {
+            let _ = web_sys::Storage::remove_item(&storage, HISTORY_KEY);
+        }
+        history.set(Vec::new());
+    };
+
+    let choose = move |blob: web_sys::Blob, name: String, size: f64| {
+        let mime = web_sys::Blob::type_(&blob);
+        if !mime.starts_with("image/") {
+            status.set(("Choose a supported image file.".to_string(), true));
+            return;
+        }
+        if size > MAX_FILE_SIZE {
+            status.set(("Images must be 10 MB or smaller.".to_string(), true));
+            return;
+        }
+        if let Some(old) = original_url.get_untracked() {
+            let _ = web_sys::Url::revoke_object_url(&old);
+        }
+        match web_sys::Url::create_object_url_with_blob(&blob) {
+            Ok(url) => original_url.set(Some(url)),
+            Err(_) => {
+                status.set(("The image could not be opened.".to_string(), true));
+                return;
+            }
+        }
+        source_name.set(format!("{name} · {:.2} MB", size / 1024.0 / 1024.0));
+        selected_file.set(Some(blob));
+        downloads_visible.set(false);
+        status.set((String::new(), false));
+    };
+
+    let load_sample = move || {
+        if sample_loading.get_untracked() {
+            return;
+        }
+        sample_loading.set(true);
+        status.set(("Loading a random sample…".to_string(), false));
+        spawn_local(async move {
+            let result = async {
+                if sample_manifest.get_untracked().is_empty() {
+                    let text = fetch_text("./samples/manifest.json").await?;
+                    let manifest: Vec<SampleEntry> = serde_json::from_str(&text)
+                        .map_err(|_| "Sample list could not be loaded.".to_string())?;
+                    sample_manifest.set(manifest);
+                }
+                let manifest = sample_manifest.get_untracked();
+                let previous = previous_sample_id.get_untracked();
+                let choices: Vec<&SampleEntry> = manifest
+                    .iter()
+                    .filter(|sample| Some(&sample.id) != previous.as_ref())
+                    .collect();
+                let index = (js_sys::Math::random() * choices.len() as f64) as usize;
+                let sample = choices
+                    .get(index)
+                    .copied()
+                    .or_else(|| manifest.first())
+                    .ok_or_else(|| "No sample images are installed.".to_string())?
+                    .clone();
+                previous_sample_id.set(Some(sample.id.clone()));
+                let path = sample
+                    .file
+                    .split('/')
+                    .map(|part| {
+                        js_sys::encode_uri_component(part)
+                            .as_string()
+                            .unwrap_or_else(|| part.to_string())
+                    })
+                    .collect::<Vec<_>>()
+                    .join("/");
+                let (mime, bytes) = fetch_bytes(&format!("./samples/{path}")).await?;
+                let mime = if mime.starts_with("image/") {
+                    mime
+                } else {
+                    "image/svg+xml".to_string()
+                };
+                let blob = blob_from_bytes(&bytes, &mime)
+                    .map_err(|_| "The sample image could not be opened.".to_string())?;
+                let filename = sample
+                    .file
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or("sample")
+                    .to_string();
+                choose(blob, filename, bytes.len() as f64);
+                apply_settings(sample.settings.clone());
+                source_name.set(format!("{} · {}", sample.name, sample.category));
+                status.set((
+                    format!("{} Recommended settings loaded.", sample.description),
+                    false,
+                ));
+                Ok::<(), String>(())
+            }
+            .await;
+            if let Err(message) = result {
+                status.set((message, true));
+            }
+            sample_loading.set(false);
+        });
+    };
+
+    let trace = move || {
+        if tracing.get_untracked() {
+            return;
+        }
+        let Some(blob) = selected_file.get_untracked() else {
+            return;
+        };
+        tracing.set(true);
+        downloads_visible.set(false);
+        status.set(("Tracing in your browser…".to_string(), false));
+        let settings = Settings {
+            quantize_k: colors.get_untracked(),
+            resolution: resolution.get_untracked(),
+            smoothing: smooth.get_untracked(),
+            simplify: simplify.get_untracked(),
+            cleanup: cleanup.get_untracked(),
+            palette_mode: if vivid.get_untracked() {
+                PaletteMode::Vivid
+            } else {
+                PaletteMode::Balanced
+            },
+            remove_background: remove_background.get_untracked(),
+            monochrome: monochrome.get_untracked(),
+        };
+        spawn_local(async move {
+            match trace_blob(blob, settings).await {
+                Ok(traced) => match blob_from_text(&traced.svg, "image/svg+xml") {
+                    Ok(blob) => match web_sys::Url::create_object_url_with_blob(&blob) {
+                        Ok(url) => {
+                            if let Some(old) = preview_url.get_untracked() {
+                                let _ = web_sys::Url::revoke_object_url(&old);
+                            }
+                            preview_url.set(Some(url));
+                            save_history(source_name.get_untracked(), traced.svg.clone());
+                            svg_text.set(Some(traced.svg));
+                            downloads_visible.set(true);
+                            status.set((
+                                "Trace complete. Choose an export format to download.".to_string(),
+                                false,
+                            ));
+                        }
+                        Err(_) => {
+                            status.set(("The preview could not be created.".to_string(), true))
+                        }
+                    },
+                    Err(_) => status.set(("The preview could not be created.".to_string(), true)),
+                },
+                Err(message) => status.set((message, true)),
+            }
+            tracing.set(false);
+        });
+    };
+
+    let download = move |format: &'static str| {
+        let Some(svg) = svg_text.get_untracked() else {
+            return;
+        };
+        let Ok(format) = ExportFormat::parse(format) else {
+            return;
+        };
+        match export(&svg, format, export_scale.get_untracked()) {
+            Ok(bytes) => {
+                if let Ok(blob) = blob_from_bytes(&bytes, format.mime()) {
+                    download_blob(&blob, &format!("vectorized.{}", format.extension()));
+                    status.set((
+                        format!("{} downloaded.", format.extension().to_uppercase()),
+                        false,
+                    ));
+                }
+            }
+            Err(error) => status.set((error.to_string(), true)),
+        }
+    };
+
+    let on_file_change = move |event: web_sys::Event| {
+        if let Some(input) = web_sys::Event::target(&event)
+            .and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok())
+        {
+            if let Some(file) =
+                web_sys::HtmlInputElement::files(&input).and_then(|files| files.get(0))
+            {
+                let name = web_sys::File::name(&file);
+                let size = web_sys::Blob::size(file.unchecked_ref::<web_sys::Blob>());
+                choose(file.unchecked_into::<web_sys::Blob>(), name, size);
+            }
+            web_sys::HtmlInputElement::set_value(&input, "");
+        }
+    };
+
+    let on_drop = move |event: web_sys::DragEvent| {
+        web_sys::Event::prevent_default(&event);
+        over.set(false);
+        if let Some(file) = web_sys::DragEvent::data_transfer(&event)
+            .and_then(|transfer| web_sys::DataTransfer::files(&transfer))
+            .and_then(|files| files.get(0))
+        {
+            let name = web_sys::File::name(&file);
+            let size = web_sys::Blob::size(file.unchecked_ref::<web_sys::Blob>());
+            choose(file.unchecked_into::<web_sys::Blob>(), name, size);
+        }
+    };
+
+    let on_compare_move = move |event: web_sys::PointerEvent| {
+        if web_sys::PointerEvent::pointer_type(&event) == "touch" {
+            return;
+        }
+        let (Some(stage_el), Some(lens_el), Some(after)) =
+            (compare_ref.get(), lens_ref.get(), after_image_ref.get())
+        else {
+            return;
+        };
+        let natural_width = web_sys::HtmlImageElement::natural_width(&after) as f64;
+        let natural_height = web_sys::HtmlImageElement::natural_height(&after) as f64;
+        if natural_width <= 0.0 || natural_height <= 0.0 {
+            return;
+        }
+        let stage = web_sys::Element::get_bounding_client_rect(
+            stage_el.unchecked_ref::<web_sys::Element>(),
+        );
+        let stage_rect = stage.unchecked_ref::<web_sys::DomRectReadOnly>();
+        let mouse = event.unchecked_ref::<web_sys::MouseEvent>();
+        let x = web_sys::MouseEvent::client_x(mouse) as f64
+            - web_sys::DomRectReadOnly::left(stage_rect);
+        let y =
+            web_sys::MouseEvent::client_y(mouse) as f64 - web_sys::DomRectReadOnly::top(stage_rect);
+        let lens = lens_el.unchecked_ref::<web_sys::HtmlElement>();
+        let lens_width = web_sys::HtmlElement::offset_width(lens) as f64;
+        let lens_height = web_sys::HtmlElement::offset_height(lens) as f64;
+        let style = web_sys::HtmlElement::style(lens);
+        let stage_width = web_sys::DomRectReadOnly::width(stage_rect);
+        let stage_height = web_sys::DomRectReadOnly::height(stage_rect);
+        let _ = web_sys::CssStyleDeclaration::set_property(
+            &style,
+            "left",
+            &format!("{}px", (x + 14.0).clamp(0.0, stage_width - lens_width)),
+        );
+        let _ = web_sys::CssStyleDeclaration::set_property(
+            &style,
+            "top",
+            &format!("{}px", (y + 14.0).clamp(0.0, stage_height - lens_height)),
+        );
+        let zoom_value = zoom.get_untracked().parse::<f64>().unwrap_or(1.0);
+        let fit = (stage_width / natural_width).min(stage_height / natural_height);
+        let scale = fit * 3.0 * zoom_value;
+        let image_width = natural_width * scale;
+        let image_height = natural_height * scale;
+        let url = preview_url.get_untracked().unwrap_or_default();
+        let _ = web_sys::CssStyleDeclaration::set_property(
+            &style,
+            "background-image",
+            &format!("url(\"{url}\")"),
+        );
+        let _ = web_sys::CssStyleDeclaration::set_property(
+            &style,
+            "background-size",
+            &format!("{}px {}px", image_width * 3.0, image_height * 3.0),
+        );
+        let _ = web_sys::CssStyleDeclaration::set_property(
+            &style,
+            "background-position",
+            &format!(
+                "{}px {}px",
+                lens_width / 2.0 - (x - (stage_width - image_width) / 2.0) * 3.0,
+                lens_height / 2.0 - (y - (stage_height - image_height) / 2.0) * 3.0
+            ),
+        );
+        let _ = web_sys::CssStyleDeclaration::set_property(&style, "display", "block");
+    };
+
+    let hide_lens = move |_event: web_sys::PointerEvent| {
+        if let Some(lens) = lens_ref.get() {
+            let style = web_sys::HtmlElement::style(lens.unchecked_ref::<web_sys::HtmlElement>());
+            let _ = web_sys::CssStyleDeclaration::set_property(&style, "display", "none");
+        }
+    };
+
+    let range_input = move |event: web_sys::Event| -> Option<u32> {
+        web_sys::Event::target(&event)
+            .and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok())
+            .map(|input| web_sys::HtmlInputElement::value(&input))
+            .and_then(|value| value.parse::<u32>().ok())
+    };
+
+    let set_preset = move |name: &str| {
+        let settings = match name {
+            "fast" => (5u8, 600u32, 40u8, 5u8, 0u8),
+            "detailed" => (18, 1400, 10, 1, 1),
+            _ => (8, 900, 20, 2, 0),
+        };
+        colors.set(settings.0);
+        resolution.set(settings.1);
+        smooth.set(settings.2);
+        simplify.set(settings.3);
+        cleanup.set(settings.4);
+        preset.set(name.to_string());
+    };
+
+    let reset_defaults = move || {
+        set_preset("balanced");
+        vivid.set(false);
+        remove_background.set(false);
+        monochrome.set(false);
+        zoom.set("1".to_string());
+        compare_value.set(50);
+        set_zoom(1.0);
+        update_compare(50.0);
+    };
+
+    // Kick off the initial sample after the first render.
+    let initial = Closure::once_into_js(move || load_sample());
+    let _ = web_sys::Window::set_timeout_with_callback_and_timeout_and_arguments_0(
+        &window(),
+        initial.unchecked_ref::<js_sys::Function>(),
+        0,
+    );
+
+    let container = web_sys::Window::navigator(&window()).service_worker();
+    let _ = web_sys::ServiceWorkerContainer::register(&container, "./sw.js");
+
+    view! {
+        <div class="wrap">
+            <header class="hero"><h1>"Image to Vector"</h1></header>
+            <main class="grid">
+                <section class="card">
+                    <h2>"Source image"</h2>
+                    <label id="drop" class="drop" class:over=move || over.get()
+                        on:dragover=move |event: web_sys::DragEvent| { web_sys::Event::prevent_default(&event); over.set(true); }
+                        on:dragleave=move |_event: web_sys::DragEvent| { over.set(false); }
+                        on:drop=on_drop>
+                        <span>
+                            {move || {
+                                if original_url.get().is_some() {
+                                    view! {
+                                        <>
+                                            <img class="thumb" src=move || original_url.get().unwrap_or_default() alt="Selected source image"/>
+                                            <strong>{move || source_name.get()}</strong>
+                                            <small>"Click to choose a different image"</small>
+                                        </>
+                                    }.into_any()
+                                } else {
+                                    view! {
+                                        <>
+                                            <span style="font-size:30px">"⇧"</span>
+                                            <strong>"Choose or drop an image"</strong>
+                                            <small>"PNG, JPG, WEBP, AVIF, GIF, TIFF · Up to 10 MB"</small>
+                                        </>
+                                    }.into_any()
+                                }
+                            }}
+                            <input id="file" type="file" accept="image/*,.avif,.gif,.tif,.tiff" on:change=on_file_change/>
+                        </span>
+                    </label>
+                    <div id="sourceName" class="status">{move || source_name.get()}</div>
+                    <div class="preset-row" aria-label="Quality presets">
+                        <button class="preset" class:active=move || preset.get() == "fast" on:click=move |_| set_preset("fast")>"Fast"</button>
+                        <button class="preset" class:active=move || preset.get() == "balanced" on:click=move |_| set_preset("balanced")>"Balanced"</button>
+                        <button class="preset" class:active=move || preset.get() == "detailed" on:click=move |_| set_preset("detailed")>"Detailed"</button>
+                        <button id="resetDefaults" class="preset" on:click=move |_| reset_defaults()>"Reset defaults"</button>
+                    </div>
+                    <div class="controls">
+                        <div class="control">
+                            <label for="colors">"Color layers " <span id="colorsValue">{move || colors.get()}</span></label>
+                            <input id="colors" type="range" min="2" max="24" prop:value=move || colors.get().to_string()
+                                on:input=move |event| { if let Some(value) = range_input(event) { colors.set(value as u8); preset.set(String::new()); } }/>
+                        </div>
+                        <div class="control">
+                            <label for="resolution">"Trace resolution " <span id="resolutionValue">{move || format!("{} px", resolution.get())}</span></label>
+                            <input id="resolution" type="range" min="500" max="1500" step="100" prop:value=move || resolution.get().to_string()
+                                on:input=move |event| { if let Some(value) = range_input(event) { resolution.set(value); preset.set(String::new()); } }/>
+                        </div>
+                        <div class="control">
+                            <label for="smooth">"Curve smoothing " <span id="smoothValue">{move || smooth.get()}</span></label>
+                            <input id="smooth" type="range" min="1" max="100" prop:value=move || smooth.get().to_string()
+                                on:input=move |event| { if let Some(value) = range_input(event) { smooth.set(value as u8); preset.set(String::new()); } }/>
+                        </div>
+                        <div class="control">
+                            <label for="simplify">"Remove tiny details " <span id="simplifyValue">{move || simplify.get()}</span></label>
+                            <input id="simplify" type="range" min="1" max="12" prop:value=move || simplify.get().to_string()
+                                on:input=move |event| { if let Some(value) = range_input(event) { simplify.set(value as u8); preset.set(String::new()); } }/>
+                        </div>
+                        <div class="control">
+                            <label for="cleanup">"Line cleanup " <span id="cleanupValue">{move || cleanup.get()}</span></label>
+                            <input id="cleanup" type="range" min="0" max="10" prop:value=move || cleanup.get().to_string()
+                                on:input=move |event| { if let Some(value) = range_input(event) { cleanup.set(value as u8); preset.set(String::new()); } }/>
+                            <div class="hint">"Soften noisy edges before tracing."</div>
+                        </div>
+                    </div>
+                    <details class="advanced">
+                        <summary>"More color controls"</summary>
+                        <label class="checkrow">
+                            <input id="removeBackground" type="checkbox" prop:checked=move || remove_background.get()
+                                on:change=move |event| { if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) { remove_background.set(web_sys::HtmlInputElement::checked(&input)); } }/>
+                            " Remove the background color touching image edges"
+                        </label>
+                        <label class="checkrow">
+                            <input id="monochrome" type="checkbox" prop:checked=move || monochrome.get()
+                                on:change=move |event| { if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) { monochrome.set(web_sys::HtmlInputElement::checked(&input)); } }/>
+                            " Trace in grayscale"
+                        </label>
+                        <div class="control" style="margin-top:14px">
+                            <label for="paletteMode">"Palette selection"</label>
+                            <select id="paletteMode" class="btn" style="width:100%" prop:value=move || if vivid.get() { "vivid" } else { "balanced" }
+                                on:change=move |event| {
+                                    if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
+                                        vivid.set(web_sys::HtmlSelectElement::value(&select) == "vivid");
+                                    }
+                                }>
+                                <option value="balanced">"Balanced · keep common colors"</option>
+                                <option value="vivid">"Vivid · favor distinct colors"</option>
+                            </select>
+                            <div class="hint">"Vivid mode spends more layers on colors that look different."</div>
+                        </div>
+                    </details>
+                    <div id="estimate" class="estimate">{move || format!("{} color layers · {} px tracing · more layers and pixels take longer", colors.get(), resolution.get())}</div>
+                    <div class="actions">
+                        <button id="trace" class="btn primary" disabled=move || selected_file.get().is_none() || tracing.get() on:click=move |_| trace()>"Trace image"</button>
+                        <button id="sample" class="btn" disabled=move || sample_loading.get() on:click=move |_| load_sample()>"Load random sample"</button>
+                    </div>
+                    <div id="status" class="status" role="status" aria-live="polite"
+                        style=move || format!("color:{}", if status.get().1 { "#f87171" } else { "#fbbf24" })>
+                        {move || status.get().0}
+                    </div>
+                </section>
+                <section class="card">
+                    <h2>"Vector preview"</h2>
+                    <div id="result" class="result">
+                        <div id="empty" class="empty" class:hidden=move || preview_url.get().is_some()>"Your vector preview will appear here"</div>
+                        <div id="compare" class="compare" class:hidden=move || preview_url.get().is_none()
+                            node_ref=compare_ref on:pointermove=on_compare_move on:pointerleave=hide_lens>
+                            <img id="afterImage" node_ref=after_image_ref
+                                src=move || preview_url.get().unwrap_or_else(|| PLACEHOLDER.to_string()) alt="Vector result"/>
+                            <div id="beforeClip" class="before-clip" node_ref=before_clip_ref>
+                                <img id="beforeImage" src=move || original_url.get().unwrap_or_else(|| PLACEHOLDER.to_string()) alt="Original image"/>
+                            </div>
+                            <div id="compareLine" class="compare-line" node_ref=compare_line_ref>
+                                <span class="compare-handle">"↔"</span>
+                            </div>
+                            <span class="compare-label before">"BEFORE"</span>
+                            <span class="compare-label after">"AFTER"</span>
+                            <div id="lens" class="lens" node_ref=lens_ref>
+                                <span class="lens-label">"3x vector detail"</span>
+                            </div>
+                            <input id="compareSlider" class="compare-range" type="range" min="0" max="100"
+                                prop:value=move || compare_value.get().to_string()
+                                on:input=move |event| {
+                                    if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                        let value = web_sys::HtmlInputElement::value(&input).parse::<u32>().unwrap_or(50);
+                                        compare_value.set(value);
+                                        update_compare(value as f64);
+                                    }
+                                }/>
+                        </div>
+                    </div>
+                    <div class="preview-tools">
+                        <label for="previewZoom">"Preview zoom"</label>
+                        <select id="previewZoom" class="btn" prop:value=move || zoom.get()
+                            on:change=move |event| {
+                                if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
+                                    let value = web_sys::HtmlSelectElement::value(&select);
+                                    zoom.set(value.clone());
+                                    set_zoom(value.parse::<f64>().unwrap_or(1.0));
+                                }
+                            }>
+                            <option value="1">"Fit"</option>
+                            <option value="1.5">"1.5x"</option>
+                            <option value="2">"2x"</option>
+                            <option value="3">"3x"</option>
+                        </select>
+                        <span>"Hover over the preview for a 3x detail box"</span>
+                        <label for="exportScale">"Raster export"</label>
+                        <select id="exportScale" class="btn" prop:value=move || export_scale.get().to_string()
+                            on:change=move |event| {
+                                if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
+                                    export_scale.set(web_sys::HtmlSelectElement::value(&select).parse().unwrap_or(1));
+                                }
+                            }>
+                            <option value="1">"1×"</option>
+                            <option value="2">"2×"</option>
+                            <option value="4">"4×"</option>
+                            <option value="8">"8×"</option>
+                        </select>
+                    </div>
+                    <div id="downloads" class="downloads" class:hidden=move || !downloads_visible.get()>
+                        <div class="export-row">
+                            <a id="previewSvg" class="btn" href=move || preview_url.get().unwrap_or_else(|| "#".to_string()) target="_blank" rel="noopener">"Preview SVG"</a>
+                            <button class="btn primary" on:click=move |_| download("svg")>"Download SVG"</button>
+                            <button class="btn" on:click=move |_| download("svgz")>"SVGZ"</button>
+                            <button class="btn" on:click=move |_| download("zip")>"ZIP"</button>
+                        </div>
+                        <section class="export-section">
+                            <h3>"Other export formats"</h3>
+                            <div class="export-row">
+                                <button class="btn" on:click=move |_| download("png")>"PNG"</button>
+                                <button class="btn" on:click=move |_| download("jpg")>"JPG"</button>
+                                <button class="btn" on:click=move |_| download("webp")>"WEBP"</button>
+                                <button class="btn" on:click=move |_| download("tiff")>"TIFF"</button>
+                                <button class="btn" on:click=move |_| download("pdf")>"PDF"</button>
+                                <button class="btn" on:click=move |_| download("eps")>"EPS"</button>
+                                <button class="btn" on:click=move |_| download("dxf")>"DXF"</button>
+                            </div>
+                        </section>
+                    </div>
+                </section>
+                <details class="card history-panel" open=true>
+                    <summary class="history-heading">"Saved traces " <span class="history-count">{move || history.get().len()}</span></summary>
+                    <p class="history-note">"Stored in this browser. Select an entry to restore a result."</p>
+                    <div class="history-list">
+                        {move || {
+                            if history.get().is_empty() {
+                                view! { <span class="history-empty">"No saved traces yet"</span> }.into_any()
+                            } else {
+                                view! {
+                                    <For each=move || history.get() key=|item| format!("{}-{}", item.created, item.name) children=move |item| {
+                                        let for_click = item.clone();
+                                        let thumbnail = format!(
+                                            "data:image/svg+xml;charset=utf-8,{}",
+                                            js_sys::encode_uri_component(&item.svg).as_string().unwrap_or_default()
+                                        );
+                                        let date = js_sys::Date::new(&JsValue::from_f64(item.created));
+                                        let when = format!(
+                                            "{:04}-{:02}-{:02} {:02}:{:02}",
+                                            date.get_full_year(),
+                                            date.get_month() + 1,
+                                            date.get_date(),
+                                            date.get_hours(),
+                                            date.get_minutes()
+                                        );
+                                        let name = item.name.clone();
+                                        view! {
+                                            <button class="history-entry" type="button" on:click=move |_| load_history(for_click.clone())>
+                                                <img class="history-thumb" src=thumbnail alt=""/>
+                                                <span>
+                                                    <span class="history-title">{name.clone()}</span>
+                                                    <span class="history-time">{when.clone()}</span>
+                                                </span>
+                                            </button>
+                                        }
+                                    }/>
+                                }.into_any()
+                            }
+                        }}
+                    </div>
+                    <button class="preset" type="button" style="margin-top:8px" on:click=move |_| clear_history()>"Clear history"</button>
+                </details>
+            </main>
+            <p class="note">"Images are traced in your browser. Higher detail settings take longer and cannot restore details missing from the source."</p>
+        </div>
+    }
+}
+
+fn main() {
+    console_error_panic_hook::set_once();
+    leptos::mount::mount_to_body(App);
+}

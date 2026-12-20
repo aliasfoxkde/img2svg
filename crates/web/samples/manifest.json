@@ -1,0 +1,122 @@
+[
+  {
+    "id": "spring-bird",
+    "file": "flat-color/spring-bird.svg",
+    "name": "Spring bird",
+    "category": "Flat color illustration",
+    "description": "Clean shapes and a small, distinct palette. Good for judging color grouping and background removal.",
+    "source": "Original sample artwork created for this local app.",
+    "license": "CC0 for this project",
+    "settings": { "quantize_k": 13, "resolution": 700, "smoothing": 1, "simplify": 6, "cleanup": 0, "palette_mode": "vivid", "remove_background": true, "monochrome": false }
+  },
+  {
+    "id": "iris-study",
+    "file": "line-art/iris-study.svg",
+    "name": "Iris line study",
+    "category": "Line art",
+    "description": "Fine black contours and a pale background. Use grayscale with minimal cleanup to preserve the small strokes.",
+    "source": "Original sample artwork created for this local app.",
+    "license": "CC0 for this project",
+    "settings": { "quantize_k": 2, "resolution": 1100, "smoothing": 12, "simplify": 1, "cleanup": 0, "palette_mode": "balanced", "remove_background": true, "monochrome": true }
+  },
+  {
+    "id": "rosette",
+    "file": "pattern/rosette.svg",
+    "name": "Layered rosette",
+    "category": "Detailed pattern",
+    "description": "Repeated petals, thin outlines, and several colors. Compare balanced and vivid palettes at higher detail.",
+    "source": "Original sample artwork created for this local app.",
+    "license": "CC0 for this project",
+    "settings": { "quantize_k": 18, "resolution": 1400, "smoothing": 10, "simplify": 1, "cleanup": 0, "palette_mode": "vivid", "remove_background": true, "monochrome": false }
+  },
+  {
+    "id": "japanese-symbol-love",
+    "file": "black-and-white/japanese-symbol-love.jpg",
+    "name": "Japanese love symbol",
+    "category": "Black and white",
+    "description": "A bold calligraphic mark on a clean white field. Use two grayscale layers and remove the white edge background.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 2, "resolution": 1200, "smoothing": 8, "simplify": 1, "cleanup": 0, "palette_mode": "balanced", "remove_background": true, "monochrome": true }
+  },
+  {
+    "id": "japanese-temple",
+    "file": "black-and-white/japanese-temple.jpg",
+    "name": "Japanese temple",
+    "category": "Black and white",
+    "description": "A high-contrast silhouette with fine architectural gaps. Keep cleanup low so the railings and roof details remain.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 2, "resolution": 1400, "smoothing": 8, "simplify": 1, "cleanup": 0, "palette_mode": "balanced", "remove_background": true, "monochrome": true }
+  },
+  {
+    "id": "line-art-face",
+    "file": "line-art/line-art-face.jpg",
+    "name": "Line art portrait",
+    "category": "Line art",
+    "description": "Thin contours and small interior details. Grayscale tracing with light cleanup helps preserve the drawing.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 2, "resolution": 700, "smoothing": 1, "simplify": 1, "cleanup": 2, "palette_mode": "vivid", "remove_background": true, "monochrome": true }
+  },
+  {
+    "id": "circle-pattern",
+    "file": "pattern/circle-pattern.jpg",
+    "name": "Circle pattern",
+    "category": "Black and white pattern",
+    "description": "A dense arrangement of rings with many enclosed holes. Keep both tones, and use fine tracing with little smoothing.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 2, "resolution": 1400, "smoothing": 8, "simplify": 1, "cleanup": 0, "palette_mode": "balanced", "remove_background": false, "monochrome": true }
+  },
+  {
+    "id": "flower-pattern",
+    "file": "pattern/flower-pattern.jpg",
+    "name": "Flower pattern",
+    "category": "Black and white pattern",
+    "description": "A high-detail floral repeat with fine gaps between leaves. High resolution and low simplification retain the small openings.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 2, "resolution": 1400, "smoothing": 8, "simplify": 1, "cleanup": 0, "palette_mode": "balanced", "remove_background": true, "monochrome": true }
+  },
+  {
+    "id": "wavy-pattern",
+    "file": "pattern/wavy-pattern.jpg",
+    "name": "Wavy pattern",
+    "category": "Black and white pattern",
+    "description": "Repeated curved bands and narrow channels. Use low curve smoothing and keep small details for consistent line spacing.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 2, "resolution": 900, "smoothing": 8, "simplify": 1, "cleanup": 1, "palette_mode": "vivid", "remove_background": true, "monochrome": true }
+  },
+  {
+    "id": "cute-cat",
+    "file": "photo/cute-cat.jpg",
+    "name": "Watercolor cat",
+    "category": "Color illustration",
+    "description": "Soft fur colors against a pale green backdrop. Preserve the background because its tones blend into the subject.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 7, "resolution": 700, "smoothing": 1, "simplify": 1, "cleanup": 1, "palette_mode": "vivid", "remove_background": false, "monochrome": false }
+  },
+  {
+    "id": "japanese-moun-fuji",
+    "file": "photo/japanese-moun-fuji.jpg",
+    "name": "Mount Fuji poster",
+    "category": "Flat color illustration",
+    "description": "A limited red, black, and white poster composition. Remove the white field and let vivid palette selection keep its graphic colors.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 3, "resolution": 900, "smoothing": 5, "simplify": 1, "cleanup": 1, "palette_mode": "vivid", "remove_background": false, "monochrome": false }
+  },
+  {
+    "id": "low-poly-fox",
+    "file": "photo/low-poly-fox.jpg",
+    "name": "Low-poly fox",
+    "category": "Color illustration",
+    "description": "Large flat polygons and subtle earthy colors. Use a vivid palette with minimal line cleanup to preserve the facets.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 18, "resolution": 1000, "smoothing": 10, "simplify": 3, "cleanup": 4, "palette_mode": "vivid", "remove_background": false, "monochrome": false }
+  }
+]

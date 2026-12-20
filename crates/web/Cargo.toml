@@ -1,0 +1,27 @@
+[package]
+name = "img2svg-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "img2svg-web"
+path = "src/main.rs"
+
+[dependencies]
+img2svg-core.workspace = true
+leptos = { workspace = true, features = ["csr"] }
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+js-sys.workspace = true
+web-sys = { workspace = true, features = [
+  "Window", "Document", "Element", "HtmlElement", "HtmlAnchorElement",
+  "HtmlInputElement", "HtmlImageElement", "HtmlCanvasElement", "HtmlSelectElement",
+  "CanvasRenderingContext2d", "ImageData", "Blob", "BlobPropertyBag", "File",
+  "FileList", "Url", "Response", "Headers", "DataTransfer", "DragEvent", "Event",
+  "EventTarget", "MouseEvent", "UiEvent", "PointerEvent", "Navigator",
+  "ServiceWorkerContainer", "DomRect", "DomRectReadOnly", "DomTokenList", "CssStyleDeclaration", "Storage"
+] }
+console_error_panic_hook.workspace = true
+serde.workspace = true
+serde_json.workspace = true

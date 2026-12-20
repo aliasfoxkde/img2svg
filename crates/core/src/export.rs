@@ -1,0 +1,414 @@
+use crate::error::{Error, Result};
+use crate::raster;
+use crate::svg::{collect_paths, dimensions, format_number, parse_path, Segment};
+use flate2::write::GzEncoder;
+use flate2::Compression;
+use std::io::Write;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExportFormat {
+    Svg,
+    Svgz,
+    Zip,
+    Pdf,
+    Eps,
+    Dxf,
+    Png,
+    Jpg,
+    Webp,
+    Tiff,
+}
+
+impl ExportFormat {
+    pub fn parse(value: &str) -> Result<Self> {
+        let value = value.trim().trim_start_matches('.').to_ascii_lowercase();
+        Ok(match value.as_str() {
+            "svg" => Self::Svg,
+            "svgz" => Self::Svgz,
+            "zip" => Self::Zip,
+            "pdf" => Self::Pdf,
+            "eps" => Self::Eps,
+            "dxf" => Self::Dxf,
+            "png" => Self::Png,
+            "jpg" | "jpeg" => Self::Jpg,
+            "webp" => Self::Webp,
+            "tiff" | "tif" => Self::Tiff,
+            _ => return Err(Error::UnsupportedFormat(value)),
+        })
+    }
+
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Svg => "svg",
+            Self::Svgz => "svgz",
+            Self::Zip => "zip",
+            Self::Pdf => "pdf",
+            Self::Eps => "eps",
+            Self::Dxf => "dxf",
+            Self::Png => "png",
+            Self::Jpg => "jpg",
+            Self::Webp => "webp",
+            Self::Tiff => "tiff",
+        }
+    }
+
+    pub fn mime(self) -> &'static str {
+        match self {
+            Self::Svg | Self::Svgz => "image/svg+xml",
+            Self::Zip => "application/zip",
+            Self::Pdf => "application/pdf",
+            Self::Eps => "application/postscript",
+            Self::Dxf => "application/dxf",
+            Self::Png => "image/png",
+            Self::Jpg => "image/jpeg",
+            Self::Webp => "image/webp",
+            Self::Tiff => "image/tiff",
+        }
+    }
+}
+
+fn write_zip(svg: &str) -> Result<Vec<u8>> {
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    writer.start_file("output.svg", options)?;
+    writer.write_all(svg.as_bytes())?;
+    writer.start_file("preview.svg", options)?;
+    writer.write_all(svg.as_bytes())?;
+    Ok(writer.finish()?.into_inner())
+}
+
+fn write_svgz(svg: &str) -> Result<Vec<u8>> {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(svg.as_bytes())?;
+    Ok(encoder.finish()?)
+}
+
+fn write_pdf(svg: &str) -> Result<Vec<u8>> {
+    let (width, height) = dimensions(svg);
+    let mut content = String::from("q\n");
+    for path in collect_paths(svg) {
+        let [red, green, blue] = path.fill;
+        content.push_str(&format!(
+            "{} {} {} rg\n",
+            format_number(red as f64 / 255.0),
+            format_number(green as f64 / 255.0),
+            format_number(blue as f64 / 255.0)
+        ));
+        for segment in parse_path(&path.d)? {
+            match segment {
+                Segment::Move { x, y } => {
+                    content.push_str(&format!(
+                        "{} {} m\n",
+                        format_number(x),
+                        format_number(height - y)
+                    ));
+                }
+                Segment::Line { x, y } => {
+                    content.push_str(&format!(
+                        "{} {} l\n",
+                        format_number(x),
+                        format_number(height - y)
+                    ));
+                }
+                Segment::Cubic {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    x,
+                    y,
+                } => {
+                    content.push_str(&format!(
+                        "{} {} {} {} {} {} c\n",
+                        format_number(x1),
+                        format_number(height - y1),
+                        format_number(x2),
+                        format_number(height - y2),
+                        format_number(x),
+                        format_number(height - y)
+                    ));
+                }
+                Segment::Close => content.push_str("h\n"),
+            }
+        }
+        content.push_str("f\n");
+    }
+    content.push_str("Q\n");
+
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources << >> /Contents 4 0 R >>",
+            format_number(width),
+            format_number(height)
+        ),
+        format!(
+            "<< /Length {} >>\nstream\n{}endstream",
+            content.len(),
+            content
+        ),
+    ];
+
+    let mut out = String::from("%PDF-1.4\n%\u{00e2}\u{00e3}\u{00cf}\u{00d3}\n");
+    let mut offsets = Vec::with_capacity(objects.len());
+    for (index, object) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.push_str(&format!("{} 0 obj\n{}\nendobj\n", index + 1, object));
+    }
+    let xref = out.len();
+    out.push_str(&format!(
+        "xref\n0 {}\n0000000000 65535 f \n",
+        objects.len() + 1
+    ));
+    for offset in offsets {
+        out.push_str(&format!("{offset:010} 00000 n \n"));
+    }
+    out.push_str(&format!(
+        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
+        objects.len() + 1,
+        xref
+    ));
+    Ok(out.into_bytes())
+}
+
+fn write_eps(svg: &str) -> Result<Vec<u8>> {
+    let (width, height) = dimensions(svg);
+    let mut lines = vec![
+        "%!PS-Adobe-3.0 EPSF-3.0".to_string(),
+        format!(
+            "%%BoundingBox: 0 0 {} {}",
+            width.ceil() as i64,
+            height.ceil() as i64
+        ),
+        "1 setlinejoin 1 setlinecap".to_string(),
+    ];
+    for path in collect_paths(svg) {
+        let [red, green, blue] = path.fill;
+        lines.push(format!(
+            "{} {} {} setrgbcolor",
+            format_number(red as f64 / 255.0),
+            format_number(green as f64 / 255.0),
+            format_number(blue as f64 / 255.0)
+        ));
+        lines.push("newpath".into());
+        for segment in parse_path(&path.d)? {
+            match segment {
+                Segment::Move { x, y } => lines.push(format!(
+                    "{} {} moveto",
+                    format_number(x),
+                    format_number(height - y)
+                )),
+                Segment::Line { x, y } => lines.push(format!(
+                    "{} {} lineto",
+                    format_number(x),
+                    format_number(height - y)
+                )),
+                Segment::Cubic {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    x,
+                    y,
+                } => lines.push(format!(
+                    "{} {} {} {} {} {} curveto",
+                    format_number(x1),
+                    format_number(height - y1),
+                    format_number(x2),
+                    format_number(height - y2),
+                    format_number(x),
+                    format_number(height - y)
+                )),
+                Segment::Close => lines.push("closepath".into()),
+            }
+        }
+        lines.push("fill".into());
+    }
+    lines.push("showpage".into());
+    lines.push("%%EOF".into());
+    Ok(format!("{}\n", lines.join("\n")).into_bytes())
+}
+
+fn write_dxf(svg: &str) -> Result<Vec<u8>> {
+    let (_, height) = dimensions(svg);
+    let mut lines: Vec<String> = [
+        "0",
+        "SECTION",
+        "2",
+        "HEADER",
+        "9",
+        "$INSUNITS",
+        "70",
+        "4",
+        "0",
+        "ENDSEC",
+        "0",
+        "SECTION",
+        "2",
+        "ENTITIES",
+    ]
+    .iter()
+    .map(|line| line.to_string())
+    .collect();
+    let write_polyline = |lines: &mut Vec<String>, points: &[[f64; 2]]| {
+        if points.len() < 2 {
+            return;
+        }
+        lines.push("0".into());
+        lines.push("LWPOLYLINE".into());
+        lines.push("8".into());
+        lines.push("0".into());
+        lines.push("90".into());
+        lines.push(points.len().to_string());
+        lines.push("70".into());
+        lines.push("0".into());
+        for [x, y] in points {
+            lines.push("10".into());
+            lines.push(format_number(*x));
+            lines.push("20".into());
+            lines.push(format_number(height - y));
+        }
+    };
+    for path in collect_paths(svg) {
+        let mut points: Vec<[f64; 2]> = Vec::new();
+        let mut current = [0.0, 0.0];
+        let mut start = [0.0, 0.0];
+        for segment in parse_path(&path.d)? {
+            match segment {
+                Segment::Move { x, y } => {
+                    write_polyline(&mut lines, &points);
+                    points.clear();
+                    current = [x, y];
+                    start = current;
+                    points.push(current);
+                }
+                Segment::Line { x, y } => {
+                    current = [x, y];
+                    points.push(current);
+                }
+                Segment::Cubic {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    x,
+                    y,
+                } => {
+                    let origin = current;
+                    for step in 1..=12 {
+                        let t = step as f64 / 12.0;
+                        let u = 1.0 - t;
+                        points.push([
+                            u * u * u * origin[0]
+                                + 3.0 * u * u * t * x1
+                                + 3.0 * u * t * t * x2
+                                + t * t * t * x,
+                            u * u * u * origin[1]
+                                + 3.0 * u * u * t * y1
+                                + 3.0 * u * t * t * y2
+                                + t * t * t * y,
+                        ]);
+                    }
+                    current = [x, y];
+                }
+                Segment::Close => {
+                    points.push(start);
+                    write_polyline(&mut lines, &points);
+                    points.clear();
+                    current = start;
+                }
+            }
+        }
+        write_polyline(&mut lines, &points);
+    }
+    lines.push("0".into());
+    lines.push("ENDSEC".into());
+    lines.push("0".into());
+    lines.push("EOF".into());
+    Ok(format!("{}\n", lines.join("\n")).into_bytes())
+}
+
+/// Encode a traced SVG in the requested format.
+/// `scale` only affects raster formats.
+pub fn export(svg: &str, format: ExportFormat, scale: u32) -> Result<Vec<u8>> {
+    match format {
+        ExportFormat::Svg => Ok(svg.as_bytes().to_vec()),
+        ExportFormat::Svgz => write_svgz(svg),
+        ExportFormat::Zip => write_zip(svg),
+        ExportFormat::Pdf => write_pdf(svg),
+        ExportFormat::Eps => write_eps(svg),
+        ExportFormat::Dxf => write_dxf(svg),
+        ExportFormat::Png | ExportFormat::Jpg | ExportFormat::Webp | ExportFormat::Tiff => {
+            raster::encode(svg, format, scale.max(1))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10" viewBox="0 0 20 10"><path d="M2 2 L18 2 L18 8 Z" fill="#ff0000"/></svg>"##;
+
+    #[test]
+    fn parses_formats_with_or_without_dot() {
+        assert_eq!(ExportFormat::parse(".SVGZ").unwrap(), ExportFormat::Svgz);
+        assert_eq!(ExportFormat::parse("jpeg").unwrap(), ExportFormat::Jpg);
+        assert!(ExportFormat::parse("bmp").is_err());
+    }
+
+    #[test]
+    fn pdf_has_a_valid_skeleton() {
+        let pdf = write_pdf(SVG).unwrap();
+        let text = String::from_utf8(pdf).unwrap();
+        assert!(text.starts_with("%PDF-1.4"));
+        assert!(text.contains("/MediaBox [0 0 20 10]"));
+        assert!(text.trim_end().ends_with("%%EOF"));
+        assert!(text.contains("startxref"));
+    }
+
+    #[test]
+    fn eps_uses_the_svg_height_for_flipping() {
+        let eps = String::from_utf8(write_eps(SVG).unwrap()).unwrap();
+        assert!(eps.contains("%%BoundingBox: 0 0 20 10"));
+        assert!(eps.contains("1 0 0 setrgbcolor"));
+        assert!(eps.contains("2 8 moveto"));
+    }
+
+    #[test]
+    fn dxf_contains_a_polyline() {
+        let dxf = String::from_utf8(write_dxf(SVG).unwrap()).unwrap();
+        assert!(dxf.contains("LWPOLYLINE"));
+        assert!(dxf.contains("$INSUNITS"));
+        assert!(dxf.ends_with("EOF\n"));
+    }
+
+    #[test]
+    fn svgz_is_gzip() {
+        let bytes = export(SVG, ExportFormat::Svgz, 1).unwrap();
+        assert_eq!(&bytes[..2], &[0x1f, 0x8b]);
+    }
+
+    #[test]
+    fn zip_contains_both_svg_files() {
+        let bytes = export(SVG, ExportFormat::Zip, 1).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        assert_eq!(archive.len(), 2);
+        assert!(archive.by_name("output.svg").is_ok());
+        assert!(archive.by_name("preview.svg").is_ok());
+    }
+
+    #[test]
+    fn raster_exports_have_the_expected_magic() {
+        let png = export(SVG, ExportFormat::Png, 1).unwrap();
+        assert_eq!(&png[..4], b"\x89PNG");
+        let jpg = export(SVG, ExportFormat::Jpg, 1).unwrap();
+        assert_eq!(&jpg[..2], &[0xff, 0xd8]);
+        let webp = export(SVG, ExportFormat::Webp, 1).unwrap();
+        assert_eq!(&webp[..4], b"RIFF");
+        let tiff = export(SVG, ExportFormat::Tiff, 1).unwrap();
+        assert_eq!(&tiff[..4], b"II*\0");
+    }
+}
