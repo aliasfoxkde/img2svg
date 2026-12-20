@@ -8,6 +8,7 @@ const presets = {
   detailed: { colors: 18, resolution: 1400, smooth: 10, simplify: 1, cleanup: 1 }
 };
 let selectedFile = null;
+let selectionVersion = 0;
 let originalUrl = null;
 let previewUrl = null;
 let previousSampleId = null;
@@ -49,6 +50,7 @@ function choose(file) {
   if (!imageFile) return setStatus('Choose a supported image file.', true);
   if (file.size > 10 * 1024 * 1024) return setStatus('Images must be 10 MB or smaller.', true);
   selectedFile = file;
+  selectionVersion += 1;
   clearTimeout(historyEditTimer);
   if (originalUrl) URL.revokeObjectURL(originalUrl);
   originalUrl = URL.createObjectURL(file);
@@ -67,6 +69,7 @@ async function loadRandomSample() {
   const button = $('sample');
   button.disabled = true;
   setStatus('Loading a random sample…');
+  const version = selectionVersion;
   try {
     if (!sampleManifest.length) {
       const response = await fetch('./samples/manifest.json');
@@ -79,6 +82,8 @@ async function loadRandomSample() {
     const response = await fetch(`./samples/${sample.file.split('/').map(encodeURIComponent).join('/')}`);
     if (!response.ok) throw new Error('Sample image could not be loaded.');
     const blob = await response.blob();
+    // A file the user picked while this request was in flight wins.
+    if (version !== selectionVersion) return;
     const filename = sample.file.split('/').pop();
     const type = response.headers.get('content-type') || blob.type || (filename.toLowerCase().endsWith('.svg') ? 'image/svg+xml' : 'image/jpeg');
     choose(new File([blob], filename, { type }));
@@ -136,8 +141,18 @@ function nearestColor(r, g, b, palette) {
 function assignPalette(imageData, palette) {
   const { width, height, data } = imageData;
   const assignments = new Int16Array(width * height);
+  // Cache by the same 5-bit color bucket used to build the palette: a
+  // 1500px image has millions of pixels but only tens of thousands of keys.
+  const cache = new Map();
   for (let pixel = 0, offset = 0; pixel < assignments.length; pixel++, offset += 4) {
-    assignments[pixel] = data[offset + 3] < 16 ? -1 : nearestColor(data[offset], data[offset + 1], data[offset + 2], palette);
+    if (data[offset + 3] < 16) { assignments[pixel] = -1; continue; }
+    const key = ((data[offset] >> 3) << 10) | ((data[offset + 1] >> 3) << 5) | (data[offset + 2] >> 3);
+    let index = cache.get(key);
+    if (index === undefined) {
+      index = nearestColor(data[offset], data[offset + 1], data[offset + 2], palette);
+      cache.set(key, index);
+    }
+    assignments[pixel] = index;
   }
   return assignments;
 }
