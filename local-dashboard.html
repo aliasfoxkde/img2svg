@@ -32,7 +32,7 @@
           <div class="control"><label for="simplify">Remove tiny details <span id="simplifyValue">2</span></label><input id="simplify" type="range" min="1" max="12" value="2"></div>
           <div class="control"><label for="cleanup">Line cleanup <span id="cleanupValue">0</span></label><input id="cleanup" type="range" min="0" max="10" value="0"><div class="hint">Soften noisy edges before tracing.</div></div>
         </div>
-        <details class="advanced"><summary>More color controls</summary><label class="checkrow"><input id="removeBackground" type="checkbox"> Remove the background color touching image edges</label><label class="checkrow"><input id="monochrome" type="checkbox"> Trace in grayscale</label><div class="control" style="margin-top:14px"><label for="paletteMode">Palette selection</label><select id="paletteMode" class="btn" style="width:100%"><option value="balanced">Balanced · keep common colors</option><option value="vivid">Vivid · favor distinct colors</option></select><div class="hint">Vivid mode spends more layers on colors that look different.</div></div><div class="control" style="margin-top:14px"><label for="engine">Processing engine</label><select id="engine" class="btn" style="width:100%"><option value="sharp">Sharp · native libvips (default)</option><option value="wasm-vips">wasm-vips · WebAssembly libvips</option></select><div class="hint">wasm-vips is libvips compiled to WebAssembly. Switch engines to compare output; Sharp stays the default.</div></div></details>
+        <details class="advanced"><summary>More color controls</summary><label class="checkrow"><input id="removeBackground" type="checkbox"> Remove the background color touching image edges</label><label class="checkrow"><input id="monochrome" type="checkbox"> Trace in grayscale</label><div class="control" style="margin-top:14px"><label for="paletteMode">Palette selection</label><select id="paletteMode" class="btn" style="width:100%"><option value="balanced">Balanced · keep common colors</option><option value="vivid">Vivid · favor distinct colors</option></select><div class="hint">Vivid mode spends more layers on colors that look different.</div></div><div class="control" style="margin-top:14px"><label for="engine">Processing engine</label><select id="engine" class="btn" style="width:100%"><option value="sharp">Sharp · native libvips (default)</option><option value="wasm-vips">wasm-vips · WebAssembly libvips</option></select><div class="hint">wasm-vips is libvips compiled to WebAssembly. Switch engines to compare output; Sharp stays the default.</div></div><div class="control" style="margin-top:14px"><label>Engine defaults <span id="engineOptionsFor">for sharp</span></label><label for="resizeKernel" style="margin-top:8px">Resize kernel</label><select id="resizeKernel" class="btn" style="width:100%"><option value="lanczos3">Lanczos3 · default</option><option value="lanczos2">Lanczos2</option><option value="cubic">Cubic</option><option value="mitchell">Mitchell</option><option value="linear">Linear</option><option value="nearest">Nearest</option></select><label for="rasterQuality" style="margin-top:8px">Raster quality <span id="rasterQualityValue">95</span></label><input id="rasterQuality" type="range" min="1" max="100" value="95"><label for="pngCompression" style="margin-top:8px">PNG compression <span id="pngCompressionValue">6</span></label><input id="pngCompression" type="range" min="0" max="9" value="6"><label for="svgScale" style="margin-top:8px">SVG render scale <span id="svgScaleValue">1</span></label><input id="svgScale" type="range" min="1" max="4" value="1"><div class="hint">Saved per engine in this browser. Trace and Compare use each engine's own defaults.</div><button id="resetEngineOptions" class="preset" type="button" style="margin-top:8px">Reset this engine</button></div></details>
         <div id="estimate" class="estimate">8 color layers · 900 px tracing</div>
         <div class="actions"><button id="trace" class="btn primary" disabled>Trace image</button><button id="sample" class="btn">Load random sample</button><button id="compareEngines" class="btn" disabled>Compare engines</button></div>
 <div id="compareReport" class="estimate" style="white-space:pre-line" hidden></div>
@@ -63,6 +63,40 @@
     let previewUrl = null;
     let originalUrl = null;
     const setStatus = (message, error = false) => { $('status').textContent = message; $('status').style.color = error ? '#f87171' : '#fbbf24'; };
+    const ENGINE_OPTION_DEFAULTS = { kernel: 'lanczos3', quality: 95, png_compression: 6, svg_scale: 1 };
+    const ENGINE_OPTIONS_KEY = 'img2svg-engine-options-v1';
+    function loadEngineOptions() {
+      let stored = {};
+      try { stored = JSON.parse(localStorage.getItem(ENGINE_OPTIONS_KEY) || '{}') || {}; } catch { stored = {}; }
+      return {
+        sharp: { ...ENGINE_OPTION_DEFAULTS, ...(stored.sharp || {}) },
+        'wasm-vips': { ...ENGINE_OPTION_DEFAULTS, ...(stored['wasm-vips'] || {}) },
+      };
+    }
+    const engineOptions = loadEngineOptions();
+    const currentEngine = () => ($('engine').value === 'wasm-vips' ? 'wasm-vips' : 'sharp');
+    function saveEngineOptions() { try { localStorage.setItem(ENGINE_OPTIONS_KEY, JSON.stringify(engineOptions)); } catch {} }
+    function syncEngineOptionControls() {
+      const name = currentEngine(); const options = engineOptions[name];
+      $('engineOptionsFor').textContent = `for ${name}`;
+      $('resizeKernel').value = options.kernel;
+      $('rasterQuality').value = String(options.quality); $('rasterQualityValue').textContent = options.quality;
+      $('pngCompression').value = String(options.png_compression); $('pngCompressionValue').textContent = options.png_compression;
+      $('svgScale').value = String(options.svg_scale); $('svgScaleValue').textContent = options.svg_scale;
+    }
+    function readEngineOptionControls() {
+      const options = engineOptions[currentEngine()];
+      options.kernel = $('resizeKernel').value;
+      options.quality = Number($('rasterQuality').value);
+      options.png_compression = Number($('pngCompression').value);
+      options.svg_scale = Number($('svgScale').value);
+      saveEngineOptions(); syncEngineOptionControls();
+    }
+    $('engine').addEventListener('change', syncEngineOptionControls);
+    $('resizeKernel').addEventListener('change', readEngineOptionControls);
+    for (const id of ['rasterQuality', 'pngCompression', 'svgScale']) $(id).addEventListener('input', readEngineOptionControls);
+    $('resetEngineOptions').addEventListener('click', () => { engineOptions[currentEngine()] = { ...ENGINE_OPTION_DEFAULTS }; saveEngineOptions(); syncEngineOptionControls(); });
+    syncEngineOptionControls();
     function choose(file) {
       if (!file) return;
       if (!file.type.startsWith('image/')) { setStatus('Choose a supported image file.', true); return; }
@@ -103,6 +137,7 @@
       $('previewZoom').value = '1';
       $('compareSlider').value = '50';
       refreshControls(); document.querySelector('[data-preset="balanced"]').classList.add('active');
+      syncEngineOptionControls();
       setPreviewZoom('1'); updateCompare('50');
     });
     function applySampleSettings(settings) {
@@ -135,7 +170,7 @@
       if (!selectedFile) return;
       const button = $('compareEngines'); const report = $('compareReport');
       button.disabled = true; report.hidden = false; report.textContent = 'Comparing Sharp and wasm-vips…'; setStatus('Comparing engines…');
-      const form = new FormData(); form.append('file', selectedFile); form.append('quantize_k', $('colors').value); form.append('resolution', $('resolution').value); form.append('smoothing', $('smooth').value); form.append('simplify', $('simplify').value); form.append('cleanup', $('cleanup').value); form.append('palette_mode', $('paletteMode').value); form.append('remove_background', String($('removeBackground').checked)); form.append('monochrome', String($('monochrome').checked));
+      const form = new FormData(); form.append('file', selectedFile); form.append('quantize_k', $('colors').value); form.append('resolution', $('resolution').value); form.append('smoothing', $('smooth').value); form.append('simplify', $('simplify').value); form.append('cleanup', $('cleanup').value); form.append('palette_mode', $('paletteMode').value); form.append('remove_background', String($('removeBackground').checked)); form.append('monochrome', String($('monochrome').checked)); form.append('engine_options', JSON.stringify(engineOptions));
       try {
         const response = await fetch('/api/compare', { method: 'POST', body: form });
         const body = await response.json();
@@ -157,7 +192,7 @@
     $('trace').addEventListener('click', async () => {
       if (!selectedFile) return;
       $('trace').disabled = true; $('downloads').classList.add('hidden'); setStatus('Tracing image…');
-      const form = new FormData(); form.append('file', selectedFile); form.append('quantize_k', $('colors').value); form.append('resolution', $('resolution').value); form.append('smoothing', $('smooth').value); form.append('simplify', $('simplify').value); form.append('cleanup', $('cleanup').value); form.append('palette_mode', $('paletteMode').value); form.append('remove_background', String($('removeBackground').checked)); form.append('monochrome', String($('monochrome').checked)); form.append('engine', $('engine').value);
+      const form = new FormData(); form.append('file', selectedFile); form.append('quantize_k', $('colors').value); form.append('resolution', $('resolution').value); form.append('smoothing', $('smooth').value); form.append('simplify', $('simplify').value); form.append('cleanup', $('cleanup').value); form.append('palette_mode', $('paletteMode').value); form.append('remove_background', String($('removeBackground').checked)); form.append('monochrome', String($('monochrome').checked)); form.append('engine', $('engine').value); form.append('engine_options', JSON.stringify(engineOptions));
       try {
         const response = await fetch('/api/vectorize', { method: 'POST', body: form });
         const body = await response.json();

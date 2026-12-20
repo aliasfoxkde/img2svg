@@ -69,6 +69,9 @@ function boundedInt(value, fallback, min, max) {
   return Number.isFinite(number) ? Math.max(min, Math.min(max, number)) : fallback;
 }
 
+// Engines may return Buffer (Sharp) or plain Uint8Array (wasm-vips).
+const asBuffer = (bytes) => (Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes));
+
 function traceMask(buffer, options) {
   return new Promise((resolve, reject) => {
     trace(buffer, options, (error, svg) => error ? reject(error) : resolve(svg));
@@ -134,11 +137,12 @@ function closestColor(r, g, b, palette) {
   return best;
 }
 
-async function buildColorSvg(input, { colors, simplify, smoothing, cleanup, resolution, paletteMode, removeBackground, monochrome, engine }) {
+async function buildColorSvg(input, { colors, simplify, smoothing, cleanup, resolution, paletteMode, removeBackground, monochrome, engine, engineSettings = {} }) {
   const { data: pixels, info } = await engine.decodeToRaw(input, {
     grayscale: monochrome,
     blurSigma: cleanup > 0 ? Math.min(3, cleanup * 0.3) : 0,
     maxDimension: resolution,
+    kernel: engineSettings.kernel,
   });
   const palette = paletteFor(pixels, info.channels, colors, paletteMode);
   if (!palette.length) throw new Error('No visible image pixels were found.');
@@ -183,7 +187,7 @@ async function buildColorSvg(input, { colors, simplify, smoothing, cleanup, reso
       pixelData[p * 4 + 2] = value;
       pixelData[p * 4 + 3] = 255;
     }
-    const mask = await engine.rawToPng(pixelData, info.width, info.height, 4);
+    const mask = asBuffer(await engine.rawToPng(pixelData, info.width, info.height, 4, engineSettings));
     const maskSvg = await traceMask(mask, {
       turdSize: Math.max(1, simplify),
       optTolerance: Math.max(0.05, Math.min(1, smoothing / 100 || 0.2)),
@@ -278,17 +282,17 @@ async function createPdf(svg) {
   return Buffer.concat(chunks);
 }
 
-async function exportBuffer(job, format, engine) {
+async function exportBuffer(job, format, engine, engineSettings = {}) {
   const type = format.toLowerCase().replace(/^\./, '');
   if (type === 'svg') return { buffer: Buffer.from(job.svg), mime: 'image/svg+xml' };
   if (type === 'svgz') return { buffer: await gzip(Buffer.from(job.svg)), mime: 'image/svg+xml' };
   if (type === 'pdf') return { buffer: await createPdf(job.svg), mime: 'application/pdf' };
   if (type === 'dxf') return { buffer: createDxf(job.svg), mime: 'application/dxf' };
   if (type === 'eps') return { buffer: createEps(job.svg), mime: 'application/postscript' };
-  if (type === 'png') return { buffer: await engine.svgToRaster(Buffer.from(job.svg), 'png'), mime: 'image/png' };
-  if (type === 'jpg' || type === 'jpeg') return { buffer: await engine.svgToRaster(Buffer.from(job.svg), 'jpeg'), mime: 'image/jpeg' };
-  if (type === 'webp') return { buffer: await engine.svgToRaster(Buffer.from(job.svg), 'webp'), mime: 'image/webp' };
-  if (type === 'tiff' || type === 'tif') return { buffer: await engine.svgToRaster(Buffer.from(job.svg), 'tiff'), mime: 'image/tiff' };
+  if (type === 'png') return { buffer: asBuffer(await engine.svgToRaster(Buffer.from(job.svg), 'png', engineSettings)), mime: 'image/png' };
+  if (type === 'jpg' || type === 'jpeg') return { buffer: asBuffer(await engine.svgToRaster(Buffer.from(job.svg), 'jpeg', engineSettings)), mime: 'image/jpeg' };
+  if (type === 'webp') return { buffer: asBuffer(await engine.svgToRaster(Buffer.from(job.svg), 'webp', engineSettings)), mime: 'image/webp' };
+  if (type === 'tiff' || type === 'tif') return { buffer: asBuffer(await engine.svgToRaster(Buffer.from(job.svg), 'tiff', engineSettings)), mime: 'image/tiff' };
   throw new Error(`Unsupported export format: ${format}`);
 }
 
@@ -309,6 +313,20 @@ function requestedEngine(value) {
   return value === 'wasm-vips' ? 'wasm-vips' : 'sharp';
 }
 
+const RESIZE_KERNELS = ['nearest', 'linear', 'cubic', 'mitchell', 'lanczos2', 'lanczos3'];
+
+function optionsForEngine(body, name) {
+  let all = {};
+  try { all = JSON.parse(body?.engine_options || '{}') || {}; } catch { all = {}; }
+  const raw = all?.[name] || {};
+  return {
+    kernel: RESIZE_KERNELS.includes(raw.kernel) ? raw.kernel : 'lanczos3',
+    quality: boundedInt(raw.quality, 95, 1, 100),
+    pngCompression: boundedInt(raw.png_compression, 6, 0, 9),
+    svgScale: boundedInt(raw.svg_scale, 1, 1, 4),
+  };
+}
+
 app.get('/api/engines', (_req, res) => res.json({ engines: ENGINE_NAMES, default: 'sharp' }));
 
 app.post('/api/vectorize', upload.single('file'), async (req, res) => {
@@ -317,18 +335,19 @@ app.post('/api/vectorize', upload.single('file'), async (req, res) => {
     if (!req.file) return fail(res, 400, 'Choose an image to convert.');
     const engineName = requestedEngine(req.body?.engine);
     const engine = await getEngine(engineName);
+    const engineSettings = optionsForEngine(req.body, engineName);
     const metadata = await engine.metadata(req.file.buffer);
     if (!metadata.width || !metadata.height) return fail(res, 415, 'The uploaded file is not a supported image.');
     if (metadata.width * metadata.height > 40_000_000) return fail(res, 413, 'Image dimensions exceed the 40 megapixel limit.');
     if (req.query.classify === '1') return res.json({ imageType: 'artwork', photoScore: 0 });
 
-    const svg = await buildColorSvg(req.file.buffer, { ...traceOptions(req.body), engine });
+    const svg = await buildColorSvg(req.file.buffer, { ...traceOptions(req.body), engine, engineSettings });
     const [result, preview] = await Promise.all([
       new JSZip().file('output.svg', svg).file('preview.svg', svg).generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }),
-      engine.svgToRaster(Buffer.from(svg), 'png'),
+      asBuffer(await engine.svgToRaster(Buffer.from(svg), 'png', engineSettings)),
     ]);
     const jobId = crypto.randomUUID();
-    jobs.set(jobId, { result, svg, preview, engine: engineName, createdAt: Date.now() });
+    jobs.set(jobId, { result, svg, preview, engine: engineName, engineSettings, createdAt: Date.now() });
     return res.json({ jobId, imageType: 'artwork', photoScore: 0, engine: engineName });
   } catch (error) {
     console.error('vectorize failed:', error);
@@ -365,8 +384,10 @@ app.post('/api/convert', async (req, res) => {
     const job = jobs.get(String(req.body?.jobId || ''));
     if (!job) return fail(res, 404, 'This conversion expired. Please run it again.');
     const format = String(req.body?.format || '').toLowerCase();
-    const engine = await getEngine(requestedEngine(req.body?.engine || job.engine));
-    const { buffer, mime } = await exportBuffer(job, format, engine);
+    const engineName = requestedEngine(req.body?.engine || job.engine);
+    const engine = await getEngine(engineName);
+    const engineSettings = req.body?.engine_options ? optionsForEngine(req.body, engineName) : (job.engineSettings || optionsForEngine({}, engineName));
+    const { buffer, mime } = await exportBuffer(job, format, engine, engineSettings);
     res.setHeader('Content-Type', mime);
     res.setHeader('Content-Disposition', `attachment; filename="vectorized.${format}"`);
     return res.send(buffer);
@@ -389,7 +410,7 @@ function svgMetrics(svg) {
 
 async function pixelDiff(pngA, pngB) {
   const [a, b] = await Promise.all(
-    [pngA, pngB].map((png) => sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true })),
+    [pngA, pngB].map((png) => sharp(asBuffer(png)).ensureAlpha().raw().toBuffer({ resolveWithObject: true })),
   );
   if (a.info.width !== b.info.width || a.info.height !== b.info.height) {
     return {
@@ -435,13 +456,15 @@ app.post('/api/compare', upload.single('file'), async (req, res) => {
     for (const name of ENGINE_NAMES) {
       try {
         const engine = await getEngine(name);
+        const engineSettings = optionsForEngine(req.body, name);
         const started = performance.now();
-        const svg = await buildColorSvg(req.file.buffer, { ...options, engine });
+        const svg = await buildColorSvg(req.file.buffer, { ...options, engine, engineSettings });
         const traceMs = performance.now() - started;
         const renderStarted = performance.now();
-        const png = await engine.svgToRaster(Buffer.from(svg), 'png');
+        const png = await engine.svgToRaster(Buffer.from(svg), 'png', engineSettings);
         results[name] = {
           ...svgMetrics(svg),
+          options: engineSettings,
           traceMs: Math.round(traceMs),
           renderMs: Math.round(performance.now() - renderStarted),
           svgBytes: Buffer.byteLength(svg),
