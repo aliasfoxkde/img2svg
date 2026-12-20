@@ -57,4 +57,4 @@ Sample files and recommended settings are in `samples/` for the local app and `s
 
 The local dashboard uses the Node conversion API, Potrace, and Sharp. The static Pages app uses Potrace WASM with the same palette assignment, edge-layer removal, and per-color mask flow in the browser, with browser-side format libraries. Rasterization and resize details differ between Sharp and Canvas. It does not need a paid account or conversion server.
 
-The local routing regression and Rust/WASM parity checklist are documented in [docs/rust-wasm-handoff.md](docs/rust-wasm-handoff.md).
+The opt-in wasm-vips engine and its Sharp parity check are documented in [docs/wasm-vips-engine.md](docs/wasm-vips-engine.md); `npm run check:wasm-parity` compares both engines through a running local server.
