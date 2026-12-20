@@ -226,7 +226,47 @@ async function traceLikeBackup(imageData, { colors, simplify, smoothing, palette
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${paths.join('')}</svg>`;
 }
 
+let tiffDecoderPromise = null;
+function loadTiffDecoder() {
+  tiffDecoderPromise ??= import('./vendor/tiff-decode/tiff_decode_wasm.js').then(async (module) => {
+    await module.default();
+    return module.decode_tiff;
+  });
+  return tiffDecoderPromise;
+}
+
+async function decodeImageWithWasm(file) {
+  const decodeTiff = await loadTiffDecoder();
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const decoded = decodeTiff(bytes);
+  const width = decoded.width, height = decoded.height, data = decoded.data;
+  decoded.free();
+  if (!width || !height) throw new Error('The source image has invalid dimensions.');
+  return {
+    width,
+    height,
+    draw: (context, targetWidth, targetHeight) => {
+      const source = document.createElement('canvas');
+      source.width = width; source.height = height;
+      source.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0);
+      context.drawImage(source, 0, 0, targetWidth, targetHeight);
+    },
+    close: () => {}
+  };
+}
+
 async function decodeImageFile(file) {
+  try {
+    return await decodeImageWithBrowser(file);
+  } catch (error) {
+    // Browsers other than Safari cannot display TIFF in an <img>; decode it in wasm instead.
+    if (!(file.type === 'image/tiff' || /\.tiff?$/i.test(file.name))) throw error;
+    setStatus('Decoding TIFF with the built-in decoder…');
+    return decodeImageWithWasm(file);
+  }
+}
+
+async function decodeImageWithBrowser(file) {
   const url = URL.createObjectURL(file);
   const image = new Image();
   try {

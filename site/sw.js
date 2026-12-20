@@ -1,5 +1,5 @@
-const CACHE = 'img2svg-shell-v10';
-const SHELL = ['./', './index.html', './app.js', './manifest.webmanifest', './icon.svg', './assets/app-BBzcQu3P.css', './fonts/pixelify-sans-latin.woff2', './samples/manifest.json', './vendor/potrace-wasm.js', './vendor/potrace-wasm-LICENSE.txt', './vendor/jszip.min.js', './vendor/jspdf.umd.min.js', './vendor/svg2pdf.umd.min.js'];
+const CACHE = 'img2svg-shell-v11';
+const SHELL = ['./', './index.html', './app.js', './manifest.webmanifest', './icon.svg', './assets/app-BBzcQu3P.css', './fonts/pixelify-sans-latin.woff2', './samples/manifest.json', './vendor/potrace-wasm.js', './vendor/potrace-wasm-LICENSE.txt', './vendor/jszip.min.js', './vendor/jspdf.umd.min.js', './vendor/svg2pdf.umd.min.js', './vendor/tiff-decode/tiff_decode_wasm.js', './vendor/tiff-decode/tiff_decode_wasm_bg.wasm'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
