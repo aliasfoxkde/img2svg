@@ -171,7 +171,17 @@ async function traceLikeBackup(imageData, { colors, simplify, smoothing, palette
   if (!palette.length) throw new Error('No visible image pixels were found.');
   const assignments = assignPalette(imageData, palette);
   const backgroundIndex = removeBackground ? edgePaletteIndex(assignments, width, height, palette.length) : -1;
+  // Bucket pixels by layer once so each layer only touches its own pixels.
+  const layerPixels = Array.from({ length: palette.length }, () => []);
+  for (let pixel = 0; pixel < assignments.length; pixel += 1) {
+    const layer = assignments[pixel];
+    if (layer >= 0) layerPixels[layer].push(pixel);
+  }
   const mask = new ImageData(width, height);
+  for (let offset = 0; offset < mask.data.length; offset += 4) {
+    mask.data[offset] = mask.data[offset + 1] = mask.data[offset + 2] = 255;
+    mask.data[offset + 3] = 255;
+  }
   const paths = [];
   const options = { pathonly: false, extractcolors: false, posterizelevel: 1, posterizationalgorithm: 0, turdsize: Math.max(1, simplify), opttolerance: Math.max(0.05, Math.min(1, smoothing / 100 || 0.2)) };
   let tracedLayers = 0;
@@ -179,16 +189,23 @@ async function traceLikeBackup(imageData, { colors, simplify, smoothing, palette
   for (let layer = 0; layer < palette.length; layer++) {
     if (layer === backgroundIndex) continue;
     onProgress(tracedLayers + 1, layersToTrace);
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-    for (let pixel = 0, offset = 0; pixel < assignments.length; pixel++, offset += 4) {
-      const value = assignments[pixel] === layer ? 0 : 255;
-      mask.data[offset] = mask.data[offset + 1] = mask.data[offset + 2] = value;
-      mask.data[offset + 3] = 255;
+    // Yield with a timer: requestAnimationFrame never fires in hidden or headless tabs.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const pixels = layerPixels[layer];
+    for (const pixel of pixels) {
+      const offset = pixel * 4;
+      mask.data[offset] = mask.data[offset + 1] = mask.data[offset + 2] = 0;
     }
     const color = `#${palette[layer].map((value) => value.toString(16).padStart(2, '0')).join('')}`;
     const layerSvg = await potrace(mask, options);
-    const pathData = layerSvg.match(/<path\b[^>]*\bd="([^"]+)"[^>]*>/)?.[1];
-    if (pathData) paths.push(`<path d="${pathData}" fill="${color}" fill-rule="evenodd"/>`);
+    for (const pixel of pixels) {
+      const offset = pixel * 4;
+      mask.data[offset] = mask.data[offset + 1] = mask.data[offset + 2] = 255;
+    }
+    // Potrace emits one <path> per disconnected shape; keep every one.
+    for (const match of layerSvg.matchAll(/<path\b[^>]*\bd="([^"]+)"[^>]*>/g)) {
+      paths.push(`<path d="${match[1]}" fill="${color}" fill-rule="evenodd"/>`);
+    }
     tracedLayers++;
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${paths.join('')}</svg>`;

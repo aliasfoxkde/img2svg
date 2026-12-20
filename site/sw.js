@@ -1,4 +1,4 @@
-const CACHE = 'img2svg-shell-v9';
+const CACHE = 'img2svg-shell-v10';
 const SHELL = ['./', './index.html', './app.js', './manifest.webmanifest', './icon.svg', './assets/app-BBzcQu3P.css', './fonts/pixelify-sans-latin.woff2', './samples/manifest.json', './vendor/potrace-wasm.js', './vendor/potrace-wasm-LICENSE.txt', './vendor/jszip.min.js', './vendor/jspdf.umd.min.js', './vendor/svg2pdf.umd.min.js'];
 
 self.addEventListener('install', (event) => {
@@ -37,14 +37,26 @@ self.addEventListener('fetch', (event) => {
         return (await cache.match(event.request)) || Response.error();
       }
     }
-    const cached = await cache.match(event.request);
-    if (cached) return cached;
-    try {
-      const response = await fetch(event.request);
-      if (response.ok || response.type === 'opaque') cache.put(event.request, response.clone());
-      return response;
-    } catch {
-      return cached || Response.error();
+    // Navigations go to the network first so a new deployment is picked up
+    // immediately; the cached shell is only the offline fallback.
+    if (event.request.mode === 'navigate') {
+      try {
+        const response = await fetch(event.request);
+        if (response.ok) await cache.put(event.request, response.clone());
+        return response;
+      } catch {
+        return (await cache.match(event.request)) || (await cache.match('./index.html')) || Response.error();
+      }
     }
+    // Static assets: serve the cache immediately, refresh it in the background
+    // so hashed wasm/js/css updates never get pinned behind a stale cache.
+    const cached = await cache.match(event.request);
+    const network = fetch(event.request)
+      .then((response) => {
+        if (response.ok || response.type === 'opaque') cache.put(event.request, response.clone());
+        return response;
+      })
+      .catch(() => null);
+    return cached || (await network) || Response.error();
   })());
 });
