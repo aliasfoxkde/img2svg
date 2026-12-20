@@ -136,10 +136,18 @@ fn sample_stops(stops: &[[u8; 3]], count: usize) -> Vec<(f64, [u8; 3])> {
 }
 
 fn spread(stops: &[(f64, [u8; 3])]) -> i32 {
-    let first = stops.first().map(|stop| stop.1).unwrap_or([0; 3]);
-    let last = stops.last().map(|stop| stop.1).unwrap_or([0; 3]);
+    // The ends can match on a hue wheel (a rainbow starts and ends red), so
+    // the range has to cover every stop, not just the first and last.
     (0..3)
-        .map(|channel| (first[channel] as i32 - last[channel] as i32).abs())
+        .map(|channel| {
+            let mut min = 255i32;
+            let mut max = 0i32;
+            for stop in stops {
+                min = min.min(stop.1[channel] as i32);
+                max = max.max(stop.1[channel] as i32);
+            }
+            max - min
+        })
         .max()
         .unwrap_or(0)
 }
@@ -253,6 +261,18 @@ mod tests {
             }
         }
         RgbaImage::new(width, height, data).unwrap()
+    }
+
+    #[test]
+    fn accepts_a_ramp_whose_ends_match() {
+        // A hue sweep: both ends are red, the middle is not.
+        let colors = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 0, 0]];
+        let stops: Vec<(f64, [u8; 3])> = colors
+            .iter()
+            .enumerate()
+            .map(|(index, color)| (index as f64 / 3.0, *color))
+            .collect();
+        assert!(spread(&stops) >= 16);
     }
 
     #[test]

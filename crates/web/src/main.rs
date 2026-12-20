@@ -1584,6 +1584,9 @@ async fn potrace_mask(
 async fn trace_with_potrace(image: RgbaImage, settings: &Settings) -> Result<String, String> {
     let prepared =
         img2svg_core::preprocess::prepare_layers(image, settings).map_err(|error| error.to_string())?;
+    if let Some(gradient) = prepared.gradient.as_ref() {
+        return Ok(gradient.to_svg(prepared.width as u32, prepared.height as u32));
+    }
     let options = js_sys::Object::new();
     let set = |key: &str, value: &JsValue| {
         let _ = js_sys::Reflect::set(&options, &JsValue::from_str(key), value);

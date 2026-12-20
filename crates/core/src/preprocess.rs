@@ -442,6 +442,8 @@ pub struct PreparedLayers {
     pub palette: Vec<[u8; 3]>,
     pub background_index: Option<usize>,
     pub layers: Vec<Vec<u32>>,
+    /// Set when the whole image is explained by one smooth color ramp.
+    pub gradient: Option<Gradient>,
 }
 
 fn closest_index(r: u8, g: u8, b: u8, palette: &[[u8; 3]]) -> usize {
@@ -500,6 +502,7 @@ pub fn prepare_layers(mut input: RgbaImage, settings: &Settings) -> Result<Prepa
     }
     blur(&mut input, settings.cleanup as f32 * 0.3);
     resize(&mut input, settings.resolution);
+    let gradient = detect(&input);
     let palette = palette_for(
         &input,
         settings.quantize_k as usize,
@@ -550,6 +553,7 @@ pub fn prepare_layers(mut input: RgbaImage, settings: &Settings) -> Result<Prepa
         palette,
         background_index,
         layers,
+        gradient,
     })
 }
 
