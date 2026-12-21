@@ -1633,8 +1633,10 @@ fn App() -> impl IntoView {
                             <input id="file" type="file" accept="image/*,.avif,.jxl,.webp,.gif,.tif,.tiff,.svg" on:change=on_file_change/>
                         </span>
                     </label>
-                    <div id="sourceName" class="status">{move || source_name.get()}</div>
-                    <div class="preset-label">"Quick Presets"</div>
+                    <div class="preset-label">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8Z"/></svg>
+                        "Quick Presets"
+                    </div>
                     <div class="preset-row" aria-label="Quality presets">
                         <button class="preset" class:active=move || preset.get() == "fast" on:click=move |_| set_preset("fast")>"Fast"</button>
                         <button class="preset" class:active=move || preset.get() == "balanced" on:click=move |_| set_preset("balanced")>"Balanced"</button>
