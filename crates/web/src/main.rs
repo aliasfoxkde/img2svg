@@ -1982,8 +1982,51 @@ fn App() -> impl IntoView {
                                         Err(msg) => status.set((msg, true)),
                                     }
                                 }>
-                                <svg class="btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M13 2s4 3.6 4 8.2a4.8 4.8 0 0 1-1.3 3.3c.9-.7 1.3-1.8 1.3-2.9 1.6 1.5 2.5 3.6 2.5 5.4A7.5 7.5 0 0 1 12 23a7.5 7.5 0 0 1-7.5-7.2c0-3.4 2.2-6 4.7-8.2-.1 1.4.4 2.7 1.2 3.5C10.1 8 11.1 4.6 13 2Z"/></svg>
+                                <img class="firecraft-logo-icon" src="./firecraft-logo.svg" alt="" width="16" height="16"/>
                                 "Open in FireCraft"
+                            </button>
+                        </div>
+                        <div class="export-row share-row" aria-label="Share and copy options">
+                            <button class="preset" type="button" on:click=move |_| {
+                                let Some(svg) = svg_text.get_untracked() else {
+                                    return;
+                                };
+                                copy_to_clipboard(svg, status, "SVG copied to clipboard.");
+                            }>
+                                <svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                                "Copy SVG"
+                            </button>
+                            <button class="preset" type="button" on:click=move |_| {
+                                let Some(svg) = svg_text.get_untracked() else {
+                                    return;
+                                };
+                                if svg.len() > 24_000 {
+                                    status.set(("SVG is too large for a share link — use Open in FireCraft instead.".to_string(), true));
+                                    return;
+                                }
+                                let name = output_svg_name(&source_name.get_untracked());
+                                let b64 = base64url_encode(svg.as_bytes());
+                                let encoded_name = js_sys::encode_uri_component(&name).as_string().unwrap_or_default();
+                                let url = format!("https://aliasfoxkde.github.io/FireCraft/app/#import-svg-b64={b64}&import-name={encoded_name}");
+                                copy_to_clipboard(url, status, "FireCraft share link copied to clipboard.");
+                            }>
+                                <svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                                "Copy FireCraft Link"
+                            </button>
+                            <button class="preset" type="button" on:click=move |_| {
+                                let name = output_svg_name(&source_name.get_untracked());
+                                let svg = svg_text.get_untracked().unwrap_or_default();
+                                let share_url = if !svg.is_empty() && svg.len() <= 24_000 {
+                                    let b64 = base64url_encode(svg.as_bytes());
+                                    let encoded_name = js_sys::encode_uri_component(&name).as_string().unwrap_or_default();
+                                    format!("https://aliasfoxkde.github.io/FireCraft/app/#import-svg-b64={b64}&import-name={encoded_name}")
+                                } else {
+                                    "https://aliasfoxkde.github.io/img2svg/".to_string()
+                                };
+                                share_link(&name, &share_url, status);
+                            }>
+                                <svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                                "Share"
                             </button>
                         </div>
                         <section class="export-section">
@@ -2532,6 +2575,7 @@ fn App() -> impl IntoView {
             />
             <footer class="app-footer">
                 <div class="footer-brand">
+                    <img class="firecraft-logo-icon" src="./firecraft-logo.svg" alt="" width="16" height="16"/>
                     <strong>"img"<span>"2svg"</span></strong>
                     <span class="footer-sep">"|"</span>
                     <span>"Fast. Powerful. Local. Free."</span>
@@ -2544,6 +2588,87 @@ fn App() -> impl IntoView {
             </footer>
         </div>
     }
+}
+
+fn output_svg_name(raw: &str) -> String {
+    if raw.trim().is_empty() {
+        "img2svg-output.svg".to_string()
+    } else {
+        format!("{}.svg", raw.split('·').next().unwrap_or(raw).trim())
+    }
+}
+
+fn base64url_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as usize;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as usize;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as usize;
+        out.push(TABLE[b0 >> 2] as char);
+        out.push(TABLE[((b0 & 0x03) << 4) | (b1 >> 4)] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((b1 & 0x0f) << 2) | (b2 >> 6)] as char);
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[b2 & 0x3f] as char);
+        }
+    }
+    out
+}
+
+fn copy_to_clipboard(text: String, status: RwSignal<(String, bool)>, ok_msg: &'static str) {
+    let nav = window().navigator();
+    let Ok(clip) = js_sys::Reflect::get(&nav, &JsValue::from_str("clipboard")) else {
+        status.set(("Clipboard unavailable in this browser.".to_string(), true));
+        return;
+    };
+    let Ok(write_fn) = js_sys::Reflect::get(&clip, &JsValue::from_str("writeText"))
+        .and_then(|v| v.dyn_into::<js_sys::Function>())
+    else {
+        status.set(("Clipboard unavailable in this browser.".to_string(), true));
+        return;
+    };
+    let Ok(promise) = write_fn
+        .call1(&clip, &JsValue::from_str(&text))
+        .and_then(|v| v.dyn_into::<js_sys::Promise>())
+    else {
+        status.set(("Could not copy to clipboard.".to_string(), true));
+        return;
+    };
+    spawn_local(async move {
+        match JsFuture::from(promise).await {
+            Ok(_) => status.set((ok_msg.to_string(), false)),
+            Err(_) => status.set(("Could not copy to clipboard.".to_string(), true)),
+        }
+    });
+}
+
+fn share_link(title: &str, url: &str, status: RwSignal<(String, bool)>) {
+    let nav = window().navigator();
+    if let Ok(share_fn) = js_sys::Reflect::get(&nav, &JsValue::from_str("share"))
+        .and_then(|v| v.dyn_into::<js_sys::Function>())
+    {
+        let data = js_sys::Object::new();
+        let _ = js_sys::Reflect::set(
+            &data,
+            &JsValue::from_str("title"),
+            &JsValue::from_str(title),
+        );
+        let _ = js_sys::Reflect::set(&data, &JsValue::from_str("url"), &JsValue::from_str(url));
+        if let Ok(promise) = share_fn
+            .call1(&nav, &data)
+            .and_then(|v| v.dyn_into::<js_sys::Promise>())
+        {
+            spawn_local(async move {
+                if JsFuture::from(promise).await.is_ok() {
+                    status.set(("Shared successfully.".to_string(), false));
+                }
+            });
+            return;
+        }
+    }
+    copy_to_clipboard(url.to_string(), status, "Share link copied to clipboard.");
 }
 
 /// Open the current SVG output in FireCraft Web using the version-1

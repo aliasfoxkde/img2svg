@@ -1837,6 +1837,27 @@ html:not(.dark) .control label span { color: #18181b; }
 html:not(.dark) .drop strong { color: #18181b; }
 html:not(.dark) .drop small { color: #52525b; }
 
+.firecraft-logo-icon {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  flex: none;
+  display: inline-block;
+}
+
+.share-row {
+  margin-top: 8px;
+  gap: 8px;
+}
+
+.share-row .preset {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 6px 11px;
+}
+
 .firecraft-btn {
   border-color: #f9731666;
   color: #fdba74;
@@ -1850,7 +1871,28 @@ html:not(.dark) .drop small { color: #52525b; }
   box-shadow: inset 0 1px 0 #ffffff2a, 0 0 20px #f9731645, 0 6px 14px #00000044;
 }
 
-html:not(.dark) .firecraft-btn {
+html:not(.dark) .firecraft-logo-icon {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  flex: none;
+  display: inline-block;
+}
+
+.share-row {
+  margin-top: 8px;
+  gap: 8px;
+}
+
+.share-row .preset {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 6px 11px;
+}
+
+.firecraft-btn {
   border-color: #ea580c55;
   color: #c2410c;
   background: #fff7ed;
