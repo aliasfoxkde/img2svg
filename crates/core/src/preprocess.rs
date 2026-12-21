@@ -1,5 +1,5 @@
 use crate::error::{Error, Result};
-use crate::gradient::{detect, Gradient};
+use crate::gradient::{detect_with_stops, Gradient};
 use crate::settings::{PaletteMode, Settings};
 use std::collections::HashMap;
 
@@ -425,7 +425,7 @@ pub fn prepare(mut input: RgbaImage, settings: &Settings) -> Result<Prepared> {
     } else {
         None
     };
-    let gradient = detect(&input);
+    let gradient = detect_with_stops(&input, settings.quantize_k as usize);
     let palette = palette_for(
         &input,
         settings.quantize_k as usize,
@@ -548,7 +548,7 @@ pub fn prepare_layers(mut input: RgbaImage, settings: &Settings) -> Result<Prepa
     adjust_input(&mut input, &settings);
     blur(&mut input, settings.cleanup as f32 * 0.3);
     resize(&mut input, settings.resolution);
-    let gradient = detect(&input);
+    let gradient = detect_with_stops(&input, settings.quantize_k as usize);
     let palette = palette_for(
         &input,
         settings.quantize_k as usize,

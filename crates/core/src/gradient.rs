@@ -1,10 +1,21 @@
 use crate::preprocess::RgbaImage;
 
+/// A single smooth radial transition inside a 2D SVG gradient mesh.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeshBlob {
+    pub cx: f64,
+    pub cy: f64,
+    pub r: f64,
+    pub color: [u8; 3],
+    pub opacity: f64,
+}
+
 /// Shape of a detected gradient, in SVG user space.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GradientKind {
     Linear { x1: f64, y1: f64, x2: f64, y2: f64 },
     Radial { cx: f64, cy: f64, r: f64 },
+    Mesh { base: [u8; 3], blobs: Vec<MeshBlob> },
 }
 
 /// A one-dimensional color ramp fitted to the image.
@@ -16,6 +27,36 @@ pub struct Gradient {
 
 impl Gradient {
     pub fn to_svg(&self, width: u32, height: u32) -> String {
+        if let GradientKind::Mesh { base, blobs } = &self.kind {
+            let mut defs = String::new();
+            let mut rects = format!(
+                "<rect width=\"{width}\" height=\"{height}\" fill=\"#{:02x}{:02x}{:02x}\"/>",
+                base[0], base[1], base[2]
+            );
+            for (index, blob) in blobs.iter().enumerate() {
+                let id = format!("mesh-{index}");
+                let [r, g, b] = blob.color;
+                defs.push_str(&format!(
+                    "<radialGradient id=\"{id}\" gradientUnits=\"userSpaceOnUse\" cx=\"{cx}\" cy=\"{cy}\" r=\"{rad}\">\
+<stop offset=\"0\" stop-color=\"#{r:02x}{g:02x}{b:02x}\" stop-opacity=\"{op}\"/>\
+<stop offset=\"0.55\" stop-color=\"#{r:02x}{g:02x}{b:02x}\" stop-opacity=\"{mid}\"/>\
+<stop offset=\"1\" stop-color=\"#{r:02x}{g:02x}{b:02x}\" stop-opacity=\"0\"/>\
+</radialGradient>",
+                    cx = crate::svg::format_number(blob.cx),
+                    cy = crate::svg::format_number(blob.cy),
+                    rad = crate::svg::format_number(blob.r),
+                    op = crate::svg::format_number(blob.opacity),
+                    mid = crate::svg::format_number(blob.opacity * 0.42),
+                ));
+                rects.push_str(&format!(
+                    "<rect width=\"{width}\" height=\"{height}\" fill=\"url(#{id})\"/>"
+                ));
+            }
+            return format!(
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">\
+<defs>{defs}</defs>{rects}</svg>"
+            );
+        }
         let stops: String = self
             .stops
             .iter()
@@ -46,6 +87,7 @@ impl Gradient {
                     crate::svg::format_number(*r)
                 ),
             ),
+            GradientKind::Mesh { .. } => unreachable!("mesh gradients return early above"),
         };
         format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">\
@@ -184,9 +226,95 @@ fn spread(stops: &[(f64, [u8; 3])]) -> i32 {
         .unwrap_or(0)
 }
 
-/// Fit the best linear or radial ramp. Returns `None` for photos, textures,
-/// flat fills and anything that is not essentially one-dimensional.
+/// Fit the best linear, radial, or 2D mesh gradient using the default stop count.
 pub fn detect(image: &RgbaImage) -> Option<Gradient> {
+    detect_with_stops(image, 10)
+}
+
+/// Build a 2D overlapping-radial mesh for smooth multi-color gradients that
+/// cannot be explained by a single linear or radial ramp.
+fn build_mesh(image: &RgbaImage, color_layers: usize) -> Option<Gradient> {
+    let (width, height) = (image.width, image.height);
+    let (cols, rows) = match color_layers {
+        0..=4 => (2usize, 2usize),
+        5..=12 => (3usize, 2usize),
+        13..=24 => (4usize, 3usize),
+        _ => (5usize, 4usize),
+    };
+    let mut sum = [0u64; 3];
+    let total_px = (width * height).max(1) as u64;
+    for pixel in image.data.as_chunks::<4>().0 {
+        sum[0] += pixel[0] as u64;
+        sum[1] += pixel[1] as u64;
+        sum[2] += pixel[2] as u64;
+    }
+    let base = [
+        (sum[0] / total_px) as u8,
+        (sum[1] / total_px) as u8,
+        (sum[2] / total_px) as u8,
+    ];
+    let mut blobs = Vec::with_capacity(cols * rows);
+    let mut stops = Vec::with_capacity(cols * rows);
+    let cell_w = width as f64 / cols as f64;
+    let cell_h = height as f64 / rows as f64;
+    let radius = (cell_w.hypot(cell_h)) * 1.15;
+    for row in 0..rows {
+        for col in 0..cols {
+            let x0 = (col * width) / cols;
+            let x1 = (((col + 1) * width) / cols).max(x0 + 1).min(width);
+            let y0 = (row * height) / rows;
+            let y1 = (((row + 1) * height) / rows).max(y0 + 1).min(height);
+            let mut csum = [0u64; 3];
+            let mut count = 0u64;
+            for y in (y0..y1).step_by(2.max((y1 - y0) / 16)) {
+                for x in (x0..x1).step_by(2.max((x1 - x0) / 16)) {
+                    let offset = (y * width + x) * 4;
+                    csum[0] += image.data[offset] as u64;
+                    csum[1] += image.data[offset + 1] as u64;
+                    csum[2] += image.data[offset + 2] as u64;
+                    count += 1;
+                }
+            }
+            let count = count.max(1);
+            let color = [
+                (csum[0] / count) as u8,
+                (csum[1] / count) as u8,
+                (csum[2] / count) as u8,
+            ];
+            let cx = if cols == 1 {
+                width as f64 * 0.5
+            } else {
+                width as f64 * col as f64 / (cols - 1) as f64
+            };
+            let cy = if rows == 1 {
+                height as f64 * 0.5
+            } else {
+                height as f64 * row as f64 / (rows - 1) as f64
+            };
+            blobs.push(MeshBlob {
+                cx,
+                cy,
+                r: radius,
+                color,
+                opacity: 0.92,
+            });
+            let idx = (row * cols + col) as f64 / ((cols * rows).saturating_sub(1).max(1)) as f64;
+            stops.push((idx, color));
+        }
+    }
+    if spread(&stops) < 16 {
+        return None;
+    }
+    Some(Gradient {
+        kind: GradientKind::Mesh { base, blobs },
+        stops,
+    })
+}
+
+/// Fit the best linear, radial, or 2D mesh gradient. `stop_count` tracks the
+/// user's "Color layers" slider so transitions stay controllable.
+pub fn detect_with_stops(image: &RgbaImage, stop_count: usize) -> Option<Gradient> {
+    let stop_count = stop_count.clamp(2, 32);
     let (width, height) = (image.width, image.height);
     let pixels = width * height;
     if pixels < 100 {
@@ -268,11 +396,8 @@ pub fn detect(image: &RgbaImage) -> Option<Gradient> {
     // A colorful illustration with smooth shading must not be flattened into
     // one ramp, so the bar is high. Images with no edges at all (true
     // gradients, glows) earn a lower bar: there is no structure to lose.
-    let min_score = if edge_fraction(image) < 0.01 {
-        0.90
-    } else {
-        0.95
-    };
+    let edges = edge_fraction(image);
+    let min_score = if edges < 0.015 { 0.90 } else { 0.95 };
     let kind = if best_radial.0 >= min_score && best_radial.0 > best_linear.0 + 0.02 {
         let (_, cx, cy, stops) = best_radial;
         let radius = [
@@ -285,7 +410,7 @@ pub fn detect(image: &RgbaImage) -> Option<Gradient> {
         .cloned()
         .fold(0.0f64, f64::max)
         .sqrt();
-        let stops = sample_stops(&stops, 10);
+        let stops = sample_stops(&stops, stop_count);
         if spread(&stops) < 16 {
             return None;
         }
@@ -307,7 +432,7 @@ pub fn detect(image: &RgbaImage) -> Option<Gradient> {
             .iter()
             .cloned()
             .fold(f64::NEG_INFINITY, f64::max);
-        let stops = sample_stops(&stops, 10);
+        let stops = sample_stops(&stops, stop_count);
         if spread(&stops) < 16 {
             return None;
         }
@@ -320,6 +445,8 @@ pub fn detect(image: &RgbaImage) -> Option<Gradient> {
             },
             stops,
         }
+    } else if edges < 0.015 {
+        return build_mesh(image, stop_count);
     } else {
         return None;
     };
@@ -414,5 +541,28 @@ mod tests {
     fn rejects_transparency() {
         let img = image(32, 32, |x, _| [x as u8, 0, 0, 128]);
         assert!(detect(&img).is_none());
+    }
+
+    #[test]
+    fn detects_a_four_corner_mesh_gradient_and_respects_stop_count() {
+        let img = image(64, 64, |x, y| {
+            let u = x as f64 / 63.0;
+            let v = y as f64 / 63.0;
+            let r = ((1.0 - u) * (1.0 - v) * 90.0 + u * (1.0 - v) * 255.0 + u * v * 255.0) as u8;
+            let g = ((1.0 - u) * v * 255.0 + u * v * 220.0) as u8;
+            let b = ((1.0 - u) * (1.0 - v) * 255.0 + (1.0 - u) * v * 180.0) as u8;
+            [r, g, b, 255]
+        });
+        let gradient = detect_with_stops(&img, 4).expect("4-corner mesh");
+        assert!(matches!(gradient.kind, GradientKind::Mesh { .. }));
+        let svg = gradient.to_svg(64, 64);
+        assert!(svg.contains("<radialGradient"));
+        assert!(!svg.contains("<image"));
+
+        let linear = image(64, 32, |x, _| {
+            [(x * 255 / 63) as u8, 40, 255 - (x * 255 / 63) as u8, 255]
+        });
+        let g = detect_with_stops(&linear, 6).expect("6-stop linear");
+        assert_eq!(g.stops.len(), 6);
     }
 }

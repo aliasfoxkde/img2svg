@@ -91,26 +91,53 @@ impl Adjustments {
     }
 }
 
-/// Distinct fills in document order.
+/// Distinct fills and gradient stop colors in document order.
 pub fn unique_fills(svg: &str) -> Vec<[u8; 3]> {
     let mut fills = Vec::new();
     let mut rest = svg;
-    while let Some(start) = rest.find("<path") {
-        rest = &rest[start..];
+    while let Some(offset) = next_color_tag(rest) {
+        rest = &rest[offset..];
         let end = rest.find('>').map(|at| at + 1).unwrap_or(rest.len());
         let tag = &rest[..end];
-        if let Some(fill) = attributes(tag)
+        let attr = if tag.starts_with("<stop") {
+            "stop-color"
+        } else {
+            "fill"
+        };
+        if let Some(color) = attributes(tag)
             .iter()
-            .find(|(key, _)| *key == "fill")
+            .find(|(key, _)| *key == attr)
             .and_then(|(_, value)| parse_color(value))
         {
-            if !fills.contains(&fill) {
-                fills.push(fill);
+            if !fills.contains(&color) {
+                fills.push(color);
             }
         }
         rest = &rest[end..];
     }
     fills
+}
+
+fn next_color_tag(input: &str) -> Option<usize> {
+    ["<path", "<stop", "<rect"]
+        .into_iter()
+        .filter_map(|needle| input.find(needle))
+        .min()
+}
+
+fn replace_named_color(tag: &str, name: &str, color: [u8; 3]) -> String {
+    let hex = format!("#{:02x}{:02x}{:02x}", color[0], color[1], color[2]);
+    let needle = format!("{name}=\"");
+    if let Some(index) = tag.find(&needle) {
+        let start = index + needle.len();
+        let end = tag[start..]
+            .find('"')
+            .map(|offset| start + offset)
+            .unwrap_or(tag.len());
+        format!("{}{}{}", &tag[..start], hex, &tag[end..])
+    } else {
+        insert_attribute(tag, &format!("{name}=\"{hex}\""))
+    }
 }
 
 fn insert_attribute(tag: &str, attribute: &str) -> String {
@@ -124,40 +151,42 @@ fn insert_attribute(tag: &str, attribute: &str) -> String {
     out
 }
 
-fn replace_fill(tag: &str, color: [u8; 3]) -> String {
-    let hex = format!("#{:02x}{:02x}{:02x}", color[0], color[1], color[2]);
-    if let Some(index) = tag.find("fill=\"") {
-        let start = index + 6;
-        let end = tag[start..]
-            .find('"')
-            .map(|offset| start + offset)
-            .unwrap_or(tag.len());
-        format!("{}{}{}", &tag[..start], hex, &tag[end..])
-    } else {
-        insert_attribute(tag, &format!("fill=\"{hex}\""))
-    }
-}
-
-/// Rewrite a traced SVG with the layer colors, visibility and adjustments.
+/// Rewrite a traced SVG (including `<path>` fills, `<stop>` gradient colors,
+/// and solid `<rect>` backgrounds) with layer colors, visibility and adjustments.
 pub fn apply_edits(svg: &str, layers: &[LayerEdit], adjustments: &Adjustments) -> String {
     let mut out = String::with_capacity(svg.len());
     let mut rest = svg;
-    while let Some(start) = rest.find("<path") {
+    while let Some(start) = next_color_tag(rest) {
         out.push_str(&rest[..start]);
         rest = &rest[start..];
         let end = rest.find('>').map(|at| at + 1).unwrap_or(rest.len());
         let tag = &rest[..end];
-        let original = attributes(tag)
+        let is_stop = tag.starts_with("<stop");
+        let attr = if is_stop { "stop-color" } else { "fill" };
+        let raw_value = attributes(tag)
             .iter()
-            .find(|(key, _)| *key == "fill")
-            .and_then(|(_, value)| parse_color(value))
-            .unwrap_or([0, 0, 0]);
+            .find(|(key, _)| *key == attr)
+            .map(|(_, value)| *value);
+        // Leave gradient references (fill="url(#...)") untouched.
+        if !is_stop && raw_value.is_some_and(|v| v.trim_start().starts_with("url(")) {
+            out.push_str(tag);
+            rest = &rest[end..];
+            continue;
+        }
+        let original = raw_value.and_then(parse_color).unwrap_or([0, 0, 0]);
         let edited = layers.iter().find(|layer| layer.original == original);
         match edited {
+            Some(layer) if !layer.visible && is_stop => {
+                out.push_str(&insert_attribute(tag, "stop-opacity=\"0\""))
+            }
             Some(layer) if !layer.visible => {
                 out.push_str(&insert_attribute(tag, "display=\"none\""))
             }
-            Some(layer) => out.push_str(&replace_fill(tag, adjustments.apply(layer.color))),
+            Some(layer) => out.push_str(&replace_named_color(
+                tag,
+                attr,
+                adjustments.apply(layer.color),
+            )),
             None => out.push_str(tag),
         }
         rest = &rest[end..];
@@ -217,6 +246,28 @@ mod tests {
         let edited = apply_edits(svg, &layers, &Adjustments::default());
         assert!(edited.contains("fill=\"#0a141e\"/>"));
         assert!(!edited.contains("/ fill="));
+    }
+
+    #[test]
+    fn edits_and_adjusts_gradient_stops_and_solid_rects() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"><stop offset="0" stop-color="#ff0000"/><stop offset="1" stop-color="#0000ff"/></linearGradient></defs><rect width="10" height="10" fill="url(#g)"/></svg>"##;
+        assert_eq!(unique_fills(svg), vec![[255, 0, 0], [0, 0, 255]]);
+        let layers = vec![
+            LayerEdit {
+                original: [255, 0, 0],
+                color: [0, 255, 0],
+                visible: true,
+            },
+            LayerEdit {
+                original: [0, 0, 255],
+                color: [0, 0, 255],
+                visible: false,
+            },
+        ];
+        let edited = apply_edits(svg, &layers, &Adjustments::default());
+        assert!(edited.contains(r##"stop-color="#00ff00""##));
+        assert!(edited.contains(r#"stop-opacity="0""#));
+        assert!(edited.contains(r#"fill="url(#g)""#));
     }
 
     #[test]

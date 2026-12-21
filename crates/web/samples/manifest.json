@@ -161,5 +161,55 @@
     "source": "Added to the sample folder by the user.",
     "license": "User-provided; license not recorded here.",
     "settings": { "quantize_k": 8, "resolution": 500, "smoothing": 1, "simplify": 2, "cleanup": 1, "palette_mode": "balanced", "remove_background": true, "monochrome": false, "tracer": "vtracer" }
+  },
+  {
+    "id": "orange-glow-gradient",
+    "file": "gradients/orange-glow-gradient.jpg",
+    "name": "Orange glow gradient",
+    "category": "Gradient",
+    "description": "Smooth radial glow rendered as a real SVG radialGradient.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 10, "resolution": 700, "smoothing": 10, "simplify": 1, "cleanup": 0, "palette_mode": "balanced", "remove_background": false, "monochrome": false }
+  },
+  {
+    "id": "blue-purple-gradient",
+    "file": "gradients/blue-purple-gradient.jpg",
+    "name": "Blue-purple gradient",
+    "category": "Gradient",
+    "description": "Four-corner 2D gradient rendered as a smooth SVG radial mesh.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 4, "resolution": 700, "smoothing": 10, "simplify": 1, "cleanup": 0, "palette_mode": "balanced", "remove_background": false, "monochrome": false }
+  },
+  {
+    "id": "four-tone-gradient",
+    "file": "gradients/four-tone-gradient.jpg",
+    "name": "Four-tone gradient",
+    "category": "Gradient",
+    "description": "Multi-corner bilinear gradient rendered as a real SVG mesh.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 4, "resolution": 700, "smoothing": 10, "simplify": 1, "cleanup": 0, "palette_mode": "balanced", "remove_background": false, "monochrome": false }
+  },
+  {
+    "id": "rainbow-gradient",
+    "file": "gradients/rainbow-gradient.jpg",
+    "name": "Rainbow gradient",
+    "category": "Gradient",
+    "description": "Spectrum sweep rendered as a real SVG gradient.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 12, "resolution": 700, "smoothing": 10, "simplify": 1, "cleanup": 0, "palette_mode": "balanced", "remove_background": false, "monochrome": false }
+  },
+  {
+    "id": "swirling-gradient",
+    "file": "gradients/swirling-gradient.jpg",
+    "name": "Swirling gradient",
+    "category": "Gradient",
+    "description": "Multi-hue organic gradient rendered as a layered SVG radial mesh.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 16, "resolution": 700, "smoothing": 10, "simplify": 1, "cleanup": 0, "palette_mode": "balanced", "remove_background": false, "monochrome": false }
   }
 ]
