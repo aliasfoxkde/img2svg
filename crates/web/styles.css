@@ -2073,7 +2073,43 @@ html:not(.dark) .footer-links a { color: #52525b; }
   position: relative;
   display: inline-block;
   line-height: 0;
-  box-shadow: 0 12px 36px #00000055;
+  border: 2px solid #f59e0b66;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px #00000066, 0 12px 36px #00000055;
+}
+
+.editor-statusbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  border-top: 1px solid #ffffff14;
+  background: #0d101b;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: #94a3b8;
+}
+
+.editor-pixel-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.editor-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid #ffffff44;
+  display: inline-block;
+}
+
+html:not(.dark) .editor-statusbar {
+  background: #f4f3f7;
+  border-top-color: #00000014;
+  color: #3f3f46;
 }
 
 .editor-canvas {

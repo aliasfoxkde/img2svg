@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::rc::Rc;
 
 use leptos::html;
@@ -61,6 +62,64 @@ fn parse_hex_rgb(hex: &str) -> (u8, u8, u8) {
         (r, g, b)
     } else {
         (255, 255, 255)
+    }
+}
+
+fn flood_fill(
+    pixels: &mut [u8],
+    width: usize,
+    height: usize,
+    seed: (usize, usize),
+    tolerance: i32,
+    replacement: [u8; 4],
+) {
+    let (sx, sy) = (seed.0.min(width - 1), seed.1.min(height - 1));
+    let seed_off = (sy * width + sx) * 4;
+    let target = [
+        pixels[seed_off],
+        pixels[seed_off + 1],
+        pixels[seed_off + 2],
+        pixels[seed_off + 3],
+    ];
+    let max_delta = tolerance * 3;
+    let mut visited = vec![false; width * height];
+    let mut queue = VecDeque::new();
+    let start = sy * width + sx;
+    visited[start] = true;
+    queue.push_back(start);
+
+    while let Some(idx) = queue.pop_front() {
+        let off = idx * 4;
+        let dr = (pixels[off] as i32 - target[0] as i32).abs();
+        let dg = (pixels[off + 1] as i32 - target[1] as i32).abs();
+        let db = (pixels[off + 2] as i32 - target[2] as i32).abs();
+        let da = (pixels[off + 3] as i32 - target[3] as i32).abs();
+        if dr + dg + db + da > max_delta {
+            continue;
+        }
+        pixels[off] = replacement[0];
+        pixels[off + 1] = replacement[1];
+        pixels[off + 2] = replacement[2];
+        pixels[off + 3] = replacement[3];
+
+        let x = idx % width;
+        let y = idx / width;
+        if x > 0 && !visited[idx - 1] {
+            visited[idx - 1] = true;
+            queue.push_back(idx - 1);
+        }
+        if x + 1 < width && !visited[idx + 1] {
+            visited[idx + 1] = true;
+            queue.push_back(idx + 1);
+        }
+        if y > 0 && !visited[idx - width] {
+            visited[idx - width] = true;
+            queue.push_back(idx - width);
+        }
+        if y + 1 < height && !visited[idx + width] {
+            visited[idx + width] = true;
+            queue.push_back(idx + width);
+        }
     }
 }
 
@@ -173,7 +232,10 @@ pub fn InputEditorModal(
     let brush_feather = RwSignal::new(25u8);
     let brush_opacity = RwSignal::new(100u8);
     let brush_color = RwSignal::new("#ffffff".to_string());
+    let tolerance = RwSignal::new(32u8);
     let dims = RwSignal::new((0u32, 0u32));
+    let cursor_pos: RwSignal<Option<(u32, u32)>> = RwSignal::new(None);
+    let hover_rgba: RwSignal<Option<[u8; 4]>> = RwSignal::new(None);
     let crop_rect: RwSignal<Option<(f64, f64, f64, f64)>> = RwSignal::new(None);
     let dragging = RwSignal::new(false);
     let drag_start = RwSignal::new((0.0f64, 0.0f64));
@@ -249,6 +311,8 @@ pub fn InputEditorModal(
             crop_rect.set(None);
             undo_count.set(0);
             redo_count.set(0);
+            cursor_pos.set(None);
+            hover_rgba.set(None);
             if let (Some(url), Some(canvas)) = (source_url.get_untracked(), canvas_ref.get()) {
                 draw_image_from_url(
                     &url,
@@ -304,11 +368,63 @@ pub fn InputEditorModal(
         };
         event.prevent_default();
         let (x, y) = pointer_to_canvas(&event, &canvas);
+        let active = tool.get_untracked();
+
+        if active == "eyedropper" {
+            if let Some(ctx) = canvas_ctx(&canvas) {
+                let (px, py) = (
+                    (x.floor() as u32).min(canvas.width().saturating_sub(1)),
+                    (y.floor() as u32).min(canvas.height().saturating_sub(1)),
+                );
+                if let Ok(sample) = ctx.get_image_data(px as f64, py as f64, 1.0, 1.0) {
+                    let d = sample.data();
+                    brush_color.set(format!("#{:02x}{:02x}{:02x}", d[0], d[1], d[2]));
+                    tool.set("brush".to_string());
+                }
+            }
+            return;
+        }
+
+        if active == "magic_eraser" || active == "bucket" {
+            let (w, h) = (canvas.width(), canvas.height());
+            let Some(ctx) = canvas_ctx(&canvas) else {
+                return;
+            };
+            let Ok(data) = ctx.get_image_data(0.0, 0.0, w as f64, h as f64) else {
+                return;
+            };
+            push_undo(&undo_for_down, &redo_for_down, &canvas);
+            sync_down();
+            let mut pixels = data.data().to_vec();
+            let replacement = if active == "magic_eraser" {
+                [0, 0, 0, 0]
+            } else {
+                let (r, g, b) = parse_hex_rgb(&brush_color.get_untracked());
+                let a = (brush_opacity.get_untracked() as f32 / 100.0 * 255.0).round() as u8;
+                [r, g, b, a]
+            };
+            flood_fill(
+                &mut pixels,
+                w as usize,
+                h as usize,
+                (x.floor() as usize, y.floor() as usize),
+                tolerance.get_untracked() as i32,
+                replacement,
+            );
+            if let Ok(updated) = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
+                wasm_bindgen::Clamped(&pixels),
+                w,
+                h,
+            ) {
+                let _ = ctx.put_image_data(&updated, 0.0, 0.0);
+            }
+            return;
+        }
+
         dragging.set(true);
         drag_start.set((x, y));
         last_pt.set((x, y));
 
-        let active = tool.get_untracked();
         if active == "crop" {
             crop_rect.set(Some((x, y, x, y)));
             return;
@@ -329,13 +445,25 @@ pub fn InputEditorModal(
     };
 
     let on_pointer_move = move |event: web_sys::PointerEvent| {
-        if !dragging.get_untracked() {
-            return;
-        }
         let Some(canvas) = canvas_ref.get() else {
             return;
         };
         let (x, y) = pointer_to_canvas(&event, &canvas);
+        let (px, py) = (
+            (x.floor() as u32).min(canvas.width().saturating_sub(1)),
+            (y.floor() as u32).min(canvas.height().saturating_sub(1)),
+        );
+        cursor_pos.set(Some((px, py)));
+        if let Some(ctx) = canvas_ctx(&canvas) {
+            if let Ok(sample) = ctx.get_image_data(px as f64, py as f64, 1.0, 1.0) {
+                let d = sample.data();
+                hover_rgba.set(Some([d[0], d[1], d[2], d[3]]));
+            }
+        }
+
+        if !dragging.get_untracked() {
+            return;
+        }
         let active = tool.get_untracked();
         if active == "crop" {
             let (sx, sy) = drag_start.get_untracked();
@@ -597,6 +725,9 @@ pub fn InputEditorModal(
         let _ = canvas.to_blob_with_type(cb.unchecked_ref(), "image/png");
     };
 
+    let is_fill_tool = move || matches!(tool.get().as_str(), "magic_eraser" | "bucket");
+    let is_brush_tool = move || matches!(tool.get().as_str(), "eraser" | "brush");
+
     view! {
         <div class="preview-modal-backdrop editor-backdrop" class:open=move || open.get()
             on:click=move |_| open.set(false)>
@@ -605,10 +736,7 @@ pub fn InputEditorModal(
                 <div class="preview-modal-head">
                     <div class="preview-modal-title">
                         <strong>"Edit Input Image"</strong>
-                        <span class="preview-modal-meta">{move || {
-                            let (w, h) = dims.get();
-                            if w == 0 { String::new() } else { format!("{w} × {h} px · Ctrl+Z undo / Ctrl+Y redo") }
-                        }}</span>
+                        <span class="preview-modal-meta">"Ctrl+Z undo · Ctrl+Y redo · Esc close"</span>
                     </div>
                     <div class="preview-modal-actions">
                         <button class="preset" type="button" title="Undo (Ctrl+Z)" disabled=move || undo_count.get() == 0 on:click=move |_| do_undo()>"Undo"</button>
@@ -621,16 +749,22 @@ pub fn InputEditorModal(
                 <div class="editor-toolbar">
                     <div class="editor-group">
                         <button class="preset" class:active=move || tool.get() == "eraser" type="button"
-                            on:click=move |_| { tool.set("eraser".to_string()); crop_rect.set(None); }>"Eraser / Mask"</button>
+                            on:click=move |_| { tool.set("eraser".to_string()); crop_rect.set(None); }>"Eraser"</button>
+                        <button class="preset" class:active=move || tool.get() == "magic_eraser" type="button"
+                            on:click=move |_| { tool.set("magic_eraser".to_string()); crop_rect.set(None); }>"Magic Eraser"</button>
                         <button class="preset" class:active=move || tool.get() == "brush" type="button"
                             on:click=move |_| { tool.set("brush".to_string()); crop_rect.set(None); }>"Brush"</button>
+                        <button class="preset" class:active=move || tool.get() == "bucket" type="button"
+                            on:click=move |_| { tool.set("bucket".to_string()); crop_rect.set(None); }>"Bucket"</button>
+                        <button class="preset" class:active=move || tool.get() == "eyedropper" type="button"
+                            on:click=move |_| { tool.set("eyedropper".to_string()); crop_rect.set(None); }>"Pick"</button>
                         <button class="preset" class:active=move || tool.get() == "crop" type="button"
                             on:click=move |_| tool.set("crop".to_string())>"Crop"</button>
                         <button class="preset active" type="button"
                             class:hidden=move || crop_rect.get().is_none()
                             on:click=apply_crop>"Apply Crop"</button>
                     </div>
-                    <div class="editor-group" class:hidden=move || tool.get() == "crop">
+                    <div class="editor-group" class:hidden=move || !is_brush_tool()>
                         <label class="editor-label" for="editorBrushSize">{move || format!("Size {}px", brush_size.get())}</label>
                         <input id="editorBrushSize" class="editor-range" type="range" min="4" max="120" step="2"
                             prop:value=move || brush_size.get().to_string()
@@ -651,6 +785,20 @@ pub fn InputEditorModal(
                                     }
                                 }
                             }/>
+                    </div>
+                    <div class="editor-group" class:hidden=move || !is_fill_tool()>
+                        <label class="editor-label" for="editorTol">{move || format!("Tolerance {}", tolerance.get())}</label>
+                        <input id="editorTol" class="editor-range" type="range" min="0" max="120" step="2"
+                            prop:value=move || tolerance.get().to_string()
+                            on:input=move |event| {
+                                if let Some(input) = web_sys::Event::target(&event).and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                    if let Ok(v) = input.value().parse::<u8>() {
+                                        tolerance.set(v.min(120));
+                                    }
+                                }
+                            }/>
+                    </div>
+                    <div class="editor-group" class:hidden=move || matches!(tool.get().as_str(), "crop" | "eyedropper")>
                         <label class="editor-label" for="editorOpacity">{move || format!("Opacity {}%", brush_opacity.get())}</label>
                         <input id="editorOpacity" class="editor-range" type="range" min="10" max="100" step="5"
                             prop:value=move || brush_opacity.get().to_string()
@@ -661,8 +809,8 @@ pub fn InputEditorModal(
                                     }
                                 }
                             }/>
-                        <input class="editor-color" type="color" aria-label="Brush color"
-                            class:hidden=move || tool.get() != "brush"
+                        <input class="editor-color" type="color" aria-label="Brush or bucket color"
+                            class:hidden=move || !matches!(tool.get().as_str(), "brush" | "bucket")
                             prop:value=move || brush_color.get()
                             on:input=move |event| {
                                 if let Some(input) = web_sys::Event::target(&event).and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) {
@@ -685,7 +833,7 @@ pub fn InputEditorModal(
                             on:pointerdown=on_pointer_down
                             on:pointermove=on_pointer_move
                             on:pointerup=stop_drag
-                            on:pointerleave=stop_drag/>
+                            on:pointerleave=move |ev| { stop_drag(ev); cursor_pos.set(None); hover_rgba.set(None); }/>
                         <div class="crop-overlay" class:hidden=move || crop_rect.get().is_none()
                             style=move || {
                                 let (w, h) = dims.get();
@@ -702,6 +850,32 @@ pub fn InputEditorModal(
                                 }
                             }></div>
                     </div>
+                </div>
+                <div class="editor-statusbar">
+                    <span>{move || {
+                        let (w, h) = dims.get();
+                        if w == 0 { "—".to_string() } else { format!("{w} × {h} px") }
+                    }}</span>
+                    <span>{move || {
+                        match cursor_pos.get() {
+                            Some((x, y)) => format!("XY: {x}, {y}"),
+                            None => "XY: —".to_string(),
+                        }
+                    }}</span>
+                    <span class="editor-pixel-info">{move || {
+                        match hover_rgba.get() {
+                            Some([r, g, b, a]) => {
+                                let hex = format!("#{r:02x}{g:02x}{b:02x}");
+                                view! {
+                                    <span class="editor-swatch" style=format!("background:rgba({r},{g},{b},{:.2})", a as f32 / 255.0)></span>
+                                    <span>{format!("{hex} · α {a}")}</span>
+                                }.into_any()
+                            }
+                            None => view! { <span>"Pixel: —"</span> }.into_any(),
+                        }
+                    }}</span>
+                    <span>{move || format!("Tool: {}", tool.get().replace('_', " "))}</span>
+                    <span>{move || format!("Undo {} · Redo {}", undo_count.get(), redo_count.get())}</span>
                 </div>
             </div>
         </div>
