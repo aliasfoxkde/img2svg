@@ -123,6 +123,78 @@ fn flood_fill(
     }
 }
 
+struct TextStyle<'a> {
+    text: &'a str,
+    font: &'a str,
+    size: u32,
+    bold: bool,
+    italic: bool,
+    spacing: i32,
+    angle_deg: i32,
+    explode_outline: bool,
+    stroke_width: u32,
+    color_hex: &'a str,
+    opacity: f64,
+}
+
+fn draw_text_stamp(ctx: &web_sys::CanvasRenderingContext2d, x: f64, y: f64, style: &TextStyle<'_>) {
+    if style.text.is_empty() {
+        return;
+    }
+    let (r, g, b) = parse_hex_rgb(style.color_hex);
+    let color = format!("rgba({r},{g},{b},{:.3})", style.opacity.clamp(0.05, 1.0));
+    let font_decl = format!(
+        "{}{} {}px \"{}\", sans-serif",
+        if style.italic { "italic " } else { "" },
+        if style.bold { "700" } else { "400" },
+        style.size,
+        style.font
+    );
+    ctx.save();
+    let _ = ctx.set_global_composite_operation("source-over");
+    ctx.set_global_alpha(1.0);
+    ctx.set_font(&font_decl);
+    ctx.set_text_align("left");
+    ctx.set_text_baseline("middle");
+    ctx.set_fill_style_str(&color);
+    ctx.set_stroke_style_str(&color);
+    ctx.set_line_join("round");
+    ctx.set_line_width(style.stroke_width.max(1) as f64);
+
+    let _ = ctx.translate(x, y);
+    if style.angle_deg != 0 {
+        let _ = ctx.rotate((style.angle_deg as f64).to_radians());
+    }
+
+    // Character-by-character spacing ("explode" / tracking) works consistently across all browsers.
+    let chars: Vec<char> = style.text.chars().collect();
+    let mut total_w = 0.0f64;
+    let mut widths = Vec::with_capacity(chars.len());
+    for (i, ch) in chars.iter().enumerate() {
+        let s = ch.to_string();
+        let w = ctx
+            .measure_text(&s)
+            .map(|m| m.width())
+            .unwrap_or(style.size as f64 * 0.5);
+        widths.push(w);
+        total_w += w;
+        if i + 1 < chars.len() {
+            total_w += style.spacing as f64;
+        }
+    }
+    let mut cur_x = -total_w / 2.0;
+    for (i, ch) in chars.iter().enumerate() {
+        let s = ch.to_string();
+        if style.explode_outline {
+            let _ = ctx.stroke_text(&s, cur_x, 0.0);
+        } else {
+            let _ = ctx.fill_text(&s, cur_x, 0.0);
+        }
+        cur_x += widths[i] + style.spacing as f64;
+    }
+    ctx.restore();
+}
+
 struct BrushStyle<'a> {
     radius: f64,
     feather: u8,
@@ -234,6 +306,15 @@ pub fn InputEditorModal(
     let brush_opacity = RwSignal::new(100u8);
     let brush_color = RwSignal::new("#ffffff".to_string());
     let tolerance = RwSignal::new(32u8);
+    let text_value = RwSignal::new("img2svg".to_string());
+    let text_font = RwSignal::new("Plus Jakarta Sans".to_string());
+    let text_size = RwSignal::new(56u32);
+    let text_bold = RwSignal::new(true);
+    let text_italic = RwSignal::new(false);
+    let text_spacing = RwSignal::new(0i32);
+    let text_angle = RwSignal::new(0i32);
+    let text_outline = RwSignal::new(false);
+    let text_stroke = RwSignal::new(3u32);
     let dims = RwSignal::new((0u32, 0u32));
     let cursor_pos: RwSignal<Option<(u32, u32)>> = RwSignal::new(None);
     let hover_rgba: RwSignal<Option<[u8; 4]>> = RwSignal::new(None);
@@ -335,6 +416,12 @@ pub fn InputEditorModal(
                 return;
             }
             let key = e.key();
+            if e.target()
+                .and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok())
+                .is_some_and(|el| el.type_() == "text")
+            {
+                return;
+            }
             if key == "Escape" {
                 if crop_rect.get_untracked().is_some() {
                     crop_rect.set(None);
@@ -375,6 +462,34 @@ pub fn InputEditorModal(
         event.prevent_default();
         let (x, y) = pointer_to_canvas(&event, &canvas);
         let active = tool.get_untracked();
+
+        if active == "text" {
+            let txt = text_value.get_untracked();
+            if txt.trim().is_empty() {
+                return;
+            }
+            if let Some(ctx) = canvas_ctx(&canvas) {
+                push_undo(&undo_for_down, &redo_for_down, &canvas);
+                sync_down();
+                let font = text_font.get_untracked();
+                let color = brush_color.get_untracked();
+                let style = TextStyle {
+                    text: &txt,
+                    font: &font,
+                    size: text_size.get_untracked().clamp(8, 320),
+                    bold: text_bold.get_untracked(),
+                    italic: text_italic.get_untracked(),
+                    spacing: text_spacing.get_untracked(),
+                    angle_deg: text_angle.get_untracked(),
+                    explode_outline: text_outline.get_untracked(),
+                    stroke_width: text_stroke.get_untracked().clamp(1, 20),
+                    color_hex: &color,
+                    opacity: (brush_opacity.get_untracked() as f64 / 100.0).clamp(0.05, 1.0),
+                };
+                draw_text_stamp(&ctx, x, y, &style);
+            }
+            return;
+        }
 
         if active == "eyedropper" {
             if let Some(ctx) = canvas_ctx(&canvas) {
@@ -774,6 +889,8 @@ pub fn InputEditorModal(
                             on:click=move |_| { tool.set("eyedropper".to_string()); crop_rect.set(None); }>"Pick"</button>
                         <button class="preset" class:active=move || tool.get() == "crop" type="button"
                             on:click=move |_| tool.set("crop".to_string())>"Crop"</button>
+                        <button class="preset" class:active=move || tool.get() == "text" type="button"
+                            on:click=move |_| { tool.set("text".to_string()); crop_rect.set(None); }>"Text"</button>
                         <button class="preset active" type="button"
                             class:hidden=move || crop_rect.get().is_none()
                             on:click=apply_crop>"Apply Crop"</button>
@@ -815,6 +932,63 @@ pub fn InputEditorModal(
                                 }
                             }/>
                     </div>
+                    <div class="editor-group" class:hidden=move || tool.get() != "text">
+                        <input class="editor-text-input" type="text" placeholder="Type text, then click canvas…"
+                            prop:value=move || text_value.get()
+                            on:input=move |event| {
+                                if let Some(input) = web_sys::Event::target(&event).and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                    text_value.set(input.value());
+                                }
+                            }/>
+                        <select class="editor-select" aria-label="Text font" prop:value=move || text_font.get()
+                            on:change=move |event| {
+                                if let Some(sel) = web_sys::Event::target(&event).and_then(|t| t.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
+                                    text_font.set(sel.value());
+                                }
+                            }>
+                            <option value="Plus Jakarta Sans">"Jakarta"</option>
+                            <option value="Inter">"Inter"</option>
+                            <option value="Arial">"Arial"</option>
+                            <option value="Georgia">"Georgia"</option>
+                            <option value="Courier New">"Mono"</option>
+                            <option value="Impact">"Impact"</option>
+                        </select>
+                        <label class="editor-label" for="editorTextSize">{move || format!("{}px", text_size.get())}</label>
+                        <input id="editorTextSize" class="editor-range" type="range" min="12" max="220" step="2"
+                            prop:value=move || text_size.get().to_string()
+                            on:input=move |event| {
+                                if let Some(input) = web_sys::Event::target(&event).and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                    if let Ok(v) = input.value().parse::<u32>() { text_size.set(v.clamp(12, 220)); }
+                                }
+                            }/>
+                        <button class="preset" class:active=move || text_bold.get() type="button" on:click=move |_| text_bold.update(|b| *b = !*b)>"B"</button>
+                        <button class="preset" class:active=move || text_italic.get() type="button" on:click=move |_| text_italic.update(|b| *b = !*b)>"I"</button>
+                        <button class="preset" class:active=move || text_outline.get() type="button" title="Outline / Explode text" on:click=move |_| text_outline.update(|b| *b = !*b)>"Outline"</button>
+                        <label class="editor-label" for="editorTextSpacing">{move || format!("Gap {}", text_spacing.get())}</label>
+                        <input id="editorTextSpacing" class="editor-range" type="range" min="0" max="32" step="1"
+                            prop:value=move || text_spacing.get().to_string()
+                            on:input=move |event| {
+                                if let Some(input) = web_sys::Event::target(&event).and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                    if let Ok(v) = input.value().parse::<i32>() { text_spacing.set(v.clamp(0, 32)); }
+                                }
+                            }/>
+                        <label class="editor-label" for="editorTextAngle">{move || format!("{}°", text_angle.get())}</label>
+                        <input id="editorTextAngle" class="editor-range" type="range" min="-180" max="180" step="5"
+                            prop:value=move || text_angle.get().to_string()
+                            on:input=move |event| {
+                                if let Some(input) = web_sys::Event::target(&event).and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                    if let Ok(v) = input.value().parse::<i32>() { text_angle.set(v.clamp(-180, 180)); }
+                                }
+                            }/>
+                        <input class="editor-range" type="range" min="1" max="12" step="1" aria-label="Outline width"
+                            class:hidden=move || !text_outline.get()
+                            prop:value=move || text_stroke.get().to_string()
+                            on:input=move |event| {
+                                if let Some(input) = web_sys::Event::target(&event).and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                    if let Ok(v) = input.value().parse::<u32>() { text_stroke.set(v.clamp(1, 12)); }
+                                }
+                            }/>
+                    </div>
                     <div class="editor-group" class:hidden=move || matches!(tool.get().as_str(), "crop" | "eyedropper")>
                         <label class="editor-label" for="editorOpacity">{move || format!("Opacity {}%", brush_opacity.get())}</label>
                         <input id="editorOpacity" class="editor-range" type="range" min="10" max="100" step="5"
@@ -826,8 +1000,8 @@ pub fn InputEditorModal(
                                     }
                                 }
                             }/>
-                        <input class="editor-color" type="color" aria-label="Brush or bucket color"
-                            class:hidden=move || !matches!(tool.get().as_str(), "brush" | "bucket")
+                        <input class="editor-color" type="color" aria-label="Brush, bucket, or text color"
+                            class:hidden=move || !matches!(tool.get().as_str(), "brush" | "bucket" | "text")
                             prop:value=move || brush_color.get()
                             on:input=move |event| {
                                 if let Some(input) = web_sys::Event::target(&event).and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) {

@@ -2041,6 +2041,32 @@ html:not(.dark) .footer-links a { color: #52525b; }
   width: 78px;
 }
 
+.editor-text-input {
+  width: 170px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid #ffffff24;
+  background: #1a1f33;
+  color: #f8fafc;
+  font-size: 12px;
+}
+
+.editor-select {
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid #ffffff24;
+  background: #1a1f33;
+  color: #f8fafc;
+  font-size: 12px;
+}
+
+html:not(.dark) .editor-text-input,
+html:not(.dark) .editor-select {
+  background: #fff;
+  color: #18181b;
+  border-color: #0000001f;
+}
+
 .editor-color {
   width: 30px;
   height: 28px;

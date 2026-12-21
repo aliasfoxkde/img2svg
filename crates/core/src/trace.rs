@@ -55,14 +55,19 @@ fn is_sentinel_color(color: [u8; 3], sentinel: [u8; 3], palette: &[[u8; 3]]) -> 
     if sentinel_dist <= 48 {
         return true;
     }
+    // Only reject slightly drifted sentinel fills when the sentinel is a
+    // saturated chroma key (never pure black or white, so real dark/light
+    // outlines are always preserved).
+    let is_neutral = sentinel == [0, 0, 0] || sentinel == [255, 255, 255];
+    if is_neutral {
+        return false;
+    }
     let nearest_palette_dist = palette
         .iter()
         .map(|candidate| color_distance_sq(color, *candidate))
         .min()
         .unwrap_or(u32::MAX);
-    // Drop drifted sentinel edge artifacts before nearest-palette snapping
-    // can turn them into dark border outlines.
-    sentinel_dist <= 48 * 48 && sentinel_dist < nearest_palette_dist
+    sentinel_dist <= 18 * 18 && sentinel_dist < nearest_palette_dist
 }
 
 fn nearest_palette_color(color: [u8; 3], palette: &[[u8; 3]]) -> [u8; 3] {
@@ -306,13 +311,22 @@ mod tests {
     }
 
     #[test]
+    fn sentinel_rejection_keeps_real_dark_outlines_when_key_is_black() {
+        let palette = [[236u8, 136, 78], [206, 217, 194], [60, 40, 30]];
+        let key = [0, 0, 0];
+        // Real dark charcoal outline must NOT be discarded as a drifted sentinel.
+        assert!(!is_sentinel_color([16, 16, 20], key, &palette));
+        assert!(is_sentinel_color([0, 0, 0], key, &palette));
+    }
+
+    #[test]
     fn sentinel_rejection_drops_drifted_edge_colors_closer_to_key_than_palette() {
         let palette = [[21u8, 43, 72], [241, 195, 109], [228, 126, 101]];
         let key = transparent_sentinel(&palette);
         let drifted = [
-            key[0].saturating_sub(16),
-            key[1].saturating_add(14),
-            key[2].saturating_sub(16),
+            key[0].saturating_sub(8),
+            key[1].saturating_add(6),
+            key[2].saturating_sub(8),
         ];
         assert!(is_sentinel_color(drifted, key, &palette));
         assert!(!is_sentinel_color([21, 43, 72], key, &palette));
