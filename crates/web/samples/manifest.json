@@ -110,7 +110,7 @@
     "description": "A limited red, black, and white poster composition. Remove the white field and let vivid palette selection keep its graphic colors.",
     "source": "Added to the sample folder by the user.",
     "license": "User-provided; license not recorded here.",
-    "settings": { "quantize_k": 3, "resolution": 900, "smoothing": 5, "simplify": 1, "cleanup": 1, "palette_mode": "vivid", "remove_background": false, "monochrome": false }
+    "settings": { "quantize_k": 3, "resolution": 900, "smoothing": 5, "simplify": 1, "cleanup": 1, "palette_mode": "vivid", "remove_background": true, "monochrome": false, "min_area": 10 }
   },
   {
     "id": "low-poly-fox",
