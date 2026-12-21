@@ -24,4 +24,4 @@ back into an editable vector file. Everything runs on your device.
 - Exports: SVG, SVGZ, ZIP, PDF, PNG, JPG, WEBP, TIFF, EPS, and DXF.
 - License: MIT. Contributions follow the
   [Code of Conduct](https://github.com/aliasfoxkde/img2svg/blob/main/.github/CODE_OF_CONDUCT.md)
-  and [Contributing guide](https://github.com/aliasfoxkde/img2svg/blob/main/CONTRIBUTING.md).
+  and [Contributing guide](https://github.com/aliasfoxkde/img2svg/blob/main/.github/CONTRIBUTING.md).

@@ -49,7 +49,7 @@
 
 - README: install, build, run, test, deploy, architecture diagram, screenshots.
 - `docs/architecture.md`: crates, data flow (image -> prepare -> trace -> SVG -> export).
-- `CONTRIBUTING.md`: build admission notes, test commands, commit style.
+- `.github/CONTRIBUTING.md`: build admission notes, test commands, commit style.
 - Decide and add `LICENSE` (with the user).
 
 ### 5. CI/CD and release engineering

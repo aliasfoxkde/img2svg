@@ -61,6 +61,6 @@ SVG (resvg), PNG, JPEG, WebP, TIFF, and GIF stay enabled. See
 
 ## Contributing
 
-Read [CONTRIBUTING.md](https://github.com/aliasfoxkde/img2svg/blob/main/CONTRIBUTING.md)
+Read [CONTRIBUTING.md](https://github.com/aliasfoxkde/img2svg/blob/main/.github/CONTRIBUTING.md)
 and [CODE_OF_CONDUCT.md](https://github.com/aliasfoxkde/img2svg/blob/main/.github/CODE_OF_CONDUCT.md).
 Security reports go through [SECURITY.md](https://github.com/aliasfoxkde/img2svg/blob/main/.github/SECURITY.md).
