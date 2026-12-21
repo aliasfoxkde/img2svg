@@ -405,6 +405,19 @@ fn trace_in_worker(
 }
 
 const HISTORY_KEY: &str = "img2svg-history";
+const HISTORY_LIMIT_KEY: &str = "img2svg-history-limit";
+
+fn read_history_limit() -> usize {
+    local_storage()
+        .and_then(|storage| {
+            web_sys::Storage::get_item(&storage, HISTORY_LIMIT_KEY)
+                .ok()
+                .flatten()
+        })
+        .and_then(|text| text.parse::<usize>().ok())
+        .map(|n| n.clamp(1, 50))
+        .unwrap_or(50)
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct HistoryItem {
@@ -485,6 +498,7 @@ fn App() -> impl IntoView {
     let zoom = RwSignal::new("1".to_string());
     let export_scale = RwSignal::new(1u32);
     let history: RwSignal<Vec<HistoryItem>> = RwSignal::new(read_history());
+    let history_limit = RwSignal::new(read_history_limit());
     let history_open = RwSignal::new(false);
     let theme = RwSignal::new(
         local_storage()
@@ -832,8 +846,8 @@ fn App() -> impl IntoView {
                 svg,
             },
         );
-        items.truncate(12);
-        while items.iter().map(|item| item.svg.len()).sum::<usize>() > 3_000_000 {
+        items.truncate(history_limit.get_untracked().clamp(1, 50));
+        while items.iter().map(|item| item.svg.len()).sum::<usize>() > 4_500_000 {
             items.pop();
         }
         if let Some(storage) = local_storage() {
@@ -1693,7 +1707,7 @@ fn App() -> impl IntoView {
                                 view! {
                                     <div class="history-empty">
                                         <strong>"Nothing saved yet"</strong>
-                                        <span>"Each trace you convert is kept here, up to 12."</span>
+                                        <span>{move || format!("Each trace you convert is kept here, up to {}.", history_limit.get())}</span>
                                     </div>
                                 }.into_any()
                             } else {
@@ -1736,7 +1750,7 @@ fn App() -> impl IntoView {
                             <p class="history-storage">{move || {
                                 let items = history.get();
                                 let kb = items.iter().map(|i| i.svg.len()).sum::<usize>() / 1024;
-                                format!("{} of 12 saved · {kb} KB used", items.len())
+                                format!("{} of {} saved · {kb} KB used", items.len(), history_limit.get())
                             }}</p>
                             <details class="history-settings">
                                 <summary>"Settings & presets"</summary>
@@ -1817,6 +1831,29 @@ fn App() -> impl IntoView {
                             </details>
                             <details class="history-settings">
                                 <summary>"Preferences"</summary>
+                                <div class="control" style="margin-top:8px">
+                                    <label for="historyLimit">"Max history items " <span>{move || history_limit.get()}</span></label>
+                                    <input id="historyLimit" type="range" min="1" max="50" prop:value=move || history_limit.get().to_string()
+                                        on:input=move |event| {
+                                            if let Some(value) = range_input(event) {
+                                                let limit = (value as usize).clamp(1, 50);
+                                                history_limit.set(limit);
+                                                if let Some(storage) = local_storage() {
+                                                    let _ = web_sys::Storage::set_item(&storage, HISTORY_LIMIT_KEY, &limit.to_string());
+                                                }
+                                                let mut items = history.get_untracked();
+                                                if items.len() > limit {
+                                                    items.truncate(limit);
+                                                    if let Some(storage) = local_storage() {
+                                                        if let Ok(text) = serde_json::to_string(&items) {
+                                                            let _ = web_sys::Storage::set_item(&storage, HISTORY_KEY, &text);
+                                                        }
+                                                    }
+                                                    history.set(items);
+                                                }
+                                            }
+                                        }/>
+                                </div>
                                 <label class="checkrow" style="margin-top:6px">
                                     <input id="minifyExport" type="checkbox" prop:checked=move || minify_export.get()
                                         on:change=move |event| {
