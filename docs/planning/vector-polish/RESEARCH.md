@@ -71,7 +71,7 @@ A path can contain multiple subpaths and holes. Winding direction and the select
 Douglas–Peucker is useful for reducing a polyline to a smaller set of points within a distance tolerance, but unconstrained simplification can create invalid polygon geometry or destroy narrow structures. Area-based methods such as Visvalingam–Whyatt remove low-effective-area vertices and can preserve a more natural distribution of bends, but topology still needs validation.
 
 References:
-- Esri overview of Douglas–Peucker, Wang–Müller and Visvalingam–Whyatt: https://doc.esri.com/en/arcgis-pro/latest/tool-reference/cartography/simplify-line-works.html
+- Esri overview of Douglas–Peucker, Wang–Müller and Visvalingam–Whyatt: https://doc.esri.com/en/arcgis-pro/latest/tool-reference/cartography/how-simplify-line-works.html
 - Esri polygon simplification algorithms: https://doc.esri.com/en/arcgis-pro/latest/tool-reference/cartography/simplify-polygon.html
 
 Use these as candidates for contour preprocessing/measurement, not as replacements for cubic fitting.
