@@ -191,7 +191,9 @@ pub fn suggest_settings(image: &RgbaImage) -> Settings {
         }
     }
 
-    let grayscale = profile.grayscale_share > 0.6 && profile.color_buckets <= 64;
+    // Require almost every visible pixel to be near-grayscale so colored logos
+    // or posters sitting on a large white background never lose their color.
+    let grayscale = profile.grayscale_share >= 0.96 && profile.color_buckets <= 64;
     let rich = profile.color_buckets > 200;
 
     if grayscale {
@@ -279,6 +281,23 @@ mod tests {
         assert!(settings.monochrome);
         assert!(settings.quantize_k <= 6);
         assert_eq!(settings.simplify, 1);
+    }
+
+    #[test]
+    fn colored_logo_on_white_background_stays_in_color() {
+        // 75% pure white background + 25% vivid red logo.
+        let img = image(100, 100, |x, y| {
+            if (25..75).contains(&x) && (25..75).contains(&y) {
+                [220, 20, 20, 255]
+            } else {
+                [255, 255, 255, 255]
+            }
+        });
+        let settings = suggest_settings(&img);
+        assert!(
+            !settings.monochrome,
+            "colored logo on white background must not auto-enable grayscale"
+        );
     }
 
     #[test]
