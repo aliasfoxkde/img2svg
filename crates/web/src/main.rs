@@ -1629,6 +1629,88 @@ fn App() -> impl IntoView {
                         }}
                         </div>
                         <div class="history-drawer-foot">
+                            <p class="history-storage">{move || {
+                                let items = history.get();
+                                let kb = items.iter().map(|i| i.svg.len()).sum::<usize>() / 1024;
+                                format!("{} of 12 saved · {kb} KB used", items.len())
+                            }}</p>
+                            <details class="history-settings">
+                                <summary>"Settings & presets"</summary>
+                                <div class="history-settings-grid">
+                                    <button class="preset" type="button" on:click=move |_| {
+                                        apply_settings(Settings {
+                                            quantize_k: 2,
+                                            resolution: 1200,
+                                            smoothing: 8,
+                                            simplify: 1,
+                                            cleanup: 0,
+                                            seam_overlap: 0,
+                                            remove_background: true,
+                                            monochrome: true,
+                                            tracer: img2svg_core::settings::Tracer::Potrace,
+                                            gradient_mode: img2svg_core::settings::GradientMode::Off,
+                                            ..Settings::default()
+                                        });
+                                        history_open.set(false);
+                                    }>"Line art B&W"</button>
+                                    <button class="preset" type="button" on:click=move |_| {
+                                        apply_settings(Settings {
+                                            quantize_k: 4,
+                                            resolution: 1000,
+                                            smoothing: 6,
+                                            simplify: 1,
+                                            cleanup: 0,
+                                            seam_overlap: 0,
+                                            palette_mode: PaletteMode::Vivid,
+                                            tracer: img2svg_core::settings::Tracer::Potrace,
+                                            gradient_mode: img2svg_core::settings::GradientMode::Off,
+                                            ..Settings::default()
+                                        });
+                                        history_open.set(false);
+                                    }>"Flat logo"</button>
+                                    <button class="preset" type="button" on:click=move |_| {
+                                        apply_settings(Settings {
+                                            quantize_k: 24,
+                                            resolution: 900,
+                                            gradient_mode: img2svg_core::settings::GradientMode::Mesh,
+                                            gradient_stops: 24,
+                                            gradient_softness: 55,
+                                            ..Settings::default()
+                                        });
+                                        history_open.set(false);
+                                    }>"Smooth gradient"</button>
+                                    <button class="preset" type="button" on:click=move |_| {
+                                        apply_settings(Settings {
+                                            quantize_k: 16,
+                                            resolution: 900,
+                                            tracer: img2svg_core::settings::Tracer::Vtracer,
+                                            gradient_mode: img2svg_core::settings::GradientMode::Off,
+                                            region_gradients: true,
+                                            ..Settings::default()
+                                        });
+                                        history_open.set(false);
+                                    }>"Complex + grad"</button>
+                                    <button class="preset" type="button" on:click=move |_| {
+                                        apply_settings(Settings {
+                                            gradient_mode: img2svg_core::settings::GradientMode::Averaged,
+                                            gradient_stops: 3,
+                                            ..Settings::default()
+                                        });
+                                        history_open.set(false);
+                                    }>"Stylized wash"</button>
+                                    <button class="preset" type="button" on:click=move |_| {
+                                        if let Ok(json) = serde_json::to_string_pretty(&read_settings()) {
+                                            if let Ok(blob) = blob_from_text(&json, "application/json") {
+                                                download_blob(&blob, "img2svg-preset.json");
+                                            }
+                                        }
+                                    }>"Export JSON"</button>
+                                </div>
+                                <button class="preset" type="button" style="margin-top:6px" on:click=move |_| {
+                                    reset_defaults();
+                                    history_open.set(false);
+                                }>"Reset all defaults"</button>
+                            </details>
                             <button class="preset" type="button" disabled=move || history.get().is_empty() on:click=move |_| clear_history()>"Clear all"</button>
                         </div>
                     </aside>
