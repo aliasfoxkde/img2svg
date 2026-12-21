@@ -2513,7 +2513,7 @@ fn App() -> impl IntoView {
                 <div class="footer-brand">
                     <strong>"img"<span>"2svg"</span></strong>
                     <span class="footer-sep">"|"</span>
-                    <span>"Fast. Powerful. Local."</span>
+                    <span>"Fast. Powerful. Local. Free."</span>
                 </div>
                 <div class="footer-links">
                     <a href="https://github.com/aliasfoxkde/img2svg" target="_blank" rel="noopener">"Open Source"</a>
