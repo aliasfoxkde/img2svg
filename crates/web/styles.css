@@ -2059,6 +2059,9 @@ html:not(.dark) .footer-links a { color: #52525b; }
   justify-content: center;
   padding: 20px;
   overflow: auto;
+}
+
+.editor-body.bg-checker {
   background-color: #cbd5e1;
   background-image:
     linear-gradient(45deg, #94a3b8 25%, transparent 25%),
@@ -2069,13 +2072,24 @@ html:not(.dark) .footer-links a { color: #52525b; }
   background-position: 0 0, 0 10px, 10px -10px, -10px 0;
 }
 
+.editor-body.bg-light { background: #ffffff; }
+.editor-body.bg-dark { background: #0c0a09; }
+
 .editor-canvas-wrap {
   position: relative;
   display: inline-block;
   line-height: 0;
-  border: 2px solid #f59e0b66;
-  border-radius: 6px;
-  box-shadow: 0 0 0 1px #00000066, 0 12px 36px #00000055;
+  overflow: hidden;
+  border: 1px solid #ffffff1a;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.crop-overlay {
+  position: absolute;
+  border: 2px dashed #f59e0b;
+  background: #f59e0b1f;
+  pointer-events: none;
 }
 
 .editor-statusbar {
@@ -2130,7 +2144,6 @@ html:not(.dark) .editor-statusbar {
   position: absolute;
   border: 2px dashed #f59e0b;
   background: #f59e0b22;
-  box-shadow: 0 0 0 9999px #00000077;
   pointer-events: none;
 }
 

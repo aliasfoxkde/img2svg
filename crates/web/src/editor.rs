@@ -224,6 +224,7 @@ fn draw_image_from_url(
 pub fn InputEditorModal(
     open: RwSignal<bool>,
     source_url: RwSignal<Option<String>>,
+    bg: RwSignal<String>,
     on_apply: Callback<(web_sys::Blob, String)>,
 ) -> impl IntoView {
     let canvas_ref = NodeRef::<html::Canvas>::new();
@@ -335,7 +336,12 @@ pub fn InputEditorModal(
             }
             let key = e.key();
             if key == "Escape" {
-                open.set(false);
+                if crop_rect.get_untracked().is_some() {
+                    crop_rect.set(None);
+                    dragging.set(false);
+                } else {
+                    open.set(false);
+                }
                 return;
             }
             let mod_key = e.ctrl_key() || e.meta_key();
@@ -422,6 +428,7 @@ pub fn InputEditorModal(
         }
 
         dragging.set(true);
+        let _ = canvas.set_pointer_capture(event.pointer_id());
         drag_start.set((x, y));
         last_pt.set((x, y));
 
@@ -485,10 +492,11 @@ pub fn InputEditorModal(
         last_pt.set((x, y));
     };
 
-    let stop_drag = move |_| {
+    let stop_drag = move |event: web_sys::PointerEvent| {
         if dragging.get_untracked() {
             dragging.set(false);
             if let Some(canvas) = canvas_ref.get() {
+                let _ = canvas.release_pointer_capture(event.pointer_id());
                 if let Some(ctx) = canvas_ctx(&canvas) {
                     let _ = ctx.set_global_composite_operation("source-over");
                     ctx.set_global_alpha(1.0);
@@ -739,6 +747,12 @@ pub fn InputEditorModal(
                         <span class="preview-modal-meta">"Ctrl+Z undo · Ctrl+Y redo · Esc close"</span>
                     </div>
                     <div class="preview-modal-actions">
+                        <button class="preset" class:active=move || bg.get() == "checker" type="button"
+                            on:click=move |_| bg.set("checker".to_string())>"Checker"</button>
+                        <button class="preset" class:active=move || bg.get() == "light" type="button"
+                            on:click=move |_| bg.set("light".to_string())>"Light"</button>
+                        <button class="preset" class:active=move || bg.get() == "dark" type="button"
+                            on:click=move |_| bg.set("dark".to_string())>"Dark"</button>
                         <button class="preset" type="button" title="Undo (Ctrl+Z)" disabled=move || undo_count.get() == 0 on:click=move |_| do_undo()>"Undo"</button>
                         <button class="preset" type="button" title="Redo (Ctrl+Y)" disabled=move || redo_count.get() == 0 on:click=move |_| do_redo()>"Redo"</button>
                         <button class="preset" type="button" on:click=reset_image>"Reset"</button>
@@ -763,6 +777,9 @@ pub fn InputEditorModal(
                         <button class="preset active" type="button"
                             class:hidden=move || crop_rect.get().is_none()
                             on:click=apply_crop>"Apply Crop"</button>
+                        <button class="preset" type="button"
+                            class:hidden=move || crop_rect.get().is_none()
+                            on:click=move |_| { crop_rect.set(None); dragging.set(false); }>"Cancel Crop"</button>
                     </div>
                     <div class="editor-group" class:hidden=move || !is_brush_tool()>
                         <label class="editor-label" for="editorBrushSize">{move || format!("Size {}px", brush_size.get())}</label>
@@ -826,14 +843,20 @@ pub fn InputEditorModal(
                         <button class="preset" type="button" on:click=invert_pixels>"Invert"</button>
                     </div>
                 </div>
-                <div class="editor-body bg-checker">
+                <div class=move || format!("editor-body bg-{}", bg.get())>
                     <div class="editor-canvas-wrap">
                         <canvas node_ref=canvas_ref class="editor-canvas"
                             class:cursor-crop=move || tool.get() == "crop"
                             on:pointerdown=on_pointer_down
                             on:pointermove=on_pointer_move
                             on:pointerup=stop_drag
-                            on:pointerleave=move |ev| { stop_drag(ev); cursor_pos.set(None); hover_rgba.set(None); }/>
+                            on:pointercancel=stop_drag
+                            on:pointerleave=move |_| {
+                                if !dragging.get_untracked() {
+                                    cursor_pos.set(None);
+                                    hover_rgba.set(None);
+                                }
+                            }/>
                         <div class="crop-overlay" class:hidden=move || crop_rect.get().is_none()
                             style=move || {
                                 let (w, h) = dims.get();

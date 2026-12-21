@@ -2638,6 +2638,7 @@ fn App() -> impl IntoView {
             <editor::InputEditorModal
                 open=editor_open
                 source_url=original_url
+                bg=preview_modal_bg
                 on_apply=Callback::new(move |(blob, url): (web_sys::Blob, String)| {
                     if let Some(old) = original_url.get_untracked() {
                         let _ = web_sys::Url::revoke_object_url(&old);
