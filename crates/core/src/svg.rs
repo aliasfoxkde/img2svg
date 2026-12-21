@@ -1049,6 +1049,32 @@ mod tests {
     }
 
     #[test]
+    fn replace_attribute_handles_missing_and_unterminated_attributes() {
+        assert_eq!(replace_attribute("<path/>", "fill", "#fff"), "<path/>");
+        assert_eq!(
+            replace_attribute(r##"<path fill=""##, "fill", "#fff"),
+            r##"<path fill=""##
+        );
+        assert_eq!(
+            replace_attribute(r##"<path fill="#000"/>"##, "fill", "#fff"),
+            r##"<path fill="#fff"/>"##
+        );
+    }
+
+    #[test]
+    fn limit_fills_keeps_documents_that_already_fit() {
+        let svg = r##"<svg><path d="M0 0 L1 1" fill="#ff0000"/></svg>"##;
+        assert_eq!(limit_fills(svg, 4), svg);
+        assert_eq!(limit_fills(svg, 0), svg);
+    }
+
+    #[test]
+    fn transforms_cubic_segments() {
+        let out = transform_path_data("M0 0 C1 1 2 2 3 3", [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]).unwrap();
+        assert!(out.contains("C1 1 2 2 3 3"));
+    }
+
+    #[test]
     fn attribute_rewrites_stay_well_formed() {
         let svg = r##"<svg><path d="M0 0 L10 0 L10 10 Z" fill="#ff0000"/><path d="M1 1 L5 1 L5 5 Z" fill="#ff0001"/><path d="M2 2 L9 2 L9 9 Z" fill="#00ff00"/></svg>"##;
         for output in [

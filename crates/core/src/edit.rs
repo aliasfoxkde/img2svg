@@ -190,6 +190,34 @@ mod tests {
     }
 
     #[test]
+    fn hue_rotation_covers_every_sector() {
+        for hue in [0, 60, 120, 180, 240, 300, 350] {
+            let layers = vec![LayerEdit {
+                original: [255, 0, 0],
+                color: [255, 0, 0],
+                visible: true,
+            }];
+            let adjustments = Adjustments {
+                hue,
+                ..Adjustments::default()
+            };
+            assert!(apply_edits(SVG, &layers, &adjustments).contains("<path"));
+        }
+    }
+
+    #[test]
+    fn a_path_without_fill_gets_one() {
+        let svg = r##"<svg><path d="M0 0 L1 1"/></svg>"##;
+        let layers = vec![LayerEdit {
+            original: [0, 0, 0],
+            color: [10, 20, 30],
+            visible: true,
+        }];
+        let edited = apply_edits(svg, &layers, &Adjustments::default());
+        assert!(edited.contains("fill=\"#0a141e\""));
+    }
+
+    #[test]
     fn hidden_layers_are_marked_not_painted() {
         let layers = vec![LayerEdit {
             original: [255, 0, 0],

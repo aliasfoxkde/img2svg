@@ -23,3 +23,24 @@ pub use trace::{trace, vectorize, Traced};
 pub fn vectorize_bytes(bytes: &[u8], settings: &Settings) -> Result<Traced> {
     vectorize(decode(bytes)?, settings)
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::settings::Settings;
+
+    #[test]
+    fn vectorize_bytes_decodes_and_traces() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" viewBox="0 0 8 8"><path d="M0 0 L8 0 L8 8 L0 8 Z" fill="#ff0000"/></svg>"##;
+        let png = crate::raster::encode(svg, crate::export::ExportFormat::Png, 1).unwrap();
+        let traced = super::vectorize_bytes(
+            &png,
+            &Settings {
+                quantize_k: 4,
+                resolution: 8,
+                ..Settings::default()
+            },
+        )
+        .unwrap();
+        assert!(!traced.svg.is_empty());
+    }
+}

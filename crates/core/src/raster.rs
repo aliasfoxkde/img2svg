@@ -123,4 +123,10 @@ mod tests {
         let image = rasterize(SVG, 1).unwrap();
         assert_eq!((image.width, image.height), (8, 6));
     }
+
+    #[test]
+    fn non_raster_formats_are_rejected_by_the_raster_encoder() {
+        let error = encode(SVG, crate::export::ExportFormat::Svg, 1).unwrap_err();
+        assert!(matches!(error, Error::UnsupportedFormat(_)));
+    }
 }
