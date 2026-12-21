@@ -74,3 +74,16 @@
 ### 8. Release
 
 - Final full-suite run, deploy to both hosts, publish the GitHub release.
+
+## Progress
+
+- All 12 tracked tasks are complete; every change is committed on `main` and deployed.
+- Gates: rustfmt clean, clippy clean with `-D warnings`, 55 Rust tests, 6 JS tests, `cargo audit`
+  with zero vulnerabilities, `npm audit` (the legacy `phin` advisory needs a breaking `potrace`
+  upgrade).
+- Coverage of `crates/core`: 86.16% (`cargo tarpaulin`). The rest is error branches in
+  `export.rs`, `svg.rs`, `preprocess.rs` and `raster.rs`.
+- Accessibility audited (landmarks, labels, contrast in both themes): WCAG 2.1 AA where
+  feasible; full AAA was not verified.
+- GitForge was not run locally: no runner is configured on this host, so the workflows are
+  validated by the real GitHub Actions runs instead.
