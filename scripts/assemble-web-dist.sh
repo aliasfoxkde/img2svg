@@ -75,15 +75,19 @@ cat > "$DIST/index.html" <<'HTML'
     };
     // The worker runs the same wasm instance (main() no-ops without a window),
     // so tracing leaves the UI thread without a second download.
-    const glue = Array.from(document.scripts)
+    const bootstrap = Array.from(document.scripts)
       .map((script) => script.textContent)
-      .join("\n")
-      .match(/from\s+['"]([^'"]*img2svg-web[^'"]*\.js)['"]/)?.[1];
+      .join("\n");
+    const glue = bootstrap.match(/from\s+['"]([^'"]*img2svg-web[^'"]*\.js)['"]/)?.[1];
+    const wasmFile = bootstrap.match(/module_or_path:\s*['"]([^'"]+\.wasm)['"]/)?.[1];
     if (glue) {
       const glueUrl = new URL(glue, location.href).href;
+      const wasmArg = wasmFile
+        ? `{ module_or_path: ${JSON.stringify(new URL(wasmFile, location.href).href)} }`
+        : "";
       const potraceUrl = new URL("./vendor/potrace-wasm.js", location.href).href;
       const source = `import init, { trace_image } from ${JSON.stringify(glueUrl)};
-const ready = init();
+const ready = init(${wasmArg});
 let potraceModule = null;
 self.potraceMask = async (bytes, width, height, options) => {
   potraceModule ??= import(${JSON.stringify(potraceUrl)}).then(async (module) => {
