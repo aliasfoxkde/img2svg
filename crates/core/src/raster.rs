@@ -113,4 +113,14 @@ mod tests {
         let error = rasterize(SVG, 2000).unwrap_err();
         assert!(matches!(error, Error::ExportTooLarge));
     }
+
+    #[test]
+    fn encodes_tiff_and_avif_rasters() {
+        let tiff = encode(SVG, crate::export::ExportFormat::Tiff, 1).unwrap();
+        assert!(tiff.starts_with(b"II") || tiff.starts_with(b"MM"));
+        let avif = encode(SVG, crate::export::ExportFormat::Avif, 1).unwrap();
+        assert_eq!(&avif[4..8], b"ftyp");
+        let image = rasterize(SVG, 1).unwrap();
+        assert_eq!((image.width, image.height), (8, 6));
+    }
 }

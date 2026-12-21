@@ -859,6 +859,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rejects_incomplete_commands_and_reads_empty_input() {
+        assert_eq!(parse_path("").unwrap(), Vec::new());
+        assert!(parse_path("M 1").is_err());
+    }
+
+    #[test]
+    fn parses_short_hex_and_rgb_colors() {
+        assert_eq!(parse_color("#f00"), Some([255, 0, 0]));
+        assert_eq!(parse_color("rgb(10, 20, 30)"), Some([10, 20, 30]));
+        assert_eq!(parse_color("none"), None);
+        assert_eq!(parse_color("#xyz"), None);
+    }
+
+    #[test]
+    fn formats_edge_numbers() {
+        assert_eq!(format_number(-0.0001), "0");
+        assert_eq!(format_number(1.2300), "1.23");
+        assert_eq!(format_number(-2.5), "-2.5");
+    }
+
+    #[test]
     fn parses_absolute_and_relative_commands() {
         let segments = parse_path("M10 10 h 5 v 5 l -5 0 z").unwrap();
         assert_eq!(segments[0], Segment::Move { x: 10.0, y: 10.0 });
