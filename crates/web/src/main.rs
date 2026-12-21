@@ -1964,6 +1964,27 @@ fn App() -> impl IntoView {
                             </button>
                             <button class="btn" on:click=move |_| download("svgz")>"SVGZ"</button>
                             <button class="btn" on:click=move |_| download("zip")>"ZIP"</button>
+                            <button id="openFireCraft" class="btn firecraft-btn" type="button"
+                                on:click=move |_| {
+                                    let Some(svg) = svg_text.get_untracked() else {
+                                        return;
+                                    };
+                                    let name = {
+                                        let raw = source_name.get_untracked();
+                                        if raw.trim().is_empty() {
+                                            "img2svg-output.svg".to_string()
+                                        } else {
+                                            format!("{}.svg", raw.split('·').next().unwrap_or(&raw).trim())
+                                        }
+                                    };
+                                    match open_in_firecraft(&svg, &name) {
+                                        Ok(()) => status.set(("Opening in FireCraft…".to_string(), false)),
+                                        Err(msg) => status.set((msg, true)),
+                                    }
+                                }>
+                                <svg class="btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M13 2s4 3.6 4 8.2a4.8 4.8 0 0 1-1.3 3.3c.9-.7 1.3-1.8 1.3-2.9 1.6 1.5 2.5 3.6 2.5 5.4A7.5 7.5 0 0 1 12 23a7.5 7.5 0 0 1-7.5-7.2c0-3.4 2.2-6 4.7-8.2-.1 1.4.4 2.7 1.2 3.5C10.1 8 11.1 4.6 13 2Z"/></svg>
+                                "Open in FireCraft"
+                            </button>
                         </div>
                         <section class="export-section">
                             <h3>"Other export formats"</h3>
@@ -2523,6 +2544,96 @@ fn App() -> impl IntoView {
             </footer>
         </div>
     }
+}
+
+/// Open the current SVG output in FireCraft Web using the version-1
+/// `window.postMessage` handshake (`firecraft:ready` → `firecraft:import` → `firecraft:imported`).
+fn open_in_firecraft(svg: &str, name: &str) -> Result<(), String> {
+    const FIRECRAFT_URL: &str = "https://aliasfoxkde.github.io/FireCraft/app/#import=postmessage";
+    const FIRECRAFT_ORIGIN: &str = "https://aliasfoxkde.github.io";
+
+    let win = window();
+    let target = win
+        .open_with_url_and_target(FIRECRAFT_URL, "_blank")
+        .ok()
+        .flatten()
+        .ok_or_else(|| {
+            "Popup blocked — allow popups for this site or download the SVG to open in FireCraft."
+                .to_string()
+        })?;
+
+    type MessageListenerSlot = Rc<RefCell<Option<Closure<dyn Fn(web_sys::MessageEvent)>>>>;
+
+    let svg_owned = svg.to_string();
+    let name_owned = name.to_string();
+    let target_val: JsValue = target.clone().into();
+    let holder: MessageListenerSlot = Rc::new(RefCell::new(None));
+    let holder_for_cb = holder.clone();
+    let holder_for_timeout = holder.clone();
+    let win_for_cb = win.clone();
+    let win_for_timeout = win.clone();
+
+    let cb = Closure::<dyn Fn(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
+        if event.origin() != FIRECRAFT_ORIGIN {
+            return;
+        }
+        let source = js_sys::Reflect::get(&event, &JsValue::from_str("source"))
+            .unwrap_or(JsValue::UNDEFINED);
+        if !js_sys::Object::is(&source, &target_val) {
+            return;
+        }
+        let data = event.data();
+        let kind = js_sys::Reflect::get(&data, &JsValue::from_str("type"))
+            .ok()
+            .and_then(|v| v.as_string())
+            .unwrap_or_default();
+        if kind == "firecraft:ready" {
+            let payload = js_sys::Object::new();
+            let _ = js_sys::Reflect::set(
+                &payload,
+                &JsValue::from_str("type"),
+                &JsValue::from_str("firecraft:import"),
+            );
+            let _ = js_sys::Reflect::set(
+                &payload,
+                &JsValue::from_str("version"),
+                &JsValue::from_f64(1.0),
+            );
+            let _ = js_sys::Reflect::set(
+                &payload,
+                &JsValue::from_str("name"),
+                &JsValue::from_str(&name_owned),
+            );
+            let _ = js_sys::Reflect::set(
+                &payload,
+                &JsValue::from_str("data"),
+                &JsValue::from_str(&svg_owned),
+            );
+            let _ = target.post_message(&payload, FIRECRAFT_ORIGIN);
+        } else if kind == "firecraft:imported" {
+            if let Some(listener) = holder_for_cb.borrow_mut().take() {
+                let _ = win_for_cb.remove_event_listener_with_callback(
+                    "message",
+                    listener.as_ref().unchecked_ref(),
+                );
+            }
+        }
+    });
+
+    win.add_event_listener_with_callback("message", cb.as_ref().unchecked_ref())
+        .map_err(|_| "Could not attach message listener for FireCraft.".to_string())?;
+    *holder.borrow_mut() = Some(cb);
+
+    let cleanup = Closure::once_into_js(move || {
+        if let Some(listener) = holder_for_timeout.borrow_mut().take() {
+            let _ = win_for_timeout
+                .remove_event_listener_with_callback("message", listener.as_ref().unchecked_ref());
+        }
+    });
+    let _ =
+        win.set_timeout_with_callback_and_timeout_and_arguments_0(cleanup.unchecked_ref(), 60_000);
+
+    Ok(())
 }
 
 /// `YYYYMMDD_mmss` from the local clock, for export file names.

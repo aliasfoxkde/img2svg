@@ -1837,6 +1837,25 @@ html:not(.dark) .control label span { color: #18181b; }
 html:not(.dark) .drop strong { color: #18181b; }
 html:not(.dark) .drop small { color: #52525b; }
 
+.firecraft-btn {
+  border-color: #f9731666;
+  color: #fdba74;
+  background: linear-gradient(135deg, #f973161f, #7c3aed1a);
+}
+
+.firecraft-btn:hover:not(:disabled) {
+  border-color: #f97316cc;
+  color: #fff;
+  background: linear-gradient(135deg, #f973163d, #7c3aed2a);
+  box-shadow: inset 0 1px 0 #ffffff2a, 0 0 20px #f9731645, 0 6px 14px #00000044;
+}
+
+html:not(.dark) .firecraft-btn {
+  border-color: #ea580c55;
+  color: #c2410c;
+  background: #fff7ed;
+}
+
 /* Light theme overrides for refreshed chrome */
 html:not(.dark) body {
   background:
