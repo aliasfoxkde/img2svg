@@ -11,6 +11,44 @@ pub struct Traced {
     pub path_count: usize,
 }
 
+/// Pick an RGB sentinel color farthest from every color in `palette` so
+/// VTracer does not trace transparent `[0, 0, 0, 0]` background pixels as
+/// solid `#000000` borders around shapes.
+fn transparent_sentinel(palette: &[[u8; 3]]) -> [u8; 3] {
+    const CANDIDATES: [[u8; 3]; 8] = [
+        [255, 0, 255],
+        [0, 255, 255],
+        [255, 255, 0],
+        [255, 0, 0],
+        [0, 255, 0],
+        [0, 0, 255],
+        [255, 255, 255],
+        [0, 0, 0],
+    ];
+    CANDIDATES
+        .into_iter()
+        .max_by_key(|candidate| {
+            palette
+                .iter()
+                .map(|color| {
+                    let dr = candidate[0] as i32 - color[0] as i32;
+                    let dg = candidate[1] as i32 - color[1] as i32;
+                    let db = candidate[2] as i32 - color[2] as i32;
+                    (dr * dr + dg * dg + db * db) as u32
+                })
+                .min()
+                .unwrap_or(u32::MAX)
+        })
+        .unwrap_or([255, 0, 255])
+}
+
+fn color_distance_sq(a: [u8; 3], b: [u8; 3]) -> u32 {
+    let dr = a[0] as i32 - b[0] as i32;
+    let dg = a[1] as i32 - b[1] as i32;
+    let db = a[2] as i32 - b[2] as i32;
+    (dr * dr + dg * dg + db * db) as u32
+}
+
 /// Run VTracer over a prepared image and normalize the result into a
 /// standalone SVG document with a viewBox and absolute path coordinates.
 pub fn trace(prepared: Prepared, settings: &Settings) -> Result<Traced> {
@@ -26,8 +64,27 @@ pub fn trace(prepared: Prepared, settings: &Settings) -> Result<Traced> {
             path_count: 1,
         });
     }
+    let has_transparency = prepared
+        .image
+        .data
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .any(|p| p[3] < 16);
+    let sentinel = has_transparency.then(|| transparent_sentinel(&prepared.palette));
+    let mut pixels = prepared.image.data;
+    if let Some(key) = sentinel {
+        for pixel in pixels.as_chunks_mut::<4>().0 {
+            if pixel[3] < 16 {
+                pixel[0] = key[0];
+                pixel[1] = key[1];
+                pixel[2] = key[2];
+                pixel[3] = 255;
+            }
+        }
+    }
     let color_image = ColorImage {
-        pixels: prepared.image.data,
+        pixels,
         width,
         height,
     };
@@ -49,11 +106,16 @@ pub fn trace(prepared: Prepared, settings: &Settings) -> Result<Traced> {
     let mut body = String::new();
     let mut path_count = 0;
     for path in traced.paths {
+        let color = path.color;
+        if let Some(key) = sentinel {
+            if color_distance_sq([color.r, color.g, color.b], key) <= 48 {
+                continue;
+            }
+        }
         let (data, offset) =
             path.path
                 .to_svg_string(true, visioncortex::PointF64::new(0.0, 0.0), Some(2));
         let data = offset_path_data(&data, offset.x, offset.y)?;
-        let color = path.color;
         body.push_str(&format!(
             "<path d=\"{data}\" fill=\"#{:02x}{:02x}{:02x}\"/>",
             color.r, color.g, color.b
@@ -147,5 +209,24 @@ mod tests {
         )
         .unwrap();
         assert!(traced.svg.contains("<path d="));
+    }
+
+    #[test]
+    fn vtracer_does_not_turn_removed_background_into_black_border() {
+        let traced = vectorize(
+            square(),
+            &Settings {
+                remove_background: true,
+                quantize_k: 2,
+                ..Settings::default()
+            },
+        )
+        .unwrap();
+        assert!(
+            !traced.svg.contains("#000000"),
+            "removed background leaked as black fill: {}",
+            traced.svg
+        );
+        assert!(traced.svg.contains("#dc1414"));
     }
 }
