@@ -137,10 +137,10 @@
     "file": "sketch/flower-sketch.jpg",
     "name": "Flower sketch",
     "category": "Sketch",
-    "description": "Loose pencil strokes. VTracer with a balanced palette and background removal keeps the linework soft.",
+    "description": "Loose pencil strokes. VTracer with a vivid palette and background removal keeps the linework soft.",
     "source": "Added to the sample folder by the user.",
     "license": "User-provided; license not recorded here.",
-    "settings": { "quantize_k": 8, "resolution": 500, "smoothing": 1, "simplify": 2, "cleanup": 1, "palette_mode": "balanced", "remove_background": true, "monochrome": false, "tracer": "vtracer" }
+    "settings": { "quantize_k": 16, "resolution": 900, "smoothing": 1, "simplify": 1, "cleanup": 1, "palette_mode": "vivid", "remove_background": true, "monochrome": false, "tracer": "vtracer" }
   },
   {
     "id": "lion-sketch",
