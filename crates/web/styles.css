@@ -1160,7 +1160,7 @@ html:not(.dark) .drop.over { border-color: #d97706; background: #fff7ed; }
 html:not(.dark) .preset { background: #f2efe9; color: #44403c; border-color: #00000014; }
 html:not(.dark) .preset.active { background: #1c1917; color: #fafaf9; }
 html:not(.dark) .btn { background: #f2efe9; color: #292524; border-color: #00000014; }
-html:not(.dark) .btn.primary { background: #854d0e; color: #fff; border-color: #854d0e; }
+html:not(.dark) .btn.primary { background: #78350f; color: #fff; border-color: #78350f; }
 html:not(.dark) .advanced { border-color: #00000014; }
 html:not(.dark) .empty,
 html:not(.dark) .note,
@@ -2052,7 +2052,7 @@ html:not(.dark) .preset { background: #f4f3f7; border-color: #00000014; color: #
 html:not(.dark) .preset.active { background: #fff7ed; border-color: #d97706; color: #9a3412; box-shadow: 0 2px 10px #f59e0b22; }
 html:not(.dark) .btn { background: #f4f3f7; border-color: #00000014; color: #27272a; }
 html:not(.dark) .btn:hover:not(:disabled) { background: #e7e5e4; color: #18181b; }
-html:not(.dark) .primary { background: #854d0e; color: #fff; border-color: #854d0e; box-shadow: 0 4px 14px #854d0e33; }
+html:not(.dark) .primary { background: #78350f; color: #fff; border-color: #78350f; box-shadow: 0 4px 14px #78350f33; }
 html:not(.dark) .advanced { background: #faf9fc; border-color: #00000014; }
 html:not(.dark) .advanced summary { color: #27272a; }
 html:not(.dark) .export-tile { background: #f4f3f7; border-color: #00000014; color: #27272a; }
