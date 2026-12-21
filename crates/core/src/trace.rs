@@ -50,6 +50,21 @@ fn color_distance_sq(a: [u8; 3], b: [u8; 3]) -> u32 {
     (dr * dr + dg * dg + db * db) as u32
 }
 
+fn is_sentinel_color(color: [u8; 3], sentinel: [u8; 3], palette: &[[u8; 3]]) -> bool {
+    let sentinel_dist = color_distance_sq(color, sentinel);
+    if sentinel_dist <= 48 {
+        return true;
+    }
+    let nearest_palette_dist = palette
+        .iter()
+        .map(|candidate| color_distance_sq(color, *candidate))
+        .min()
+        .unwrap_or(u32::MAX);
+    // Drop drifted sentinel edge artifacts before nearest-palette snapping
+    // can turn them into dark border outlines.
+    sentinel_dist <= 48 * 48 && sentinel_dist < nearest_palette_dist
+}
+
 fn nearest_palette_color(color: [u8; 3], palette: &[[u8; 3]]) -> [u8; 3] {
     palette
         .iter()
@@ -153,7 +168,7 @@ pub fn trace(prepared: Prepared, settings: &Settings) -> Result<Traced> {
     for shape in doc.shapes {
         let color = shape.paint.color();
         if let Some(key) = sentinel {
-            if color_distance_sq([color.r, color.g, color.b], key) <= 48 {
+            if is_sentinel_color([color.r, color.g, color.b], key, &prepared.palette) {
                 continue;
             }
         }
@@ -288,5 +303,19 @@ mod tests {
             [206, 217, 194]
         );
         assert_eq!(nearest_palette_color([22, 18, 28], &palette), [16, 16, 24]);
+    }
+
+    #[test]
+    fn sentinel_rejection_drops_drifted_edge_colors_closer_to_key_than_palette() {
+        let palette = [[21u8, 43, 72], [241, 195, 109], [228, 126, 101]];
+        let key = transparent_sentinel(&palette);
+        let drifted = [
+            key[0].saturating_sub(16),
+            key[1].saturating_add(14),
+            key[2].saturating_sub(16),
+        ];
+        assert!(is_sentinel_color(drifted, key, &palette));
+        assert!(!is_sentinel_color([21, 43, 72], key, &palette));
+        assert!(!is_sentinel_color([241, 195, 109], key, &palette));
     }
 }
