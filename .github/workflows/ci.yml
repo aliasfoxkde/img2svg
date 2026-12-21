@@ -12,41 +12,48 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   rust:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
         with:
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy (native crates)
-        run: cargo clippy -p img2svg-core -p img2svg-server --all-targets -- -D warnings
+        run: cargo clippy --locked -p img2svg-core -p img2svg-server --all-targets -- -D warnings
       - name: Clippy (web)
-        run: cargo clippy -p img2svg-web --target wasm32-unknown-unknown -- -D warnings
+        run: cargo clippy --locked -p img2svg-web --target wasm32-unknown-unknown -- -D warnings
       - name: Tests
-        run: cargo test -p img2svg-core -p img2svg-server
+        run: cargo test --locked -p img2svg-core -p img2svg-server
+      - name: Web unit tests
+        run: cargo test --locked -p img2svg-web --bin img2svg-web
+      - name: Release WASM build
+        run: cargo build --locked -p img2svg-web --target wasm32-unknown-unknown --release
 
   security:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@cargo-audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
+      - uses: taiki-e/install-action@3dcb9a8bea4012ad31c13ae446ff112f9f537e36 # cargo-audit
       - name: Rust advisories
         run: cargo audit
       - name: Node advisories
-        run: npm audit --omit=dev || true
+        run: npm audit --omit=dev
 
   javascript:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
           cache: npm
@@ -56,3 +63,5 @@ jobs:
           for f in server.mjs site/app.js site/sw.js engine/*.mjs scripts/*.mjs; do node --check "$f"; done
       - name: Tests
         run: npm test
+      - name: Production dependency audit
+        run: npm audit --omit=dev

@@ -17,7 +17,8 @@ file / blob
 - `crates/core`: all engine logic, no DOM. `preprocess` (resize, palette, layers, background),
   `gradient`, `trace` (entry point and VTracer), `svg` (path parsing, transforms, cleanup),
   `edit` (layer and color edits), `raster` (rasterization for raster exports), `export`
-  (format writers), `settings` and `auto` (types and per-image detection).
+  (format writers), `settings` and `auto` (types and per-image detection), and
+  `vector_polish` (reversible, exact-only cleanup; advanced curve fitting remains gated).
 - `crates/web`: the Leptos CSR app. Browser-only concerns live here: decoding through
   canvas, the tracing Web Worker, history in localStorage, downloads, and the UI.
 - `crates/server`: axum API over the same engine for the legacy dashboard.

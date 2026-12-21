@@ -290,7 +290,7 @@ The agent must update this table as tasks are completed. A task is not complete 
 |---|---|---|
 | VP-000–002 | In progress | Baseline recorded in `VALIDATION.md`; corpus and metrics are still outstanding. |
 | VP-100–103 | In progress | SVG arc parsing now converts arcs to cubic segments; parser/fill/measurement acceptance suite remains outstanding. |
-| VP-200–209 | Not started | |
+| VP-200–209 | In progress | `crates/core/src/vector_polish.rs` now contains an Off/Conservative deterministic exact-segment pass and report; curve fitting, topology analysis, region adjacency and corpus proof remain outstanding. |
 | VP-300–306 | In progress | Lossless URL builder, copy payloads, QR preview/download and responsive grid are underway; disclosure grouping and browser/accessibility validation remain outstanding. |
 | VP-400–402 | Not started | |
 | VP-500–502 | Not started | |

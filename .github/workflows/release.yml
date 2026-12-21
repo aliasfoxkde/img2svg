@@ -11,10 +11,32 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Install pinned Trunk
+        run: |
+          curl -sSfL https://github.com/trunk-rs/trunk/releases/download/v0.22.3/trunk-x86_64-unknown-linux-gnu.tar.gz -o /tmp/trunk.tar.gz
+          echo "755255661b7742c87dcf7f966d71c5b0b36cc45ab937305f3a5d297c46f5e797  /tmp/trunk.tar.gz" | sha256sum --check -
+          tar -xzf /tmp/trunk.tar.gz -C /tmp
+          sudo mv /tmp/trunk /usr/local/bin/
+      - name: Build release site
+        working-directory: crates/web
+        run: trunk build --release --public-url ./
+      - name: Package release artifact
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          cd crates/web/dist
+          zip -qr "../../../img2svg-web-${RELEASE_TAG}.zip" .
+          cd ../../..
+          sha256sum "img2svg-web-${RELEASE_TAG}.zip" > "img2svg-web-${RELEASE_TAG}.zip.sha256"
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --generate-notes --verify-tag
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: gh release create "$RELEASE_TAG" --generate-notes --verify-tag "img2svg-web-${RELEASE_TAG}.zip" "img2svg-web-${RELEASE_TAG}.zip.sha256"

@@ -4,6 +4,8 @@ Work on branch `feat/vector-polish-and-share-workflow`. Open a PR against `main`
 
 ## Mission
 
+The broader repository quality, coverage, accessibility, CI/CD and tooling audit is tracked in [REPOSITORY-QUALITY-ROADMAP.md](REPOSITORY-QUALITY-ROADMAP.md). Keep its findings visible while finishing this initiative.
+
 Implement the full plan in this directory. The goal is cleaner, human-quality editable SVG geometry plus the specified compact export/share UI. Read, in order:
 
 1. [FINAL-AUDIT.md](FINAL-AUDIT.md) — final critique, confirmed code findings, QR/share design decisions, constraints and workstream dependencies.
