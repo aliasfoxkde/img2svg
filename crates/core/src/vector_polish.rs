@@ -234,4 +234,88 @@ mod tests {
         assert_eq!(result, source);
         assert_eq!(report.paths_skipped, 1);
     }
+
+    #[test]
+    fn unchanged_curve_path_is_reported_without_rewriting() {
+        let source = "<svg><path d=\"M0 0C0 5 5 5 5 0\"/></svg>";
+        let (result, report) = polish_svg(
+            source,
+            PolishOptions {
+                profile: PolishProfile::Conservative,
+            },
+        );
+        assert_eq!(result, source);
+        assert_eq!(report.paths_seen, 1);
+        assert_eq!(report.segments_before, report.segments_after);
+        assert!(!report.geometry_changed);
+    }
+
+    #[test]
+    fn a_curved_cubic_is_preserved_when_redundant_lines_are_removed() {
+        let segments = [
+            Segment::Move { x: 0.0, y: 0.0 },
+            Segment::Line { x: 1.0, y: 0.0 },
+            Segment::Line { x: 2.0, y: 0.0 },
+            Segment::Cubic {
+                x1: 2.0,
+                y1: 5.0,
+                x2: 5.0,
+                y2: 5.0,
+                x: 5.0,
+                y: 0.0,
+            },
+            Segment::Close,
+        ];
+        let polished = simplify_exact(&segments);
+        assert_eq!(
+            polished,
+            vec![
+                Segment::Move { x: 0.0, y: 0.0 },
+                Segment::Line { x: 2.0, y: 0.0 },
+                segments[3],
+                Segment::Close,
+            ]
+        );
+        assert!(serialize(&polished).contains("C2 5 5 5 5 0"));
+    }
+
+    #[test]
+    fn degenerate_cubic_and_point_cases_keep_only_exact_geometry() {
+        let origin = (0.0, 0.0);
+        assert!(exact_monotone_line(origin, origin, origin, origin));
+        assert!(!exact_monotone_line(origin, (0.0, 1.0), origin, origin));
+        assert!(!exact_monotone_line(
+            origin,
+            (2.0, 0.0),
+            (1.0, 0.0),
+            (3.0, 0.0)
+        ));
+        assert!(!exact_monotone_line(
+            origin,
+            (1.0, 1.0),
+            (2.0, 2.0),
+            (3.0, 0.0)
+        ));
+
+        let mut output = Vec::new();
+        append_line(&mut output, origin, origin);
+        assert!(output.is_empty());
+        assert_eq!(endpoint_before(&[Segment::Close], 1), origin);
+    }
+
+    #[test]
+    fn append_line_replaces_a_forward_collinear_line() {
+        let mut output = vec![
+            Segment::Move { x: 0.0, y: 0.0 },
+            Segment::Line { x: 1.0, y: 0.0 },
+        ];
+        append_line(&mut output, (1.0, 0.0), (2.0, 0.0));
+        assert_eq!(
+            output,
+            vec![
+                Segment::Move { x: 0.0, y: 0.0 },
+                Segment::Line { x: 2.0, y: 0.0 },
+            ]
+        );
+    }
 }

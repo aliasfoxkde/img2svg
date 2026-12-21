@@ -227,6 +227,14 @@ mod tests {
                 limit_bytes: MAX_SHARE_LINK_BYTES,
             })
         );
+        assert_eq!(
+            FireCraftUrlError::DirectLinkTooLarge {
+                size_bytes: MAX_SHARE_LINK_BYTES + 1,
+                limit_bytes: MAX_SHARE_LINK_BYTES,
+            }
+            .to_string(),
+            "SVG is 488 KB (over the 488 KB direct-link limit). Use Open in FireCraft or Download SVG."
+        );
     }
 
     #[test]
@@ -249,5 +257,13 @@ mod tests {
         assert!(a.contains("shape-rendering=\"crispEdges\""));
         assert!(a.contains("viewBox=\"0 0 "));
         assert!(a.contains("M4 4h1v1h-1z"));
+    }
+
+    #[test]
+    fn qr_capacity_errors_are_clear() {
+        let too_large = "x".repeat(8_000);
+        assert!(qr_svg_for_url(&too_large)
+            .unwrap_err()
+            .contains("too large for one QR code"));
     }
 }

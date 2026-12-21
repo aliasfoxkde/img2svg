@@ -1590,7 +1590,7 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #a8a29e; backgroun
 .share-disclosure { position: relative; width: auto; border: 0; padding: 0; text-align: left; }
 .share-trigger { display: inline-flex; cursor: pointer; }
 .share-row { position: absolute; top: calc(100% + 8px); right: 0; z-index: 50; display: flex; width: min(92vw, 410px); flex-wrap: wrap; justify-content: flex-start; gap: 7px; padding: 12px; border: 1px solid #ffffff24; border-radius: 12px; background: #111827; box-shadow: 0 14px 36px #0007; }
-.share-group-heading { flex: 0 0 100%; color: #94a3b8; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-align: left; text-transform: uppercase; }
+.share-group-heading { flex: 0 0 100%; color: #a1aab9; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-align: left; text-transform: uppercase; }
 .share-copy-heading { order: -1; }
 .share-share-heading { order: 3; }
 .share-firecraft-heading { order: 6; }
@@ -2047,17 +2047,20 @@ html:not(.dark) .card { background: #ffffff; border-color: #00000014; box-shadow
 html:not(.dark) .card-sub { color: #52525b; }
 html:not(.dark) .card-icon { color: #5b21b6; background: #ede9fe; border-color: #c4b5fd; }
 html:not(.dark) .drop { background: #faf9fc; border-color: #0000001f; }
-html:not(.dark) .preset-label { color: #b45309; }
+html:not(.dark) .preset-label { color: #854d0e; }
 html:not(.dark) .preset { background: #f4f3f7; border-color: #00000014; color: #27272a; }
 html:not(.dark) .preset.active { background: #fff7ed; border-color: #d97706; color: #9a3412; box-shadow: 0 2px 10px #f59e0b22; }
 html:not(.dark) .btn { background: #f4f3f7; border-color: #00000014; color: #27272a; }
-html:not(.dark) .primary { background: linear-gradient(135deg, #ea580c, #d97706); color: #fff; border-color: #c2410c; box-shadow: 0 4px 14px #ea580c33; }
+html:not(.dark) .btn:hover:not(:disabled) { background: #e7e5e4; color: #18181b; }
+html:not(.dark) .primary { background: #854d0e; color: #fff; border-color: #854d0e; box-shadow: 0 4px 14px #854d0e33; }
 html:not(.dark) .advanced { background: #faf9fc; border-color: #00000014; }
 html:not(.dark) .advanced summary { color: #27272a; }
 html:not(.dark) .export-tile { background: #f4f3f7; border-color: #00000014; color: #27272a; }
 html:not(.dark) .app-footer { border-top-color: #00000014; color: #52525b; }
 html:not(.dark) .footer-brand strong { color: #18181b; }
 html:not(.dark) .footer-links a { color: #52525b; }
+html:not(.dark) .estimate { color: #475569; }
+html:not(.dark) .status-ok { color: #166534; }
 
 /* Input image editor modal */
 .editor-modal {

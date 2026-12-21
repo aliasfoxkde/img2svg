@@ -27,8 +27,8 @@ Do not merge based on unit tests alone.
 
 ### Implementation checks
 
-- `cargo test --locked -p img2svg-core -p img2svg-server`: **120 passed**, 1 ignored benchmark, 0 failed on 2026-12-21. This includes arc parsing, a 1,001-sample unit-circle radial-error test (<0.00028 units), and the exact-only Vector Polish tests.
-- `cargo test --locked -p img2svg-web --bin img2svg-web`: **5 passed**, 0 failed on 2026-12-21. Tests cover lossless URL construction/Unicode filename encoding, exact 500,000-byte direct-link boundary and typed over-limit failure, CSS/HTML embedding, safe filenames, and deterministic QR SVG with a four-module quiet zone.
+- `cargo test --locked -p img2svg-core -p img2svg-server`: **124 passed**, 1 ignored benchmark, 0 failed on 2026-12-21. This includes arc parsing, a 1,001-sample unit-circle radial-error test (<0.00028 units), and the exact-only Vector Polish tests.
+- `cargo test --locked -p img2svg-web --bin img2svg-web`: **6 passed**, 0 failed on 2026-12-21. Tests cover lossless URL construction/Unicode filename encoding, exact 500,000-byte direct-link boundary and typed over-limit failure, CSS/HTML embedding, safe filenames, deterministic QR SVG with a four-module quiet zone, and QR capacity errors.
 - `cargo check --locked -p img2svg-web --target wasm32-unknown-unknown`: passed on 2026-12-21 after the share-module extraction and secure-context fallback.
 - `cargo build --locked -p img2svg-web --target wasm32-unknown-unknown --release`: passed on 2026-12-21.
 - `cargo check -p img2svg-web --target wasm32-unknown-unknown`: passed with `qrcodegen 1.8.0` and the first share/QR integration.
@@ -38,7 +38,7 @@ Do not merge based on unit tests alone.
 - `cargo fmt --all` and `git diff --check` passed after the latest edits.
 - The first web native test rerun found that the extracted QR canvas module needed `wasm_bindgen::JsCast`; the import was fixed and all five web tests now pass.
 - Not yet run: Clippy, browser/UI and QR scanner checks, FireCraft import integration, visual corpus review and performance profiling. Vector Polish curve fitting, topology analysis, corpus and metrics remain incomplete.
-- A Playwright browser suite was added for upload-to-share flow, copy payloads, QR PNG decode back to the exact FireCraft URL, AAA axe tags, no external requests, and 390 px overflow. It has not run yet. A local Trunk attempt was stopped because the Cargo admission wrapper saw its own Trunk parent as an active build and waited on itself; the guard was not bypassed. A direct release WASM Cargo build is queued, and the hosted CI job uses Trunk outside that local harness restriction.
+- Hosted Playwright ran the real upload-to-share path and correctly failed the initial full-page AAA scan on contrast findings in preset/trace/status/estimate/share-heading UI. Those contrast tokens were corrected; the new run is pending. QR PNG decode, no external requests and 390 px bounds are asserted by the same suite. A local Trunk attempt was stopped because the Cargo admission wrapper saw its own Trunk parent as an active build and waited on itself; the guard was not bypassed. A direct release WASM Cargo build is queued, and the hosted CI job uses Trunk outside that local harness restriction.
 
 Record:
 - current main SHA / branch creation SHA;
