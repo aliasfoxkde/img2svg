@@ -20,6 +20,7 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
   await page.locator("#file").setInputFiles(sample);
+  await page.locator("#trace").click();
   await expect(page.locator("#downloads")).toBeVisible({ timeout: 120_000 });
 
   const disclosure = page.locator("#shareDisclosure");
