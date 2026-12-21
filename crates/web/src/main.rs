@@ -2011,8 +2011,8 @@ fn App() -> impl IntoView {
                                             return;
                                         };
                                         let name = output_svg_name(&source_name.get_untracked());
-                                        match open_in_firecraft(&svg, &name) {
-                                            Ok(()) => status.set(("Opening in FireCraft…".to_string(), false)),
+                                        match open_in_firecraft(&svg, &name, status) {
+                                            Ok(()) => status.set(("Opening in FireCraft… (waiting for FireCraft to finish loading)".to_string(), false)),
                                             Err(msg) => status.set((msg, true)),
                                         }
                                     }>
@@ -2032,12 +2032,14 @@ fn App() -> impl IntoView {
                                     let Some(svg) = svg_text.get_untracked() else {
                                         return;
                                     };
-                                    if svg.len() > 24_000 {
-                                        status.set(("SVG is too large for a share link — use Open in FireCraft instead.".to_string(), true));
+                                    let compact = img2svg_core::export::minify_svg(&svg);
+                                    if compact.len() > MAX_SHARE_LINK_BYTES {
+                                        let kb = compact.len() / 1024;
+                                        status.set((format!("SVG is {kb} KB (over 500 KB link limit) — use Open in FireCraft or Download SVG."), true));
                                         return;
                                     }
                                     let name = output_svg_name(&source_name.get_untracked());
-                                    let b64 = base64url_encode(svg.as_bytes());
+                                    let b64 = base64url_encode(compact.as_bytes());
                                     let encoded_name = js_sys::encode_uri_component(&name).as_string().unwrap_or_default();
                                     let url = format!("https://aliasfoxkde.github.io/FireCraft/app/#import-svg-b64={b64}&import-name={encoded_name}");
                                     copy_to_clipboard(url, status, "FireCraft share link copied to clipboard.");
@@ -2047,9 +2049,9 @@ fn App() -> impl IntoView {
                                 </button>
                                 <button class="preset" type="button" on:click=move |_| {
                                     let name = output_svg_name(&source_name.get_untracked());
-                                    let svg = svg_text.get_untracked().unwrap_or_default();
-                                    let share_url = if !svg.is_empty() && svg.len() <= 24_000 {
-                                        let b64 = base64url_encode(svg.as_bytes());
+                                    let compact = svg_text.get_untracked().map(|s| img2svg_core::export::minify_svg(&s)).unwrap_or_default();
+                                    let share_url = if !compact.is_empty() && compact.len() <= MAX_SHARE_LINK_BYTES {
+                                        let b64 = base64url_encode(compact.as_bytes());
                                         let encoded_name = js_sys::encode_uri_component(&name).as_string().unwrap_or_default();
                                         format!("https://aliasfoxkde.github.io/FireCraft/app/#import-svg-b64={b64}&import-name={encoded_name}")
                                     } else {
@@ -2743,28 +2745,26 @@ fn share_link(title: &str, url: &str, status: RwSignal<(String, bool)>) {
     copy_to_clipboard(url.to_string(), status, "Share link copied to clipboard.");
 }
 
+const MAX_SHARE_LINK_BYTES: usize = 500_000;
+
 /// Open the current SVG output in FireCraft Web using the version-1
 /// `window.postMessage` handshake (`firecraft:ready` → `firecraft:import` → `firecraft:imported`).
-fn open_in_firecraft(svg: &str, name: &str) -> Result<(), String> {
+fn open_in_firecraft(
+    svg: &str,
+    name: &str,
+    status: RwSignal<(String, bool)>,
+) -> Result<(), String> {
     const FIRECRAFT_URL: &str = "https://aliasfoxkde.github.io/FireCraft/app/#import=postmessage";
     const FIRECRAFT_ORIGIN: &str = "https://aliasfoxkde.github.io";
 
-    let win = window();
-    let target = win
-        .open_with_url_and_target(FIRECRAFT_URL, "_blank")
-        .ok()
-        .flatten()
-        .ok_or_else(|| {
-            "Popup blocked — allow popups for this site or download the SVG to open in FireCraft."
-                .to_string()
-        })?;
-
     type MessageListenerSlot = Rc<RefCell<Option<Closure<dyn Fn(web_sys::MessageEvent)>>>>;
 
+    let win = window();
     let svg_owned = svg.to_string();
     let name_owned = name.to_string();
-    let target_val: JsValue = target.clone().into();
+    let target_slot: Rc<RefCell<Option<web_sys::Window>>> = Rc::new(RefCell::new(None));
     let holder: MessageListenerSlot = Rc::new(RefCell::new(None));
+    let target_for_cb = target_slot.clone();
     let holder_for_cb = holder.clone();
     let holder_for_timeout = holder.clone();
     let win_for_cb = win.clone();
@@ -2774,17 +2774,28 @@ fn open_in_firecraft(svg: &str, name: &str) -> Result<(), String> {
         if event.origin() != FIRECRAFT_ORIGIN {
             return;
         }
+        let Some(target) = target_for_cb.borrow().clone() else {
+            return;
+        };
+        let target_val: JsValue = target.clone().into();
         let source = js_sys::Reflect::get(&event, &JsValue::from_str("source"))
             .unwrap_or(JsValue::UNDEFINED);
-        if !js_sys::Object::is(&source, &target_val) {
-            return;
-        }
+        let matches_source = source == target_val || js_sys::Object::is(&source, &target_val);
         let data = event.data();
         let kind = js_sys::Reflect::get(&data, &JsValue::from_str("type"))
             .ok()
             .and_then(|v| v.as_string())
             .unwrap_or_default();
+        if !matches_source {
+            if kind.starts_with("firecraft:") {
+                web_sys::console::warn_1(
+                    &format!("img2svg: ignoring {kind} from mismatched window source").into(),
+                );
+            }
+            return;
+        }
         if kind == "firecraft:ready" {
+            web_sys::console::log_1(&"img2svg: received firecraft:ready, sending SVG".into());
             let payload = js_sys::Object::new();
             let _ = js_sys::Reflect::set(
                 &payload,
@@ -2806,8 +2817,13 @@ fn open_in_firecraft(svg: &str, name: &str) -> Result<(), String> {
                 &JsValue::from_str("data"),
                 &JsValue::from_str(&svg_owned),
             );
-            let _ = target.post_message(&payload, FIRECRAFT_ORIGIN);
+            if let Err(err) = target.post_message(&payload, FIRECRAFT_ORIGIN) {
+                web_sys::console::error_1(&err);
+                status.set(("Could not send SVG to FireCraft window.".to_string(), true));
+            }
         } else if kind == "firecraft:imported" {
+            web_sys::console::log_1(&"img2svg: received firecraft:imported ack".into());
+            status.set(("Opened in FireCraft.".to_string(), false));
             if let Some(listener) = holder_for_cb.borrow_mut().take() {
                 let _ = win_for_cb.remove_event_listener_with_callback(
                     "message",
@@ -2817,9 +2833,25 @@ fn open_in_firecraft(svg: &str, name: &str) -> Result<(), String> {
         }
     });
 
+    // Attach listener BEFORE window.open to avoid any race with a cached FireCraft tab.
     win.add_event_listener_with_callback("message", cb.as_ref().unchecked_ref())
         .map_err(|_| "Could not attach message listener for FireCraft.".to_string())?;
     *holder.borrow_mut() = Some(cb);
+
+    let target = win
+        .open_with_url_and_target(FIRECRAFT_URL, "_blank")
+        .ok()
+        .flatten();
+    let Some(target) = target else {
+        if let Some(listener) = holder.borrow_mut().take() {
+            let _ = win
+                .remove_event_listener_with_callback("message", listener.as_ref().unchecked_ref());
+        }
+        return Err(
+            "Popup blocked — allow popups, or use Copy FireCraft Link / Download SVG.".to_string(),
+        );
+    };
+    *target_slot.borrow_mut() = Some(target);
 
     let cleanup = Closure::once_into_js(move || {
         if let Some(listener) = holder_for_timeout.borrow_mut().take() {
