@@ -1768,6 +1768,102 @@ html:not(.dark) .app-footer { border-top-color: #00000014; color: #52525b; }
 html:not(.dark) .footer-brand strong { color: #18181b; }
 html:not(.dark) .footer-links a { color: #52525b; }
 
+/* Input image editor modal */
+.editor-modal {
+  width: min(1120px, 95vw);
+  height: min(860px, 92vh);
+}
+
+.editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid #ffffff14;
+  background: #0d101b;
+}
+
+.editor-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.editor-label {
+  font-size: 12px;
+  color: #c4c7d6;
+  white-space: nowrap;
+}
+
+.editor-color {
+  width: 30px;
+  height: 28px;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid #ffffff24;
+  background: #1a1f33;
+  cursor: pointer;
+}
+
+.editor-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overflow: auto;
+  background-color: #cbd5e1;
+  background-image:
+    linear-gradient(45deg, #94a3b8 25%, transparent 25%),
+    linear-gradient(-45deg, #94a3b8 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #94a3b8 75%),
+    linear-gradient(-45deg, transparent 75%, #94a3b8 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+
+.editor-canvas-wrap {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+  box-shadow: 0 12px 36px #00000055;
+}
+
+.editor-canvas {
+  display: block;
+  max-width: min(960px, 86vw);
+  max-height: 68vh;
+  width: auto;
+  height: auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.editor-canvas.cursor-crop {
+  cursor: cell;
+}
+
+.crop-overlay {
+  position: absolute;
+  border: 2px dashed #f59e0b;
+  background: #f59e0b22;
+  box-shadow: 0 0 0 9999px #00000077;
+  pointer-events: none;
+}
+
+html:not(.dark) .editor-toolbar {
+  background: #f4f3f7;
+  border-bottom-color: #00000014;
+}
+
+html:not(.dark) .editor-label {
+  color: #3f3f46;
+}
+
 /* Responsive & motion */
 @media (max-width: 900px) {
   body { overflow: auto; }

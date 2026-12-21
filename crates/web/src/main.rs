@@ -1,3 +1,5 @@
+mod editor;
+
 use img2svg_core::auto::suggest_settings;
 use img2svg_core::edit::{apply_edits, unique_fills, Adjustments, LayerEdit};
 use img2svg_core::mask::{erode, grow, grow_within};
@@ -648,6 +650,7 @@ fn App() -> impl IntoView {
     let svg_text: RwSignal<Option<String>> = RwSignal::new(None);
     let preview_url: RwSignal<Option<String>> = RwSignal::new(None);
     let preview_modal_open = RwSignal::new(false);
+    let editor_open = RwSignal::new(false);
     let preview_modal_bg = RwSignal::new(
         saved_cfg
             .as_ref()
@@ -1804,6 +1807,11 @@ fn App() -> impl IntoView {
                         <button id="sample" class="btn" disabled=move || sample_loading.get() on:click=move |_| load_sample()>"Load Random Sample"</button>
                         <button id="detect" class="btn" disabled=move || selected_file.get().is_none() || tracing.get()
                             on:click=move |_| { if let Some(blob) = selected_file.get_untracked() { detect(blob); } }>"Detect Settings"</button>
+                        <button id="editInput" class="btn" type="button" disabled=move || selected_file.get().is_none() || tracing.get()
+                            on:click=move |_| editor_open.set(true)>
+                            <svg class="btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                            "Edit Input"
+                        </button>
                     </div>
                     <div id="status" class="status" role="status" aria-live="polite"
                         class:is-error=move || status.get().1
@@ -2484,6 +2492,19 @@ fn App() -> impl IntoView {
                     </div>
                 </section>
             </main>
+            <editor::InputEditorModal
+                open=editor_open
+                source_url=original_url
+                on_apply=Callback::new(move |(blob, url): (web_sys::Blob, String)| {
+                    if let Some(old) = original_url.get_untracked() {
+                        let _ = web_sys::Url::revoke_object_url(&old);
+                    }
+                    selected_file.set(Some(blob));
+                    original_url.set(Some(url));
+                    selection_version.update(|v| *v = v.wrapping_add(1));
+                    status.set(("Input edits applied — click Trace Image to vectorize.".to_string(), false));
+                })
+            />
             <footer class="app-footer">
                 <div class="footer-brand">
                     <strong>"img"<span>"2svg"</span></strong>
