@@ -332,6 +332,54 @@ pub fn offset_path_data(data: &str, dx: f64, dy: f64) -> Result<String> {
     Ok(out)
 }
 
+/// Parse the affine transform declared on the first group of an SVG fragment.
+/// Potrace emits `translate(0,height) scale(0.1,-0.1)`; exports parse raw path
+/// data, so the transform has to be baked into the coordinates.
+pub fn group_transform(svg: &str) -> Option<[f64; 6]> {
+    let index = svg.find("transform=\"")?;
+    let start = index + "transform=\"".len();
+    let end = start + svg[start..].find('"')?;
+    let mut matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    for part in svg[start..end].split(')') {
+        let part = part.trim();
+        if let Some(values) = part.strip_prefix("translate(") {
+            let mut numbers = values.split([',', ' ']).filter(|value| !value.is_empty());
+            let tx = numbers
+                .next()
+                .and_then(|value| value.parse::<f64>().ok())
+                .unwrap_or(0.0);
+            let ty = numbers
+                .next()
+                .and_then(|value| value.parse::<f64>().ok())
+                .unwrap_or(0.0);
+            matrix = multiply_transform(matrix, [1.0, 0.0, 0.0, 1.0, tx, ty]);
+        } else if let Some(values) = part.strip_prefix("scale(") {
+            let mut numbers = values.split([',', ' ']).filter(|value| !value.is_empty());
+            let sx = numbers
+                .next()
+                .and_then(|value| value.parse::<f64>().ok())
+                .unwrap_or(1.0);
+            let sy = numbers
+                .next()
+                .and_then(|value| value.parse::<f64>().ok())
+                .unwrap_or(1.0);
+            matrix = multiply_transform(matrix, [sx, 0.0, 0.0, sy, 0.0, 0.0]);
+        }
+    }
+    Some(matrix)
+}
+
+fn multiply_transform(m: [f64; 6], n: [f64; 6]) -> [f64; 6] {
+    [
+        m[0] * n[0] + m[2] * n[1],
+        m[1] * n[0] + m[3] * n[1],
+        m[0] * n[2] + m[2] * n[3],
+        m[1] * n[2] + m[3] * n[3],
+        m[0] * n[4] + m[2] * n[5] + m[4],
+        m[1] * n[4] + m[3] * n[5] + m[5],
+    ]
+}
+
 /// Apply an affine matrix `[a, b, c, d, e, f]` to path data and re-emit it as
 /// absolute move/line/cubic/close segments.
 pub fn transform_path_data(data: &str, matrix: [f64; 6]) -> Result<String> {
@@ -534,7 +582,11 @@ pub fn limit_fills(svg: &str, count: usize) -> String {
     }
     let mut ranked: Vec<([u8; 3], usize)> = weights.into_iter().collect();
     ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let kept: Vec<[u8; 3]> = ranked.into_iter().take(count).map(|entry| entry.0).collect();
+    let kept: Vec<[u8; 3]> = ranked
+        .into_iter()
+        .take(count)
+        .map(|entry| entry.0)
+        .collect();
     map_path_fills(svg, |color| {
         if kept.contains(&color) {
             Some(color)
@@ -864,6 +916,15 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_potrace_group_transform() {
+        let svg = r##"<svg><g transform="translate(0,100) scale(0.1,-0.1)" fill="#000000"><path d="M1 2"/></g></svg>"##;
+        assert_eq!(
+            group_transform(svg),
+            Some([0.1, 0.0, 0.0, -0.1, 0.0, 100.0])
+        );
+    }
+
+    #[test]
     fn applies_an_affine_transform() {
         let shifted =
             transform_path_data("M10 10 L20 20", [0.1, 0.0, 0.0, -0.1, 0.0, 100.0]).unwrap();
@@ -874,8 +935,11 @@ mod tests {
     fn caps_the_number_of_fills() {
         let svg = r##"<svg><path d="M0 0 L10 10" fill="#ff0000"/><path d="M0 0 L1 1" fill="#ff0101"/><path d="M0 0 L20 20" fill="#00ff00"/></svg>"##;
         let limited = limit_fills(svg, 2);
-        let fills: std::collections::HashSet<&str> =
-            limited.split("fill=\"").skip(1).map(|part| &part[..7]).collect();
+        let fills: std::collections::HashSet<&str> = limited
+            .split("fill=\"")
+            .skip(1)
+            .map(|part| &part[..7])
+            .collect();
         assert_eq!(fills.len(), 2);
         assert!(fills.contains("#00ff00"));
         assert_eq!(limited.matches("<path").count(), 3);

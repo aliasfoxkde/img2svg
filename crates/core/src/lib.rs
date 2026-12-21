@@ -4,6 +4,7 @@ pub mod edit;
 pub mod error;
 pub mod export;
 pub mod gradient;
+pub mod mask;
 pub mod native;
 pub mod preprocess;
 pub mod raster;

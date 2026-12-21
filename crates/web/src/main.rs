@@ -1,5 +1,6 @@
 use img2svg_core::auto::suggest_settings;
 use img2svg_core::edit::{apply_edits, unique_fills, Adjustments, LayerEdit};
+use img2svg_core::mask::{erode, grow, grow_within};
 use img2svg_core::svg::parse_color;
 use img2svg_core::{export, vectorize, ExportFormat, PaletteMode, RgbaImage, Settings};
 use leptos::html;
@@ -1517,141 +1518,6 @@ fn main() {
     }
 }
 
-/// Dilate a mask by `radius` pixels (black is the shape).
-fn grow(mask: &[u8], width: usize, height: usize, radius: usize) -> Vec<u8> {
-    let mut out = mask.to_vec();
-    for y in 0..height {
-        for x in 0..width {
-            if mask[(y * width + x) * 4] != 0 {
-                continue;
-            }
-            let x0 = x.saturating_sub(radius);
-            let x1 = (x + radius).min(width - 1);
-            let y0 = y.saturating_sub(radius);
-            let y1 = (y + radius).min(height - 1);
-            for ny in y0..=y1 {
-                for nx in x0..=x1 {
-                    let neighbor = (ny * width + nx) * 4;
-                    out[neighbor] = 0;
-                    out[neighbor + 1] = 0;
-                    out[neighbor + 2] = 0;
-                }
-            }
-        }
-    }
-    out
-}
-
-/// Dilate a mask by `radius` pixels, but only into pixels that `allowed`
-/// marks as shape. Used to overlap neighboring layers without growing the
-/// outer silhouette.
-fn grow_within(mask: &[u8], allowed: &[u8], width: usize, height: usize, radius: usize) -> Vec<u8> {
-    let mut out = mask.to_vec();
-    for y in 0..height {
-        for x in 0..width {
-            if mask[(y * width + x) * 4] != 0 {
-                continue;
-            }
-            let x0 = x.saturating_sub(radius);
-            let x1 = (x + radius).min(width - 1);
-            let y0 = y.saturating_sub(radius);
-            let y1 = (y + radius).min(height - 1);
-            for ny in y0..=y1 {
-                for nx in x0..=x1 {
-                    let neighbor = (ny * width + nx) * 4;
-                    if allowed[neighbor] != 0 {
-                        continue;
-                    }
-                    out[neighbor] = 0;
-                    out[neighbor + 1] = 0;
-                    out[neighbor + 2] = 0;
-                }
-            }
-        }
-    }
-    out
-}
-
-/// Erode a mask by `radius` pixels (black is the shape).
-fn erode(mask: &[u8], width: usize, height: usize, radius: usize) -> Vec<u8> {
-    let mut out = mask.to_vec();
-    for y in 0..height {
-        for x in 0..width {
-            let offset = (y * width + x) * 4;
-            if mask[offset] != 0 {
-                continue;
-            }
-            let x0 = x.saturating_sub(radius);
-            let x1 = (x + radius).min(width - 1);
-            let y0 = y.saturating_sub(radius);
-            let y1 = (y + radius).min(height - 1);
-            let mut solid = true;
-            'scan: for ny in y0..=y1 {
-                for nx in x0..=x1 {
-                    if mask[(ny * width + nx) * 4] != 0 {
-                        solid = false;
-                        break 'scan;
-                    }
-                }
-            }
-            if !solid {
-                out[offset] = 255;
-                out[offset + 1] = 255;
-                out[offset + 2] = 255;
-            }
-        }
-    }
-    out
-}
-
-fn multiply_transform(m: [f64; 6], n: [f64; 6]) -> [f64; 6] {
-    [
-        m[0] * n[0] + m[2] * n[1],
-        m[1] * n[0] + m[3] * n[1],
-        m[0] * n[2] + m[2] * n[3],
-        m[1] * n[2] + m[3] * n[3],
-        m[0] * n[4] + m[2] * n[5] + m[4],
-        m[1] * n[4] + m[3] * n[5] + m[5],
-    ]
-}
-
-/// Potrace emits paths in a scaled, flipped space declared on a group:
-/// `translate(0,height) scale(0.1,-0.1)`. Exports parse raw path data, so the
-/// transform has to be baked into the coordinates.
-fn potrace_transform(svg: &str) -> Option<[f64; 6]> {
-    let index = svg.find("transform=\"")?;
-    let start = index + "transform=\"".len();
-    let end = start + svg[start..].find('"')?;
-    let mut matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
-    for part in svg[start..end].split(')') {
-        let part = part.trim();
-        if let Some(values) = part.strip_prefix("translate(") {
-            let mut numbers = values.split([',', ' ']).filter(|value| !value.is_empty());
-            let tx = numbers
-                .next()
-                .and_then(|value| value.parse::<f64>().ok())
-                .unwrap_or(0.0);
-            let ty = numbers
-                .next()
-                .and_then(|value| value.parse::<f64>().ok())
-                .unwrap_or(0.0);
-            matrix = multiply_transform(matrix, [1.0, 0.0, 0.0, 1.0, tx, ty]);
-        } else if let Some(values) = part.strip_prefix("scale(") {
-            let mut numbers = values.split([',', ' ']).filter(|value| !value.is_empty());
-            let sx = numbers
-                .next()
-                .and_then(|value| value.parse::<f64>().ok())
-                .unwrap_or(1.0);
-            let sy = numbers
-                .next()
-                .and_then(|value| value.parse::<f64>().ok())
-                .unwrap_or(1.0);
-            matrix = multiply_transform(matrix, [sx, 0.0, 0.0, sy, 0.0, 0.0]);
-        }
-    }
-    Some(matrix)
-}
-
 async fn potrace_mask(
     bytes: &[u8],
     width: u32,
@@ -1763,7 +1629,7 @@ async fn trace_with_potrace(image: RgbaImage, settings: &Settings) -> Result<Str
             &options,
         )
         .await?;
-        let matrix = potrace_transform(&layer_svg).unwrap_or([
+        let matrix = img2svg_core::svg::group_transform(&layer_svg).unwrap_or([
             0.1,
             0.0,
             0.0,
