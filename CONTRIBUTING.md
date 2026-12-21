@@ -1,0 +1,27 @@
+# Contributing
+
+## Prerequisites
+
+- Rust with the `wasm32-unknown-unknown` target (`rustup target add wasm32-unknown-unknown`).
+- `wasm-bindgen-cli` and `wasm-opt` (Binaryen) for the bundle assembly.
+- Node.js 20+ for the legacy dashboard and scripts.
+- Trunk is optional; `scripts/build-web.sh` uses it when available.
+
+## Checks before sending a change
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test -p img2svg-core
+```
+
+For the legacy app: `node --check server.mjs site/app.js engine/*.mjs scripts/*.mjs`, and
+`npm run check:wasm-parity` with `npm start` running if you touched either engine.
+
+## Style
+
+- Keep `crates/core` free of DOM and browser APIs; everything web-specific belongs in `crates/web`.
+- Prefer measured changes: when fixing a rendering issue, state the metric you used before and
+  after (path counts, seam pixels, byte size, decode coverage).
+- No placeholders or stubs: unfinished paths return a clear error instead of fake output.
+- Update `docs/` and the README when behavior or commands change.

@@ -1241,7 +1241,7 @@ fn App() -> impl IntoView {
                             <div id="lens" class="lens" node_ref=lens_ref>
                                 <span class="lens-label">"3x vector detail"</span>
                             </div>
-                            <input id="compareSlider" class="compare-range" type="range" min="0" max="100"
+                            <input id="compareSlider" class="compare-range" type="range" min="0" max="100" aria-label="Compare original and vector"
                                 prop:value=move || compare_value.get().to_string()
                                 on:input=move |event| {
                                     if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) {

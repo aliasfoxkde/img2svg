@@ -1,60 +1,77 @@
 # img2svg
 
-Convert raster images into editable SVG artwork. The demo is a client-side progressive web app: images are traced in your browser and are not uploaded to a server.
+Convert raster images into editable SVG artwork, entirely in the browser. The app is written in Rust and compiled to WebAssembly (Leptos CSR); images are traced on your machine and never uploaded.
 
 ## Live demo
 
-The live demo is [img2svg-aliasfoxkde.pages.dev](https://img2svg-aliasfoxkde.pages.dev/). GitHub Pages is also configured to publish the static app from `site/` when changes reach `main`.
+- [img2svg-aliasfoxkde.pages.dev](https://img2svg-aliasfoxkde.pages.dev/) (Cloudflare Pages)
+- [aliasfoxkde.github.io/img2svg](https://aliasfoxkde.github.io/img2svg/) (GitHub Pages)
 
-## Run locally
+## Features
 
-`npm start` serves the local dashboard and conversion API at `http://localhost:3000/`. The local dashboard uses Potrace and Sharp for conversion and supports the complete export set.
+- Two tracing engines: Potrace (per-color binary masks, the default) and VTracer (smooth color regions).
+- Up to 256 colors, trace resolution, smoothing, simplification, cleanup, palette mode (balanced or vivid), and edge-background removal.
+- Line polish (connect lines, line thickness) and post-processing (speck removal, coordinate precision, brightness, contrast, saturation, hue).
+- Color-layer editor: recolor, hide, merge, or delete each traced color.
+- Automatic per-image settings, presets, before/after comparison slider, zoom, and a hover detail lens.
+- Real SVG gradients for smooth ramps.
+- History of recent traces, stored in the browser.
+- Export SVG, SVGZ, ZIP, PDF, EPS, DXF, PNG, JPG, WEBP, TIFF, and AVIF.
+- Import PNG, JPG, WEBP, GIF, AVIF, BMP, TIFF, SVG, and JPEG XL (on demand).
+
+## Repository layout
+
+| Path | What it is |
+| --- | --- |
+| `crates/core` | The tracing engine: decode fallbacks, preprocessing, quantization, Potrace/VTracer, SVG editing, rasterization, export. |
+| `crates/web` | The Leptos CSR app (the deployed demo). |
+| `crates/server` | Axum HTTP API around the engine. |
+| `crates/jxl-decode` | JPEG XL decoder built as a separate on-demand wasm module. |
+| `site/`, `server.mjs`, `engine/` | The legacy Node dashboard and static JS app, kept for Sharp comparison and the opt-in wasm-vips engine. |
+| `samples/` | Sample artwork and recommended settings (`manifest.json`). |
+| `scripts/` | Build and bundle assembly. |
+
+## Build and run the web app
+
+```sh
+cargo build -p img2svg-web --target wasm32-unknown-unknown --release
+./scripts/assemble-web-dist.sh
+# then serve crates/web/dist with any static server
+```
+
+`scripts/build-web.sh` runs the same build through Trunk when the host allows it.
+
+## Run the legacy dashboard
 
 ```sh
 npm install
 npm start
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Node.js 20 or newer is required.
+Open [http://localhost:3000](http://localhost:3000). Node.js 20 or newer is required. It uses Sharp for conversion and supports the full export set.
 
-## Deploy to GitHub Pages
-
-The browser app lives in `site/`. Image decoding, tracing, previews, and exports run on the user's device. It exports SVG, SVGZ, ZIP, PDF, PNG, JPG, WEBP, TIFF, EPS, and DXF. The service worker caches the app, its export libraries, and sample images for offline use after the first successful load. Browser tracing now uses the same Potrace implementation and per-color binary masks as the local converter; browser Canvas decoding and resizing can still cause small pixel differences from Sharp.
-
-The `Deploy GitHub Pages` workflow publishes `site/` on pushes to `main` and can also be started manually from the repository's **Actions** tab. For a fork, enable Pages in **Settings > Pages** and select **GitHub Actions** as the build and deployment source.
-
-To preview the static app locally, run:
+## Test
 
 ```sh
-npm run pages:dev
+cargo test -p img2svg-core          # engine tests
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all --check
 ```
 
-Cloudflare Pages deployment uses the `img2svg-aliasfoxkde` project. With the build token available in the environment, deploy with:
+Engine parity for the legacy app (with `npm start` running): `npm run check:wasm-parity` compares Sharp against the opt-in wasm-vips engine. See [docs/wasm-vips-engine.md](docs/wasm-vips-engine.md).
 
-```sh
-CLOUDFLARE_API_TOKEN="$CLOUDFLARE_BUILD_TOKEN" npm run pages:deploy
-```
+## Deploy
 
-The browser Potrace WASM bundle and its GPL-2.0 license notice are vendored in `site/vendor/` and cached by the service worker for offline use.
-
-## Features
-
-- Fast, balanced, and detailed presets; color depth, trace resolution, smoothing, simplification, cleanup, palette, grayscale, and edge-background controls.
-- Optional wasm-vips engine (libvips compiled to WebAssembly): opt-in in both the browser app and the local dashboard, with per-engine defaults and a Sharp-vs-wasm comparison report. Client-side use needs cross-origin isolation, which the service worker provides on static hosting. See [docs/wasm-vips-engine.md](docs/wasm-vips-engine.md).
-- Random sample artwork with recommended settings, a before/after comparison slider, zoom, and hover detail lens.
-- Browser PWA: trace history in the Vector preview tabs, with load, pop-out preview, download, and details actions. History is stored in IndexedDB and grouped by date.
-- Browser PWA: color-layer replacement and visibility controls, plus brightness, contrast, saturation, and hue post-processing carried into exports.
-- Browser PWA: raster exports at 1×, 2×, 4×, or 8× resolution, subject to a 64-megapixel safety limit.
-- Open a full-size SVG preview beside the SVG download; find the other export formats in their own centered section.
-- Reset to defaults and drag-and-drop image input.
-- Browser demo works without an app server or account. Image files are not uploaded.
+- GitHub Pages is published by `.github/workflows/deploy-pages.yml` (Trunk build of `crates/web`).
+- Cloudflare Pages: `npx wrangler@4.176.0 pages deploy` with the `img2svg-aliasfoxkde` project.
+- CI (`.github/workflows/ci.yml`) runs formatting, Clippy with warnings denied, the Rust tests, and a JavaScript syntax check.
 
 ## Samples and privacy
 
-Sample files and recommended settings are in `samples/` for the local app and `site/samples/` for the browser demo. Original project artwork is CC0. The provenance and license of user-supplied samples are recorded in each directory's `manifest.json`; some entries have no license information. Browser conversion happens on-device. Third-party browser libraries and their license notices are vendored in `site/vendor/` and cached by the service worker.
+Sample files and recommended settings live in `samples/`. Original project artwork is CC0; provenance and license of user-supplied samples are recorded per directory in `manifest.json`. Conversion happens on-device and image files are not uploaded.
 
-## Implementation
+## Known limits
 
-The local dashboard uses the Node conversion API, Potrace, and Sharp. The static Pages app uses Potrace WASM with the same palette assignment, edge-layer removal, and per-color mask flow in the browser, with browser-side format libraries. Rasterization and resize details differ between Sharp and Canvas. It does not need a paid account or conversion server.
-
-The opt-in wasm-vips engine and its Sharp parity check are documented in [docs/wasm-vips-engine.md](docs/wasm-vips-engine.md); `npm run check:wasm-parity` compares both engines through a running local server.
+- TIFF files compressed with JPEG cannot be decoded; the app reports this instead of producing a broken image.
+- A fully transparent image has nothing to trace and is reported as such.
+- Potrace smooths each color layer independently; hairline gaps can remain at high-curvature corners.

@@ -197,3 +197,7 @@ body{overflow:hidden}
 
 /* The compare stage hugs the image, so labels sit on its corners. */
 .compare{height:100%;width:auto;max-width:100%;margin:0 auto}
+
+/* Light theme: muted text needs enough contrast on white. */
+html:not(.dark) .advanced summary,html:not(.dark) .control label,html:not(.dark) .checkrow,html:not(.dark) .hint{color:#57534e}
+html:not(.dark) .tagline{color:#57534e}
