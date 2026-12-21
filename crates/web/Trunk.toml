@@ -6,7 +6,3 @@ public_url = "./"
 [serve]
 port = 8080
 open = false
-
-[[copy]]
-source = "github.svg"
-dest = "github.svg"
