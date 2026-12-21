@@ -9,7 +9,7 @@ This roadmap has three coupled outcomes:
 
 Keep the base trace unchanged. Polish should be repeatable, reversible and independently measurable.
 
-Phases 0–2 are prerequisites. UI work may proceed in parallel after the share menu contract and copy-snippet behavior are agreed in code; topology-sensitive geometry must not be skipped to accelerate the release.
+VP-000 baseline/source verification is the common prerequisite. The sharing/UI workstream may proceed in parallel with parser/geometry work once the final-output state contract and canonical FireCraft URL contract are agreed. The geometry workstream must still pass its own parser, measurement and topology gates before Vector Polish is enabled.
 
 ---
 
@@ -184,9 +184,40 @@ Phases 0–2 are prerequisites. UI work may proceed in parallel after the share 
 - Consolidate only touched CSS declarations; avoid broad CSS cleanup.
 
 ### VP-303 — UI testing and polish
-- Test menu keyboard behavior, outside click, Escape, focus return, screen-reader labels, 200% zoom, tablet/mobile, light/dark themes and pop-up blocking.
-- Test all copy actions with clipboard success and denied cases.
+- Test disclosure keyboard behavior, outside click, Escape, focus return, screen-reader labels, 200% zoom, tablet/mobile, light/dark themes and pop-up blocking.
+- Test all clipboard actions with success, unavailable API and denied cases.
 - Verify both FireCraft handoff paths with actual SVG fixtures.
+- Verify dialogs, disabled states, responsive behavior and status announcements.
+
+### VP-304 — Centralize and correct FireCraft share payloads
+- Extract a pure payload/URL builder into `crates/web/src/share.rs` (or a justified equivalent) with unit tests.
+- Make Copy FireCraft Link, QR and Share via Device consume the exact same builder and URL.
+- Audit `compact_svg_for_share_link()`: default payload generation must use lossless minification only. Do not hide `clean_paths()` smoothing or non-zero simplification inside a share/size optimization.
+- Measure payload size in UTF-8 bytes and retain the existing 500,000-byte img2svg direct-link policy unless reproducible browser tests justify a change.
+- Replace the generic img2svg-home-page fallback with a typed over-limit result and a clear user-facing explanation.
+- Sanitize output filenames and test the FireCraft hash import encoding/decoding contract.
+
+**Done when:** one canonical URL is produced for every valid final SVG; it never mutates geometry or points to a landing page when the artwork cannot fit.
+
+### VP-305 — Add local QR generation, preview and download
+- Evaluate `qrcodegen` first, compare with `qrcode-generator`, then select one encoder and record its version/license/WASM result.
+- Generate QR Code Model 2 at error-correction M; let the encoder choose the smallest fitting version.
+- Add a self-contained QR renderer with a four-module quiet zone, high-contrast modules and no embedded logo.
+- Build an accessible preview dialog and Download QR SVG / Download QR PNG actions.
+- Encode only the canonical FireCraft direct-import URL. Do not encode the postMessage bridge, raw SVG text or a generic site URL.
+- Disable/report QR capacity failure; do not silently lower ECC or split into multiple codes.
+- Keep all generation local; no hosted service, remote image, tracking or upload.
+
+**Done when:** QR decode yields the exact canonical FireCraft URL, valid SVG/PNG artifacts are generated, and scan tests pass on representative mobile devices.
+
+### VP-306 — Add native device sharing
+- Add `Share via Device` using the Web Share API with title and the canonical FireCraft URL.
+- Invoke `navigator.share()` directly from the click handler while transient user activation is available.
+- Feature-detect the API and secure-context support; unsupported browsers fall back to copying the actual FireCraft link.
+- Distinguish success, user cancellation (`AbortError`) and other rejections. Never swallow promise rejection or report cancellation as success.
+- If no valid direct URL exists, do not share a generic page; explain why and leave Open in FireCraft/Download available.
+
+**Done when:** supported, unsupported, cancelled and rejected flows are tested on real browsers.
 
 **Done when:** all UI acceptance checks in [UI-SHARE-MENU.md](UI-SHARE-MENU.md) pass.
 
@@ -244,6 +275,6 @@ The agent must update this table as tasks are completed. A task is not complete 
 | VP-000–002 | Not started | |
 | VP-100–103 | Not started | |
 | VP-200–208 | Not started | |
-| VP-300–303 | Not started | |
+| VP-300–306 | Not started | |
 | VP-400–402 | Not started | |
 | VP-500–502 | Not started | |
