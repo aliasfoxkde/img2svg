@@ -2037,7 +2037,14 @@ fn App() -> impl IntoView {
                                         };
                                         let name = output_svg_name(&source_name.get_untracked());
                                         match open_in_firecraft(&svg, &name, status) {
-                                            Ok(()) => status.set(("Opening in FireCraft… (waiting for FireCraft to finish loading)".to_string(), false)),
+                                            Ok(used_direct_link) => {
+                                                let msg = if used_direct_link {
+                                                    "Opened in FireCraft."
+                                                } else {
+                                                    "Opening in FireCraft… (waiting for FireCraft to finish loading)"
+                                                };
+                                                status.set((msg.to_string(), false));
+                                            }
                                             Err(msg) => status.set((msg, true)),
                                         }
                                     }>
@@ -2787,19 +2794,41 @@ fn share_link(title: &str, url: &str, status: RwSignal<(String, bool)>) {
 
 const MAX_SHARE_LINK_BYTES: usize = 500_000;
 
-/// Open the current SVG output in FireCraft Web using the version-1
-/// `window.postMessage` handshake (`firecraft:ready` → `firecraft:import` → `firecraft:imported`).
+/// Open the current SVG output in FireCraft Web.
+///
+/// For SVGs that fit within `MAX_SHARE_LINK_BYTES` after compaction, opens directly
+/// via `#import-svg-b64=...` so it works reliably without relying on `window.opener`
+/// or `postMessage`. Larger SVGs use the version-1 `window.postMessage` handshake
+/// (`firecraft:ready` → `firecraft:import` → `firecraft:imported`).
+///
+/// Returns `Ok(true)` if opened via direct hash link, `Ok(false)` if using `postMessage`.
 fn open_in_firecraft(
     svg: &str,
     name: &str,
     status: RwSignal<(String, bool)>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
+    const FIRECRAFT_BASE_URL: &str = "https://aliasfoxkde.github.io/FireCraft/app/";
     const FIRECRAFT_URL: &str = "https://aliasfoxkde.github.io/FireCraft/app/#import=postmessage";
     const FIRECRAFT_ORIGIN: &str = "https://aliasfoxkde.github.io";
 
+    let win = window();
+    let compact = compact_svg_for_share_link(svg);
+    if compact.len() <= MAX_SHARE_LINK_BYTES {
+        let b64 = base64url_encode(compact.as_bytes());
+        let enc_name: String = js_sys::encode_uri_component(name).into();
+        let url = format!("{FIRECRAFT_BASE_URL}#import-svg-b64={b64}&import-name={enc_name}");
+        let target = win.open_with_url_and_target(&url, "_blank").ok().flatten();
+        if target.is_none() {
+            return Err(
+                "Popup blocked — allow popups, or use Copy FireCraft Link / Download SVG."
+                    .to_string(),
+            );
+        }
+        return Ok(true);
+    }
+
     type MessageListenerSlot = Rc<RefCell<Option<Closure<dyn Fn(web_sys::MessageEvent)>>>>;
 
-    let win = window();
     let svg_owned = svg.to_string();
     let name_owned = name.to_string();
     let target_slot: Rc<RefCell<Option<web_sys::Window>>> = Rc::new(RefCell::new(None));
@@ -2902,7 +2931,7 @@ fn open_in_firecraft(
     let _ =
         win.set_timeout_with_callback_and_timeout_and_arguments_0(cleanup.unchecked_ref(), 60_000);
 
-    Ok(())
+    Ok(false)
 }
 
 /// `YYYYMMDD_mmss` from the local clock, for export file names.
