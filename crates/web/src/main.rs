@@ -1593,18 +1593,25 @@ fn App() -> impl IntoView {
             </header>
             <main class="grid">
                 <section class="card">
-                    <div class="card-head">
-                        <span class="card-icon" aria-hidden="true">
-                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                                <rect x="3" y="3" width="18" height="18" rx="3"/>
-                                <circle cx="8.5" cy="8.5" r="1.5"/>
-                                <path d="M21 15l-5-5L5 21"/>
-                            </svg>
-                        </span>
-                        <div>
-                            <h2>"Source Image"</h2>
-                            <p class="card-sub">"Upload or choose an image"</p>
+                    <div class="card-head card-head-split">
+                        <div class="card-head-main">
+                            <span class="card-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                    <rect x="3" y="3" width="18" height="18" rx="3"/>
+                                    <circle cx="8.5" cy="8.5" r="1.5"/>
+                                    <path d="M21 15l-5-5L5 21"/>
+                                </svg>
+                            </span>
+                            <div>
+                                <h2>"Source Image"</h2>
+                                <p class="card-sub">"Upload or choose an image"</p>
+                            </div>
                         </div>
+                        <button id="editInput" class="btn edit-head-btn" type="button" disabled=move || selected_file.get().is_none() || tracing.get()
+                            on:click=move |_| editor_open.set(true)>
+                            <svg class="btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                            "Edit"
+                        </button>
                     </div>
                     <label id="drop" class="drop" class:over=move || over.get()
                         on:dragover=move |event: web_sys::DragEvent| { web_sys::Event::prevent_default(&event); over.set(true); }
@@ -1809,11 +1816,6 @@ fn App() -> impl IntoView {
                         <button id="sample" class="btn" disabled=move || sample_loading.get() on:click=move |_| load_sample()>"Load Random Sample"</button>
                         <button id="detect" class="btn" disabled=move || selected_file.get().is_none() || tracing.get()
                             on:click=move |_| { if let Some(blob) = selected_file.get_untracked() { detect(blob); } }>"Detect Settings"</button>
-                        <button id="editInput" class="btn" type="button" disabled=move || selected_file.get().is_none() || tracing.get()
-                            on:click=move |_| editor_open.set(true)>
-                            <svg class="btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
-                            "Edit Input"
-                        </button>
                     </div>
                     <div id="status" class="status" role="status" aria-live="polite"
                         class:is-error=move || status.get().1
