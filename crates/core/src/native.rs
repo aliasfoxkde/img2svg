@@ -10,7 +10,7 @@ fn looks_like_svg(bytes: &[u8]) -> bool {
 
 fn decode_svg(bytes: &[u8]) -> Result<RgbaImage> {
     let text = std::str::from_utf8(bytes).map_err(|error| Error::Decode(error.to_string()))?;
-    let tree = usvg::Tree::from_str(text, &usvg::Options::default())
+    let tree = usvg::Tree::from_str(text, &usvg::Options::default(), &usvg::Resolvers::default())
         .map_err(|error| Error::Svg(error.to_string()))?;
     let size = tree.size();
     let width = size.width().round().max(1.0) as u32;

@@ -13,9 +13,9 @@ zip.workspace = true
 image.workspace = true
 resvg.workspace = true
 image-webp = "0.2"
-tiny-skia = "0.11"
-usvg = { version = "0.45", default-features = false }
-visioncortex = "0.8"
+tiny-skia = "0.12"
+usvg = { version = "0.51", default-features = false }
+visioncortex = "0.9"
 ravif = { version = "0.13", default-features = false }
 rgb = "0.8"
 

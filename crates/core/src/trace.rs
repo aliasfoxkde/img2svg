@@ -1,8 +1,9 @@
 use crate::error::{Error, Result};
 use crate::preprocess::Prepared;
 use crate::settings::Settings;
-use crate::svg::offset_path_data;
-use visioncortex::{ColorImage, PathSimplifyMode};
+use crate::svg::format_number;
+use vtracer::ir::{MultiPath, PathCmd};
+use vtracer::{ColorImage, FitMode};
 
 pub struct Traced {
     pub svg: String,
@@ -57,6 +58,36 @@ fn nearest_palette_color(color: [u8; 3], palette: &[[u8; 3]]) -> [u8; 3] {
         .unwrap_or(color)
 }
 
+/// Encode a traced shape's subpaths as absolute SVG path data.
+fn encode_path(path: &MultiPath) -> String {
+    let mut out = String::new();
+    for sub in &path.subpaths {
+        for cmd in &sub.commands {
+            match *cmd {
+                PathCmd::MoveTo(p) => {
+                    out.push_str(&format!("M{} {}", format_number(p.x), format_number(p.y)));
+                }
+                PathCmd::LineTo(p) => {
+                    out.push_str(&format!("L{} {}", format_number(p.x), format_number(p.y)));
+                }
+                PathCmd::CubicTo(c1, c2, e) => {
+                    out.push_str(&format!(
+                        "C{} {} {} {} {} {}",
+                        format_number(c1.x),
+                        format_number(c1.y),
+                        format_number(c2.x),
+                        format_number(c2.y),
+                        format_number(e.x),
+                        format_number(e.y)
+                    ));
+                }
+                PathCmd::Close => out.push('Z'),
+            }
+        }
+    }
+    out
+}
+
 /// Run VTracer over a prepared image and normalize the result into a
 /// standalone SVG document with a viewBox and absolute path coordinates.
 pub fn trace(prepared: Prepared, settings: &Settings) -> Result<Traced> {
@@ -97,24 +128,30 @@ pub fn trace(prepared: Prepared, settings: &Settings) -> Result<Traced> {
         height,
     };
     let config = vtracer::Config {
-        color_mode: vtracer::ColorMode::Color,
+        clustering: vtracer::Clustering::ColorCluster,
         hierarchical: vtracer::Hierarchical::Cutout,
         filter_speckle: settings.simplify as usize,
         color_precision: 8,
         layer_difference: 1,
-        mode: PathSimplifyMode::Spline,
+        mode: FitMode::Spline,
         corner_threshold: (80 - settings.smoothing as i32).clamp(1, 180),
         length_threshold: 4.0,
         max_iterations: 10,
         splice_threshold: 45,
         path_precision: Some(2),
+        ..Default::default()
     };
-    let traced = vtracer::convert(color_image, config).map_err(Error::Trace)?;
+    let pipeline = config
+        .build()
+        .map_err(|error| Error::Trace(error.to_string()))?;
+    let doc = pipeline
+        .run(&color_image)
+        .map_err(|error| Error::Trace(error.to_string()))?;
 
     let mut body = String::new();
     let mut path_count = 0;
-    for path in traced.paths {
-        let color = path.color;
+    for shape in doc.shapes {
+        let color = shape.paint.color();
         if let Some(key) = sentinel {
             if color_distance_sq([color.r, color.g, color.b], key) <= 48 {
                 continue;
@@ -124,10 +161,7 @@ pub fn trace(prepared: Prepared, settings: &Settings) -> Result<Traced> {
         // snapping back to the prepared palette keeps distinct vivid colors
         // from being crowded out by near-duplicate background shades.
         let snapped = nearest_palette_color([color.r, color.g, color.b], &prepared.palette);
-        let (data, offset) =
-            path.path
-                .to_svg_string(true, visioncortex::PointF64::new(0.0, 0.0), Some(2));
-        let data = offset_path_data(&data, offset.x, offset.y)?;
+        let data = encode_path(&shape.path);
         body.push_str(&format!(
             "<path d=\"{data}\" fill=\"#{:02x}{:02x}{:02x}\"/>",
             snapped[0], snapped[1], snapped[2]

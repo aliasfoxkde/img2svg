@@ -7,7 +7,7 @@ const MAX_EXPORT_PIXELS: u64 = 64_000_000;
 
 /// Rasterize an SVG at `scale` using resvg, guarding the 64 MP export limit.
 pub fn rasterize(svg: &str, scale: u32) -> Result<RgbaImage> {
-    let tree = usvg::Tree::from_str(svg, &usvg::Options::default())
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default())
         .map_err(|error| Error::Svg(error.to_string()))?;
     let size = tree.size();
     let width = (size.width() * scale as f32).round().max(1.0) as u32;
