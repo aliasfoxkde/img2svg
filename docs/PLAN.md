@@ -17,7 +17,8 @@
 - Aegis: mostly low-severity console-log and magic-number hits in `server.mjs` and vendored
   libvips files. Structural outliers: `crates/web/src/main.rs` is 1840 lines, and
   `site/vendor/wasm-vips/vips.d.ts` concentrates the repo's comments.
-- No `LICENSE` file. Choosing one is a project decision, not a mechanical fix.
+- `LICENSE` (MIT) is present at the repository root.
+- `crates/core` has 77 passing unit tests; `crates/core/src/preprocess.rs:748` currently trips `clippy::useless-vec` on Rust 1.100.0 (tracked for the consolidation pass).
 - No JavaScript unit tests; the engine parity script is the end-to-end check.
 - `crates/web` has no automated tests: its logic is DOM-bound wasm.
 - JPEG-compressed TIFF is not decodable; the app reports it clearly.
@@ -77,7 +78,13 @@
 
 ## Progress
 
-- All 12 tracked tasks are complete; every change is committed on `main` and deployed.
+- `fix/audit-edit-jxl-css`: fixed `insert_attribute` self-closing `<path .../>` bug in `crates/core/src/edit.rs` (+2 regression tests), fixed JXL cache-busting query string in `crates/web/index.html`, and removed ~84.5 KB of unused Tailwind CSS + duplicate `.hero`/light-theme overrides from `crates/web/styles.css`.
+- Pending consolidation after the parallel tracing fix branch lands:
+  - Fix doubled closing quotes in `crates/core/src/svg.rs` (`replace_attribute` / `replace_fill`).
+  - Restore the `Trace in grayscale` checkbox and make `grow_within` overlap optional in `crates/web/src/main.rs`.
+  - Remove the 3 unused copies of `pixelify-sans-latin.woff2` (`fonts/`, `site/fonts/`, `crates/web/fonts/`), `index.html:19`, and `scripts/assemble-web-dist.sh:18`.
+  - Remove/archive duplicate `assets/app-BBzcQu3P.css` and legacy `site/`, `server.mjs`, `local-dashboard.html` once Rust/WASM parity is verified.
+  - Fix `clippy::useless-vec` at `crates/core/src/preprocess.rs:748`.
 - Gates: rustfmt clean, clippy clean with `-D warnings`, 55 Rust tests, 6 JS tests, `cargo audit`
   with zero vulnerabilities, `npm audit` (the legacy `phin` advisory needs a breaking `potrace`
   upgrade).

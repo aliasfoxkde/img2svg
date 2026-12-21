@@ -32,8 +32,8 @@
     // The version query keeps glue and binary from being pinned by HTTP cache.
     const jxlVersion = "1";
     window.decodeJxl = async (bytes) => {
-      jxlDecoder ??= import(`./jxl-decode/jxl_decode_wasm.js?v=`).then(async (module) => {
-        await module.default(new URL(`./jxl-decode/jxl_decode_wasm_bg.wasm?v=`, location.href).href);
+      jxlDecoder ??= import(`./jxl-decode/jxl_decode_wasm.js?v=${jxlVersion}`).then(async (module) => {
+        await module.default(new URL(`./jxl-decode/jxl_decode_wasm_bg.wasm?v=${jxlVersion}`, location.href).href);
         return module.decode_jxl;
       });
       const decode = await jxlDecoder;

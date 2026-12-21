@@ -115,7 +115,11 @@ pub fn unique_fills(svg: &str) -> Vec<[u8; 3]> {
 
 fn insert_attribute(tag: &str, attribute: &str) -> String {
     let mut out = tag.to_string();
-    let insert = out.rfind('>').unwrap_or(out.len());
+    let insert = if let Some(at) = out.rfind("/>") {
+        at
+    } else {
+        out.rfind('>').unwrap_or(out.len())
+    };
     out.insert_str(insert, &format!(" {attribute}"));
     out
 }
@@ -198,6 +202,21 @@ mod tests {
         }];
         let edited = apply_edits(SVG, &layers, &Adjustments::default());
         assert!(edited.contains("display=\"none\""));
+        assert!(!edited.contains("/ display=\"none\">"));
+        assert!(edited.contains("display=\"none\"/>"));
+    }
+
+    #[test]
+    fn inserts_fill_before_self_closing_slash() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0 L1 1 Z"/></svg>"##;
+        let layers = vec![LayerEdit {
+            original: [0, 0, 0],
+            color: [10, 20, 30],
+            visible: true,
+        }];
+        let edited = apply_edits(svg, &layers, &Adjustments::default());
+        assert!(edited.contains("fill=\"#0a141e\"/>"));
+        assert!(!edited.contains("/ fill="));
     }
 
     #[test]
