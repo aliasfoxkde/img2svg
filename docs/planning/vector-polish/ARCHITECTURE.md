@@ -191,3 +191,45 @@ Borrow the principle of coverage simplification: adjacent regions must remain ed
 - No arbitrary-SVG editing/optimizing promise until XML styles, transforms, clipping, filters and all fill semantics are supported.
 - No default geometric symmetry correction that changes user artwork.
 - No aggressive primitive snapping without corpus proof.
+
+
+## 9. Share/export architecture
+
+Keep browser-specific orchestration in `crates/web`. Add a small `crates/web/src/share.rs` (or another justified local module) for pure, testable functions:
+- sanitize output basename for import/alt text;
+- select the exact final edited SVG and build CSS/HTML data-URI snippets;
+- losslessly minify and build the canonical FireCraft direct-import URL;
+- encode the URL as QR modules and render a self-contained QR SVG;
+- report typed outcomes such as invalid output, direct-link limit exceeded, QR capacity exceeded and render failure.
+
+The Leptos view should own disclosure/dialog state and the browser APIs (clipboard, Web Share, download, focus). Keep `navigator.share()` invocation directly in the user-gesture callback. Use one URL builder for Copy FireCraft Link, QR, and native Share.
+
+### 9.1 Transport semantics
+
+- **Direct hash link:** portable URL containing the SVG payload; suitable for Copy Link, QR and native Share when under the 500,000-byte img2svg policy and accepted by the QR encoder.
+- **Open in FireCraft bridge:** current-window handoff using a popup/opener and version-1 `postMessage`; suitable for larger data when initiated from img2svg, but not a QR destination.
+- **QR:** encodes the direct hash link, not the raw SVG and not the opener-dependent bridge. It has a much smaller independent capacity limit.
+- **Device Share:** shares the direct hash URL. It is a progressive browser feature and must have a clear unsupported/cancel/error path.
+
+Do not attempt to extend a FireCraft hash URL to the bridge's 16 MiB ceiling. These contracts have different failure modes and browser constraints.
+
+### 9.2 Lossless payload rules
+
+The default link builder must preserve the current final SVG geometry. `minify_svg()` may be used only after regression tests prove it preserves render/geometry semantics for the app's output format. Do not call `clean_paths()` with smoothing or non-zero simplification as a hidden size reduction. If exact output cannot fit, return a typed error and keep Open in FireCraft/Download as alternatives.
+
+### 9.3 Data URI output
+
+Copy CSS/HTML snippets use base64 data URIs for the complete final SVG. The downloadable CSS/HTML export tile behavior remains separate and gradient-only unless separately expanded. Use a fixed CSS class, sanitized/escaped HTML alt text, validated positive dimensions/aspect ratio, and no external resources.
+
+## 10. Current source audit notes (re-verify before implementation)
+
+- The inspected `crates/web/src/main.rs` was 3,170 lines and contained inline Share, Copy Link and native Share handling. Extract only the sharing logic needed for testability; do not turn this feature into a broad UI rewrite.
+- The current Share fallback may point at the generic img2svg landing page when no FireCraft direct URL can be built. Replace this with an explicit unavailable outcome.
+- The current `share_link()` handles only the fulfilled Web Share promise. Add explicit unsupported, cancelled and rejected behavior.
+- The current share compaction path includes calls to `clean_paths()` with smoothing/simplification enabled. Make the default payload lossless.
+- Current `A/a` path parsing resolves to a line segment, and current cubic area estimation uses endpoint samples. Both are prerequisites/risks for the geometry workstream.
+- Current export CSS/HTML support is a simple-gradient-only helper; do not conflate it with the new Copy CSS/HTML data-URI actions.
+- Current CSS export grid uses four columns and large padding; repeated share button rules exist. Consolidate only rules involved in the redesign.
+
+The exact source state, code paths and line numbers may change as upstream work lands. VP-000 requires re-verification.
+
