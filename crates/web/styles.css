@@ -1522,6 +1522,88 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #a8a29e; backgroun
   border-radius: 999px;
 }
 
+.toolbar-fit-btn {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid #ffffff1f;
+  background: #1a1f33;
+  color: #e2e4f0;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 #ffffff1a, 0 2px 8px #00000033;
+  transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease, background .16s ease;
+}
+
+.toolbar-fit-btn:hover,
+.toolbar-fit-btn.active {
+  border-color: #f59e0b99;
+  color: #fde68a;
+  background: #232944;
+  box-shadow: inset 0 1px 0 #ffffff26, 0 0 14px #f9731633;
+}
+
+.section-reset {
+  margin-top: 10px;
+  width: 100%;
+  font-size: 12px;
+  padding: 6px 10px;
+}
+
+.share-section {
+  margin-top: 12px;
+}
+
+.compare {
+  cursor: crosshair;
+}
+
+.lens {
+  z-index: 40;
+  pointer-events: none;
+  border-radius: 14px;
+  border: 2px solid #f59e0b;
+  box-shadow: 0 0 0 1px #00000080, 0 12px 32px #00000099;
+}
+
+.lens-crosshair {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.lens-crosshair::before,
+.lens-crosshair::after {
+  content: "";
+  position: absolute;
+  background: #fbbf24cc;
+  box-shadow: 0 0 2px #000000cc;
+}
+
+.lens-crosshair::before {
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 1.5px;
+  transform: translate(-50%, -50%);
+}
+
+.lens-crosshair::after {
+  left: 50%;
+  top: 50%;
+  width: 1.5px;
+  height: 18px;
+  transform: translate(-50%, -50%);
+}
+
+html:not(.dark) .toolbar-fit-btn {
+  background: #f4f3f7;
+  border-color: #0000001a;
+  color: #18181b;
+  box-shadow: 0 1px 3px #00000010;
+}
+
 .preview-toolbar {
   display: flex;
   align-items: center;

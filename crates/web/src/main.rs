@@ -651,6 +651,7 @@ fn App() -> impl IntoView {
     let preview_url: RwSignal<Option<String>> = RwSignal::new(None);
     let preview_modal_open = RwSignal::new(false);
     let editor_open = RwSignal::new(false);
+    let lens_is_before = RwSignal::new(false);
     let preview_modal_bg = RwSignal::new(
         saved_cfg
             .as_ref()
@@ -705,6 +706,7 @@ fn App() -> impl IntoView {
     let hue = RwSignal::new(saved_cfg.as_ref().map(|c| c.hue).unwrap_or(0));
 
     let compare_ref = NodeRef::<html::Div>::new();
+    let preview_shell_ref = NodeRef::<html::Div>::new();
     let before_clip_ref = NodeRef::<html::Div>::new();
     let compare_line_ref = NodeRef::<html::Div>::new();
     let lens_ref = NodeRef::<html::Div>::new();
@@ -1412,9 +1414,12 @@ fn App() -> impl IntoView {
         if web_sys::PointerEvent::pointer_type(&event) == "touch" {
             return;
         }
-        let (Some(stage_el), Some(lens_el), Some(after)) =
-            (compare_ref.get(), lens_ref.get(), after_image_ref.get())
-        else {
+        let (Some(stage_el), Some(shell_el), Some(lens_el), Some(after)) = (
+            compare_ref.get(),
+            preview_shell_ref.get(),
+            lens_ref.get(),
+            after_image_ref.get(),
+        ) else {
             return;
         };
         let natural_width = web_sys::HtmlImageElement::natural_width(&after) as f64;
@@ -1426,33 +1431,56 @@ fn App() -> impl IntoView {
             stage_el.unchecked_ref::<web_sys::Element>(),
         );
         let stage_rect = stage.unchecked_ref::<web_sys::DomRectReadOnly>();
+        let shell = web_sys::Element::get_bounding_client_rect(
+            shell_el.unchecked_ref::<web_sys::Element>(),
+        );
+        let shell_rect = shell.unchecked_ref::<web_sys::DomRectReadOnly>();
         let mouse = event.unchecked_ref::<web_sys::MouseEvent>();
-        let x = web_sys::MouseEvent::client_x(mouse) as f64
-            - web_sys::DomRectReadOnly::left(stage_rect);
-        let y =
-            web_sys::MouseEvent::client_y(mouse) as f64 - web_sys::DomRectReadOnly::top(stage_rect);
+        let client_x = web_sys::MouseEvent::client_x(mouse) as f64;
+        let client_y = web_sys::MouseEvent::client_y(mouse) as f64;
+        let x = client_x - web_sys::DomRectReadOnly::left(stage_rect);
+        let y = client_y - web_sys::DomRectReadOnly::top(stage_rect);
+        let stage_width = web_sys::DomRectReadOnly::width(stage_rect).max(1.0);
+        let stage_height = web_sys::DomRectReadOnly::height(stage_rect).max(1.0);
+
         let lens = lens_el.unchecked_ref::<web_sys::HtmlElement>();
-        let lens_width = web_sys::HtmlElement::offset_width(lens) as f64;
-        let lens_height = web_sys::HtmlElement::offset_height(lens) as f64;
         let style = web_sys::HtmlElement::style(lens);
-        let stage_width = web_sys::DomRectReadOnly::width(stage_rect);
-        let stage_height = web_sys::DomRectReadOnly::height(stage_rect);
+        // Make sure lens is visible before reading its layout width/height.
+        let _ = web_sys::CssStyleDeclaration::set_property(&style, "display", "block");
+        let lens_width = web_sys::HtmlElement::offset_width(lens).max(1) as f64;
+        let lens_height = web_sys::HtmlElement::offset_height(lens).max(1) as f64;
+
+        // Position relative to .preview-shell so the lens can overlap outside .result bounds.
+        let shell_x = client_x - web_sys::DomRectReadOnly::left(shell_rect);
+        let shell_y = client_y - web_sys::DomRectReadOnly::top(shell_rect);
         let _ = web_sys::CssStyleDeclaration::set_property(
             &style,
             "left",
-            &format!("{}px", (x + 14.0).clamp(0.0, stage_width - lens_width)),
+            &format!("{}px", shell_x - lens_width / 2.0),
         );
         let _ = web_sys::CssStyleDeclaration::set_property(
             &style,
             "top",
-            &format!("{}px", (y + 14.0).clamp(0.0, stage_height - lens_height)),
+            &format!("{}px", shell_y - lens_height / 2.0),
         );
+
         let zoom_value = zoom.get_untracked().parse::<f64>().unwrap_or(1.0);
         let fit = (stage_width / natural_width).min(stage_height / natural_height);
-        let scale = fit * 3.0 * zoom_value;
-        let image_width = natural_width * scale;
-        let image_height = natural_height * scale;
-        let url = preview_url.get_untracked().unwrap_or_default();
+        let disp_w = (natural_width * fit * zoom_value).max(1.0);
+        let disp_h = (natural_height * fit * zoom_value).max(1.0);
+        let rel_x = (x - (stage_width - disp_w) / 2.0) / disp_w;
+        let rel_y = (y - (stage_height - disp_h) / 2.0) / disp_h;
+        let mag = 3.0;
+        let mag_w = disp_w * mag;
+        let mag_h = disp_h * mag;
+
+        let is_before = (x / stage_width) < (compare_value.get_untracked() as f64 / 100.0);
+        lens_is_before.set(is_before);
+        let url = if is_before {
+            original_url.get_untracked().unwrap_or_default()
+        } else {
+            preview_url.get_untracked().unwrap_or_default()
+        };
         let _ = web_sys::CssStyleDeclaration::set_property(
             &style,
             "background-image",
@@ -1461,18 +1489,17 @@ fn App() -> impl IntoView {
         let _ = web_sys::CssStyleDeclaration::set_property(
             &style,
             "background-size",
-            &format!("{}px {}px", image_width * 3.0, image_height * 3.0),
+            &format!("{mag_w:.1}px {mag_h:.1}px"),
         );
         let _ = web_sys::CssStyleDeclaration::set_property(
             &style,
             "background-position",
             &format!(
-                "{}px {}px",
-                lens_width / 2.0 - (x - (stage_width - image_width) / 2.0) * 3.0,
-                lens_height / 2.0 - (y - (stage_height - image_height) / 2.0) * 3.0
+                "{:.1}px {:.1}px",
+                lens_width / 2.0 - rel_x * mag_w,
+                lens_height / 2.0 - rel_y * mag_h
             ),
         );
-        let _ = web_sys::CssStyleDeclaration::set_property(&style, "display", "block");
     };
 
     let hide_lens = move |_event: web_sys::PointerEvent| {
@@ -1704,6 +1731,12 @@ fn App() -> impl IntoView {
                                 on:change=move |event| { if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) { invert.set(web_sys::HtmlInputElement::checked(&input)); } }/>
                             <span>" Invert colors before tracing (white-on-black art)"</span>
                         </label>
+                        <button class="preset section-reset" type="button" on:click=move |_| {
+                            pre_contrast.set(0);
+                            pre_brightness.set(0);
+                            pre_threshold.set(0);
+                            invert.set(false);
+                        }>"Reset pre-processing"</button>
                     </details>
                     <details class="advanced">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2Z"/></svg>"Color controls"</span></summary>
@@ -1755,6 +1788,13 @@ fn App() -> impl IntoView {
                                 <option value="kmeans">"K-means · iterative clustering"</option>
                             </select>
                         </div>
+                        <button class="preset section-reset" type="button" on:click=move |_| {
+                            monochrome.set(false);
+                            remove_background.set(false);
+                            tracer.set("potrace".to_string());
+                            vivid.set(false);
+                            quantizer.set("histogram".to_string());
+                        }>"Reset color controls"</button>
                     </details>
                     <details class="advanced">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0Z"/></svg>"Gradient controls"</span></summary>
@@ -1806,6 +1846,14 @@ fn App() -> impl IntoView {
                                 on:change=move |event| { if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) { region_gradients.set(web_sys::HtmlInputElement::checked(&input)); } }/>
                             <span>"Retain gradients inside traced shapes (complex images)"</span>
                         </label>
+                        <button class="preset section-reset" type="button" on:click=move |_| {
+                            gradient_mode.set("auto".to_string());
+                            gradient_stops.set(0);
+                            gradient_angle.set(-1);
+                            gradient_softness.set(55);
+                            gradient_complexity.set(0);
+                            region_gradients.set(false);
+                        }>"Reset gradients"</button>
                     </details>
                     <div id="estimate" class="estimate">{move || format!("{} color layers · {} px tracing · more layers and pixels take longer", colors.get(), resolution.get())}</div>
                     <div class="actions">
@@ -1855,6 +1903,11 @@ fn App() -> impl IntoView {
                             </div>
                         </div>
                         <div class="preview-toolbar" aria-label="Preview controls">
+                            <button class="toolbar-fit-btn" class:active=move || zoom.get() == "1" type="button" title="Fit preview"
+                                on:click=move |_| {
+                                    zoom.set("1".to_string());
+                                    set_zoom(1.0);
+                                }>"Fit"</button>
                             <button class="icon-btn" type="button" title="Zoom in" aria-label="Zoom in"
                                 on:click=move |_| {
                                     let next = match zoom.get_untracked().as_str() {
@@ -1893,7 +1946,7 @@ fn App() -> impl IntoView {
                             </button>
                         </div>
                     </div>
-                    <div class="preview-shell">
+                    <div class="preview-shell" node_ref=preview_shell_ref>
                     <div id="result" class="result">
                         <div id="empty" class="empty" class:hidden=move || preview_url.get().is_some()>"Your vector preview will appear here"</div>
                         <div id="compare" class="compare" class:hidden=move || preview_url.get().is_none()
@@ -1918,9 +1971,6 @@ fn App() -> impl IntoView {
                             </div>
                             <span class="compare-label before">"BEFORE"</span>
                             <span class="compare-label after">"AFTER"</span>
-                            <div id="lens" class="lens" node_ref=lens_ref>
-                                <span class="lens-label">"3x vector detail"</span>
-                            </div>
                             <input id="compareSlider" class="compare-range" type="range" min="0" max="100" aria-label="Compare original and vector"
                                 prop:value=move || compare_value.get().to_string()
                                 on:input=move |event| {
@@ -1932,22 +1982,9 @@ fn App() -> impl IntoView {
                                 }/>
                         </div>
                     </div>
-                    <div class="preview-tools">
-                        <label for="previewZoom">"Preview zoom"</label>
-                        <select id="previewZoom" class="btn" prop:value=move || zoom.get()
-                            on:change=move |event| {
-                                if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
-                                    let value = web_sys::HtmlSelectElement::value(&select);
-                                    zoom.set(value.clone());
-                                    set_zoom(value.parse::<f64>().unwrap_or(1.0));
-                                }
-                            }>
-                            <option value="1">"Fit"</option>
-                            <option value="1.5">"1.5x"</option>
-                            <option value="2">"2x"</option>
-                            <option value="3">"3x"</option>
-                        </select>
-                        <span>"Hover over the preview for a 3x detail box"</span>
+                    <div id="lens" class="lens" node_ref=lens_ref>
+                        <span class="lens-crosshair" aria-hidden="true"></span>
+                        <span class="lens-label">{move || if lens_is_before.get() { "3x before" } else { "3x vector" }}</span>
                     </div>
                     <div id="downloads" class="downloads" class:hidden=move || !downloads_visible.get()>
                         <div class="export-row">
@@ -1964,71 +2001,67 @@ fn App() -> impl IntoView {
                             </button>
                             <button class="btn" on:click=move |_| download("svgz")>"SVGZ"</button>
                             <button class="btn" on:click=move |_| download("zip")>"ZIP"</button>
-                            <button id="openFireCraft" class="btn firecraft-btn" type="button"
-                                on:click=move |_| {
+                        </div>
+                        <section class="export-section share-section" aria-label="Share options">
+                            <h3>"Share"</h3>
+                            <div class="export-row share-row">
+                                <button id="openFireCraft" class="btn firecraft-btn" type="button"
+                                    on:click=move |_| {
+                                        let Some(svg) = svg_text.get_untracked() else {
+                                            return;
+                                        };
+                                        let name = output_svg_name(&source_name.get_untracked());
+                                        match open_in_firecraft(&svg, &name) {
+                                            Ok(()) => status.set(("Opening in FireCraft…".to_string(), false)),
+                                            Err(msg) => status.set((msg, true)),
+                                        }
+                                    }>
+                                    <img class="firecraft-logo-icon" src="./firecraft-logo.svg" alt="" width="16" height="16"/>
+                                    "Open in FireCraft"
+                                </button>
+                                <button class="preset" type="button" on:click=move |_| {
                                     let Some(svg) = svg_text.get_untracked() else {
                                         return;
                                     };
-                                    let name = {
-                                        let raw = source_name.get_untracked();
-                                        if raw.trim().is_empty() {
-                                            "img2svg-output.svg".to_string()
-                                        } else {
-                                            format!("{}.svg", raw.split('·').next().unwrap_or(&raw).trim())
-                                        }
-                                    };
-                                    match open_in_firecraft(&svg, &name) {
-                                        Ok(()) => status.set(("Opening in FireCraft…".to_string(), false)),
-                                        Err(msg) => status.set((msg, true)),
-                                    }
+                                    copy_to_clipboard(svg, status, "SVG copied to clipboard.");
                                 }>
-                                <img class="firecraft-logo-icon" src="./firecraft-logo.svg" alt="" width="16" height="16"/>
-                                "Open in FireCraft"
-                            </button>
-                        </div>
-                        <div class="export-row share-row" aria-label="Share and copy options">
-                            <button class="preset" type="button" on:click=move |_| {
-                                let Some(svg) = svg_text.get_untracked() else {
-                                    return;
-                                };
-                                copy_to_clipboard(svg, status, "SVG copied to clipboard.");
-                            }>
-                                <svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                                "Copy SVG"
-                            </button>
-                            <button class="preset" type="button" on:click=move |_| {
-                                let Some(svg) = svg_text.get_untracked() else {
-                                    return;
-                                };
-                                if svg.len() > 24_000 {
-                                    status.set(("SVG is too large for a share link — use Open in FireCraft instead.".to_string(), true));
-                                    return;
-                                }
-                                let name = output_svg_name(&source_name.get_untracked());
-                                let b64 = base64url_encode(svg.as_bytes());
-                                let encoded_name = js_sys::encode_uri_component(&name).as_string().unwrap_or_default();
-                                let url = format!("https://aliasfoxkde.github.io/FireCraft/app/#import-svg-b64={b64}&import-name={encoded_name}");
-                                copy_to_clipboard(url, status, "FireCraft share link copied to clipboard.");
-                            }>
-                                <svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-                                "Copy FireCraft Link"
-                            </button>
-                            <button class="preset" type="button" on:click=move |_| {
-                                let name = output_svg_name(&source_name.get_untracked());
-                                let svg = svg_text.get_untracked().unwrap_or_default();
-                                let share_url = if !svg.is_empty() && svg.len() <= 24_000 {
+                                    <svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                                    "Copy SVG"
+                                </button>
+                                <button class="preset" type="button" on:click=move |_| {
+                                    let Some(svg) = svg_text.get_untracked() else {
+                                        return;
+                                    };
+                                    if svg.len() > 24_000 {
+                                        status.set(("SVG is too large for a share link — use Open in FireCraft instead.".to_string(), true));
+                                        return;
+                                    }
+                                    let name = output_svg_name(&source_name.get_untracked());
                                     let b64 = base64url_encode(svg.as_bytes());
                                     let encoded_name = js_sys::encode_uri_component(&name).as_string().unwrap_or_default();
-                                    format!("https://aliasfoxkde.github.io/FireCraft/app/#import-svg-b64={b64}&import-name={encoded_name}")
-                                } else {
-                                    "https://aliasfoxkde.github.io/img2svg/".to_string()
-                                };
-                                share_link(&name, &share_url, status);
-                            }>
-                                <svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-                                "Share"
-                            </button>
-                        </div>
+                                    let url = format!("https://aliasfoxkde.github.io/FireCraft/app/#import-svg-b64={b64}&import-name={encoded_name}");
+                                    copy_to_clipboard(url, status, "FireCraft share link copied to clipboard.");
+                                }>
+                                    <svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                                    "Copy FireCraft Link"
+                                </button>
+                                <button class="preset" type="button" on:click=move |_| {
+                                    let name = output_svg_name(&source_name.get_untracked());
+                                    let svg = svg_text.get_untracked().unwrap_or_default();
+                                    let share_url = if !svg.is_empty() && svg.len() <= 24_000 {
+                                        let b64 = base64url_encode(svg.as_bytes());
+                                        let encoded_name = js_sys::encode_uri_component(&name).as_string().unwrap_or_default();
+                                        format!("https://aliasfoxkde.github.io/FireCraft/app/#import-svg-b64={b64}&import-name={encoded_name}")
+                                    } else {
+                                        "https://aliasfoxkde.github.io/img2svg/".to_string()
+                                    };
+                                    share_link(&name, &share_url, status);
+                                }>
+                                    <svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                                    "Share"
+                                </button>
+                            </div>
+                        </section>
                         <section class="export-section">
                             <h3>"Other export formats"</h3>
                             <div class="export-scale">
@@ -2109,6 +2142,13 @@ fn App() -> impl IntoView {
                                 </select>
                             </div>
                         </div>
+                        <button class="preset section-reset" type="button" on:click=move |_| {
+                            connect_lines.set(0);
+                            seam_overlap.set(0);
+                            line_thickness.set(0);
+                            alphamax.set(1.0);
+                            turnpolicy.set(4);
+                        }>"Reset line polish"</button>
                     </details>
                     <details class="advanced">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="8" cy="6" r="2" fill="#0d101b"/><circle cx="16" cy="12" r="2" fill="#0d101b"/><circle cx="10" cy="18" r="2" fill="#0d101b"/></svg>"Post-processing"</span></summary>
@@ -2173,6 +2213,17 @@ fn App() -> impl IntoView {
                                     }/>
                             </div>
                         </div>
+                        <button class="preset section-reset" type="button" on:click=move |_| {
+                            min_area.set(0);
+                            precision.set(0);
+                            post_smooth.set(0);
+                            post_simplify.set(0);
+                            brightness.set(100);
+                            contrast.set(100);
+                            saturation.set(100);
+                            hue.set(0);
+                            refresh_edits();
+                        }>"Reset post-processing"</button>
                     </details>
                     <details class="advanced">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>{move || { let n = layers.get().len(); if n == 0 { "Color layers".to_string() } else { format!("Color layers ({n})") } }}</span></summary>
@@ -2516,8 +2567,29 @@ fn App() -> impl IntoView {
                                         };
                                         export_scale.set(next);
                                     }>{move || format!("Export scale: {}×", export_scale.get())}</button>
+                                    <button class="preset" type="button" on:click=move |_| {
+                                        let next = if tracer.get_untracked() == "vtracer" {
+                                            "potrace"
+                                        } else {
+                                            "vtracer"
+                                        };
+                                        tracer.set(next.to_string());
+                                    }>{move || format!("Tracer: {}", tracer.get())}</button>
+                                    <button class="preset" type="button" on:click=move |_| {
+                                        let next = if quantizer.get_untracked() == "kmeans" {
+                                            "histogram"
+                                        } else {
+                                            "kmeans"
+                                        };
+                                        quantizer.set(next.to_string());
+                                    }>{move || format!("Quantizer: {}", quantizer.get())}</button>
+                                    <button class="preset" type="button" disabled=move || saved_presets.get().is_empty()
+                                        on:click=move |_| {
+                                            save_saved_presets(&[]);
+                                            saved_presets.set(Vec::new());
+                                        }>"Clear presets"</button>
                                 </div>
-                                <p class="hint" style="margin-top:6px">"All options auto-save to browser storage."</p>
+                                <p class="hint" style="margin-top:6px">"All options & preferences auto-save to browser storage."</p>
                             </details>
                             <button class="preset" type="button" disabled=move || history.get().is_empty() on:click=move |_| clear_history()>"Clear all"</button>
                         </div>
