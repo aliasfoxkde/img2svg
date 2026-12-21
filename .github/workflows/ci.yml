@@ -54,3 +54,5 @@ jobs:
       - name: Syntax check
         run: |
           for f in server.mjs site/app.js site/sw.js engine/*.mjs scripts/*.mjs; do node --check "$f"; done
+      - name: Tests
+        run: npm test

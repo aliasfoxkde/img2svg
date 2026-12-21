@@ -6,7 +6,9 @@
     "start": "node server.mjs",
     "build:browser": "node scripts/build-browser-potrace.mjs",
     "build:wasm-vips": "bash scripts/build-wasm-vips.sh",
+    "test": "node --test",
     "check:wasm-parity": "node scripts/check-wasm-parity.mjs",
+    "check:engines": "node scripts/run-parity.mjs",
     "pages:dev": "npx wrangler@4.176.0 pages dev site",
     "pages:deploy": "npx wrangler@4.176.0 pages deploy site --project-name img2svg-aliasfoxkde"
   },
