@@ -1219,7 +1219,17 @@ fn App() -> impl IntoView {
                         <div id="compare" class="compare" class:hidden=move || preview_url.get().is_none()
                             node_ref=compare_ref on:pointermove=on_compare_move on:pointerleave=hide_lens>
                             <img id="afterImage" node_ref=after_image_ref
-                                src=move || preview_url.get().unwrap_or_else(|| PLACEHOLDER.to_string()) alt="Vector result"/>
+                                src=move || preview_url.get().unwrap_or_else(|| PLACEHOLDER.to_string()) alt="Vector result"
+                                on:load=move |event| {
+                                    if let Some(image) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlImageElement>().ok()) {
+                                        let width = web_sys::HtmlImageElement::natural_width(&image).max(1);
+                                        let height = web_sys::HtmlImageElement::natural_height(&image).max(1);
+                                        if let Some(element) = compare_ref.get() {
+                                            let style = web_sys::HtmlElement::style(element.unchecked_ref::<web_sys::HtmlElement>());
+                                            let _ = web_sys::CssStyleDeclaration::set_property(&style, "aspect-ratio", &format!("{width} / {height}"));
+                                        }
+                                    }
+                                }/>
                             <div id="beforeClip" class="before-clip" node_ref=before_clip_ref>
                                 <img id="beforeImage" src=move || original_url.get().unwrap_or_else(|| PLACEHOLDER.to_string()) alt="Original image"/>
                             </div>
