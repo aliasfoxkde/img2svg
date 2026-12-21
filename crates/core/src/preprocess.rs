@@ -692,6 +692,37 @@ mod tests {
     }
 
     #[test]
+    fn adjusts_input_contrast_brightness_and_threshold() {
+        let pixels: Vec<[u8; 4]> = (0..16)
+            .map(|index| {
+                let value = (index * 16) as u8;
+                [value, value, value, 255]
+            })
+            .collect();
+        let mut raster = image(4, 4, &pixels);
+        adjust_input(
+            &mut raster,
+            &Settings {
+                pre_threshold: 100,
+                ..Settings::default()
+            },
+        );
+        assert!(raster.data.iter().step_by(4).all(|value| *value == 0 || *value == 255));
+
+        let mut brighter = image(3, 1, &[[100, 100, 100, 255], [10, 10, 10, 255], [50, 50, 50, 0]]);
+        adjust_input(
+            &mut brighter,
+            &Settings {
+                pre_contrast: 50,
+                pre_brightness: 10,
+                ..Settings::default()
+            },
+        );
+        assert!(brighter.data[0] > 100);
+        assert_eq!(&brighter.data[8..12], &[50, 50, 50, 0]);
+    }
+
+    #[test]
     fn monochrome_palette_is_a_ramp() {
         let palette = palette_for(
             &image(1, 1, &[[0, 0, 0, 255]]),

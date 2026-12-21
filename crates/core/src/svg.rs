@@ -865,6 +865,34 @@ mod tests {
     }
 
     #[test]
+    fn parses_named_and_rgba_colors() {
+        assert_eq!(parse_color("#f00f"), Some([255, 0, 0]));
+        assert_eq!(parse_color("#ff000080"), Some([255, 0, 0]));
+        assert_eq!(parse_color("red"), Some([255, 0, 0]));
+        assert_eq!(parse_color("gray"), Some([128, 128, 128]));
+        assert_eq!(parse_color("rgba(1, 2, 3, 0.5)"), Some([1, 2, 3]));
+        assert_eq!(parse_color("rgb(1 2)"), None);
+        assert_eq!(parse_color("transparent"), None);
+    }
+
+    #[test]
+    fn collects_only_visible_filled_paths() {
+        let svg = r##"<svg><path d="M0 0" fill="#ff0000"/><path d="M1 1" fill="none"/><path d="M2 2" opacity="0"/><path d="M3 3"/></svg>"##;
+        let paths = collect_paths(svg);
+        assert_eq!(paths.len(), 2);
+        assert_eq!(paths[1].fill, [0, 0, 0]);
+    }
+
+    #[test]
+    fn falls_back_to_width_and_height_without_a_viewbox() {
+        assert_eq!(dimensions(r#"<svg width="12" height="34"></svg>"#), (12.0, 34.0));
+        assert_eq!(
+            dimensions(r#"<svg viewBox="0 0 5 6" width="99" height="99"></svg>"#),
+            (5.0, 6.0)
+        );
+    }
+
+    #[test]
     fn parses_short_hex_and_rgb_colors() {
         assert_eq!(parse_color("#f00"), Some([255, 0, 0]));
         assert_eq!(parse_color("rgb(10, 20, 30)"), Some([10, 20, 30]));
@@ -887,6 +915,29 @@ mod tests {
         assert_eq!(segments[2], Segment::Line { x: 15.0, y: 15.0 });
         assert_eq!(segments[3], Segment::Line { x: 10.0, y: 15.0 });
         assert_eq!(segments[4], Segment::Close);
+    }
+
+    #[test]
+    fn parses_relative_and_smooth_commands() {
+        let segments = parse_path("m 10 10 c 1 1 2 2 3 3 s 1 1 2 2 q 1 1 2 2 t 3 3 h 5 v 5 l 1 1 z")
+            .unwrap();
+        assert!(segments.iter().any(|segment| matches!(segment, Segment::Close)));
+        assert!(segments.len() >= 8);
+        let horizontal = parse_path("M0 0 h 5 v 5 H 2 V 2").unwrap();
+        assert_eq!(horizontal.len(), 5);
+    }
+
+    #[test]
+    fn parses_exponent_notation() {
+        let segments = parse_path("M1e2 2E-1 L3e+2 4").unwrap();
+        assert_eq!(segments[0], Segment::Move { x: 100.0, y: 0.2 });
+        assert_eq!(segments[1], Segment::Line { x: 300.0, y: 4.0 });
+    }
+
+    #[test]
+    fn smooth_quadratic_without_a_previous_one_starts_from_the_current_point() {
+        let segments = parse_path("M4 4 T 10 10").unwrap();
+        assert!(matches!(segments[1], Segment::Cubic { .. }));
     }
 
     #[test]
@@ -1001,6 +1052,10 @@ mod tests {
 
     #[test]
     fn offsets_path_data() {
+        assert_eq!(
+            offset_path_data("M0 0 C1 1 2 2 3 3 Z", 1.0, 2.0).unwrap(),
+            "M1 2C2 3 3 4 4 5Z"
+        );
         let shifted = offset_path_data("M1 2 L3 4", 10.0, -1.0).unwrap();
         assert_eq!(shifted, "M11 1L13 3");
     }

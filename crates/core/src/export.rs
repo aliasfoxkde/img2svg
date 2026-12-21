@@ -359,6 +359,47 @@ mod tests {
     const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10" viewBox="0 0 20 10"><path d="M2 2 L18 2 L18 8 Z" fill="#ff0000"/></svg>"##;
 
     #[test]
+    fn every_format_exports_and_names_itself() {
+        let formats = [
+            ExportFormat::Svg,
+            ExportFormat::Svgz,
+            ExportFormat::Zip,
+            ExportFormat::Pdf,
+            ExportFormat::Eps,
+            ExportFormat::Dxf,
+            ExportFormat::Png,
+            ExportFormat::Jpg,
+            ExportFormat::Webp,
+            ExportFormat::Tiff,
+            ExportFormat::Avif,
+        ];
+        for format in formats {
+            let bytes = export(SVG, format, 1).unwrap();
+            assert!(!bytes.is_empty(), "{format:?} exported nothing");
+            assert!(!format.extension().is_empty());
+            assert!(format.mime().contains('/'));
+        }
+    }
+
+    #[test]
+    fn parses_back_every_single_file_extension() {
+        for format in [
+            ExportFormat::Svg,
+            ExportFormat::Svgz,
+            ExportFormat::Pdf,
+            ExportFormat::Eps,
+            ExportFormat::Dxf,
+            ExportFormat::Png,
+            ExportFormat::Jpg,
+            ExportFormat::Webp,
+            ExportFormat::Tiff,
+            ExportFormat::Avif,
+        ] {
+            assert_eq!(ExportFormat::parse(format.extension()).unwrap(), format);
+        }
+    }
+
+    #[test]
     fn parses_formats_with_or_without_dot() {
         assert_eq!(ExportFormat::parse(".SVGZ").unwrap(), ExportFormat::Svgz);
         assert_eq!(ExportFormat::parse("jpeg").unwrap(), ExportFormat::Jpg);
@@ -373,6 +414,14 @@ mod tests {
         assert!(text.contains("/MediaBox [0 0 20 10]"));
         assert!(text.trim_end().ends_with("%%EOF"));
         assert!(text.contains("startxref"));
+    }
+
+    #[test]
+    fn exports_curved_paths_to_pdf_eps_and_dxf() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10" viewBox="0 0 20 10"><path d="M2 2 C 6 2 10 8 18 8 Z" fill="#ff0000"/></svg>"##;
+        for format in [ExportFormat::Pdf, ExportFormat::Eps, ExportFormat::Dxf] {
+            assert!(!export(svg, format, 1).unwrap().is_empty());
+        }
     }
 
     #[test]
