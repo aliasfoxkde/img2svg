@@ -76,16 +76,11 @@ pub fn percent_encode_component(input: &str) -> String {
     output
 }
 
-pub fn compact_svg_for_share_link(svg: &str) -> String {
+pub fn firecraft_direct_url(svg: &str, name: &str) -> Result<(String, usize), FireCraftUrlError> {
     // Preserve the exact final edited artwork. Even metadata attributes and
     // whitespace may be meaningful to downstream consumers, so link creation
     // never rewrites or optimizes the SVG to fit a transport limit.
-    svg.to_string()
-}
-
-pub fn firecraft_direct_url(svg: &str, name: &str) -> Result<(String, usize), FireCraftUrlError> {
-    let compact = compact_svg_for_share_link(svg);
-    let bytes = compact.len();
+    let bytes = svg.len();
     if bytes > MAX_SHARE_LINK_BYTES {
         return Err(FireCraftUrlError::DirectLinkTooLarge {
             size_bytes: bytes,
@@ -94,7 +89,7 @@ pub fn firecraft_direct_url(svg: &str, name: &str) -> Result<(String, usize), Fi
     }
     let url = format!(
         "{FIRECRAFT_BASE_URL}#import-svg-b64={}&import-name={}",
-        base64url_encode(compact.as_bytes()),
+        base64url_encode(svg.as_bytes()),
         percent_encode_component(name)
     );
     Ok((url, bytes))
@@ -205,7 +200,6 @@ mod tests {
         assert!(url.starts_with(FIRECRAFT_BASE_URL));
         assert!(url.contains("import-name=%E7%8C%AB%20%26%20icon.svg"));
         assert_eq!(bytes, source.len());
-        assert_eq!(compact_svg_for_share_link(source), source);
         assert_eq!(
             url,
             firecraft_direct_url(source, "猫 & icon.svg").unwrap().0

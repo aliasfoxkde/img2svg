@@ -4,10 +4,6 @@ use crate::svg::{self, Segment};
 pub enum PolishProfile {
     Off,
     Conservative,
-    Logo,
-    Illustration,
-    LineArt,
-    Poster,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -217,7 +213,7 @@ mod tests {
         let (result, report) = polish_svg(
             source,
             PolishOptions {
-                profile: PolishProfile::Logo,
+                profile: PolishProfile::Conservative,
             },
         );
         assert_eq!(result, "<svg><path d=\"M0 0L5 0Z\" fill=\"#000\"/></svg>");
@@ -232,7 +228,7 @@ mod tests {
         let (result, report) = polish_svg(
             source,
             PolishOptions {
-                profile: PolishProfile::Illustration,
+                profile: PolishProfile::Conservative,
             },
         );
         assert_eq!(result, source);

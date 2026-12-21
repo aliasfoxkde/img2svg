@@ -2,8 +2,8 @@ mod editor;
 mod share;
 
 use share::{
-    compact_svg_for_share_link, copy_svg_css, copy_svg_html, firecraft_direct_url, output_svg_name,
-    qr_png_data_url, qr_svg_for_url, svg_data_uri, MAX_SHARE_LINK_BYTES,
+    copy_svg_css, copy_svg_html, firecraft_direct_url, output_svg_name, qr_png_data_url,
+    qr_svg_for_url, svg_data_uri,
 };
 
 use img2svg_core::auto::suggest_settings;
@@ -2896,6 +2896,10 @@ fn copy_to_clipboard(text: String, status: RwSignal<(String, bool)>, ok_msg: &st
 }
 
 fn share_link(title: &str, url: &str, status: RwSignal<(String, bool)>) {
+    if !window().is_secure_context() {
+        copy_to_clipboard(url.to_string(), status, "Share link copied to clipboard.");
+        return;
+    }
     let nav = window().navigator();
     if let Ok(share_fn) = js_sys::Reflect::get(&nav, &JsValue::from_str("share"))
         .and_then(|v| v.dyn_into::<js_sys::Function>())
@@ -2962,9 +2966,7 @@ fn open_in_firecraft(
     const FIRECRAFT_ORIGIN: &str = "https://aliasfoxkde.github.io";
 
     let win = window();
-    let compact = compact_svg_for_share_link(svg);
-    if compact.len() <= MAX_SHARE_LINK_BYTES {
-        let (url, _) = firecraft_direct_url(svg, name).map_err(|error| error.to_string())?;
+    if let Ok((url, _)) = firecraft_direct_url(svg, name) {
         let target = win.open_with_url_and_target(&url, "_blank").ok().flatten();
         if target.is_none() {
             return Err(

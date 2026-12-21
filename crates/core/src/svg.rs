@@ -1395,6 +1395,41 @@ mod tests {
     }
 
     #[test]
+    fn quarter_circle_arc_approximation_stays_within_documented_error() {
+        let segments = parse_path("M1 0 A1 1 0 0 1 0 1").unwrap();
+        let Segment::Cubic {
+            x1,
+            y1,
+            x2,
+            y2,
+            x,
+            y,
+        } = segments[1]
+        else {
+            panic!("quarter-circle arc should become one cubic");
+        };
+        let start = (1.0, 0.0);
+        let control1 = (x1, y1);
+        let control2 = (x2, y2);
+        let end = (x, y);
+        let mut max_radial_error: f64 = 0.0;
+        for step in 0..=1000 {
+            let t = step as f64 / 1000.0;
+            let u = 1.0 - t;
+            let px = u.powi(3) * start.0
+                + 3.0 * u.powi(2) * t * control1.0
+                + 3.0 * u * t.powi(2) * control2.0
+                + t.powi(3) * end.0;
+            let py = u.powi(3) * start.1
+                + 3.0 * u.powi(2) * t * control1.1
+                + 3.0 * u * t.powi(2) * control2.1
+                + t.powi(3) * end.1;
+            max_radial_error = max_radial_error.max((px.hypot(py) - 1.0).abs());
+        }
+        assert!(max_radial_error < 0.00028, "error: {max_radial_error}");
+    }
+
+    #[test]
     fn smooth_quadratic_without_a_previous_one_starts_from_the_current_point() {
         let segments = parse_path("M4 4 T 10 10").unwrap();
         assert!(matches!(segments[1], Segment::Cubic { .. }));
