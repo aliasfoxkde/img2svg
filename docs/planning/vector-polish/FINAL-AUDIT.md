@@ -16,6 +16,7 @@ This branch is planning/documentation only. No product code has been changed and
 4. FireCraft URL construction is duplicated in the Copy Link and Share click handlers. Centralize it so the two actions, QR and native Share cannot drift.
 5. `compact_svg_for_share_link()` first minifies, then calls `clean_paths()` with smoothing enabled and, on the next fallback, a non-zero simplification tolerance. Those calls can modify path geometry. This is a correctness concern: the default share payload should be semantically identical to the final output. Use lossless minification by default; any lossy payload optimization must be explicit and opt-in.
 6. The current img2svg direct-link policy is 500,000 compacted SVG bytes. FireCraft's current `app/src/external_import.rs` documents an independent maximum external import size of 16 MiB and supports both hash import and a version-1 opener/message bridge. These are three different limits/mechanisms; do not conflate them.
+7. The current `open_in_firecraft()` bridge path sends the full SVG string but does not visibly preflight FireCraft's 16 MiB byte ceiling. FireCraft returns without queuing/acknowledging an oversized payload, so img2svg can wait until its bridge timeout. Add a source-side UTF-8 byte-length guard before opening the popup.
 
 ### SVG and geometry
 
@@ -61,7 +62,7 @@ Evaluate Nayuki's `qrcodegen` Rust crate first: the upstream project documents a
 5. **Share source of truth:** Copy SVG/CSS/HTML and all FireCraft sharing routes consume the same final edited SVG.
 6. **One payload builder:** construct a single lossless FireCraft direct-import URL with typed outcomes. QR and native Share must reuse it.
 7. **No silent lossy link compaction:** default URL compaction is formatting/minification only. If lossless output exceeds the link limit, refuse the direct link and offer the correct alternative.
-8. **Separate transport contracts:** the 500,000-byte img2svg direct URL cutoff, QR encoder capacity, and FireCraft 16 MiB postMessage/import limit are distinct. A message bridge is only available from the currently open source app.
+8. **Separate transport contracts:** the 500,000-byte img2svg direct URL cutoff, QR encoder capacity, and FireCraft 16 MiB postMessage/import limit are distinct. A message bridge is only available from the currently open source app. Preflight the 16 MiB bridge maximum before opening the popup.
 9. **Local-only sharing:** QR generation, CSS/HTML payloads and link construction run client-side. No uploads, tracking, hosted QR images or external shortener.
 10. **Thin UI:** place pure functions and tests outside the 3,170-line app entry point. Keep JS/browser API integration close to the UI layer.
 11. **Preserve current downloads:** existing CSS/HTML gradient export and all other output formats remain unchanged unless a separate task adds tests and compatibility evidence.
