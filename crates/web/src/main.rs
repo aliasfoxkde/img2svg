@@ -1416,7 +1416,7 @@ fn App() -> impl IntoView {
                                 <label for="gradientComplexity">"Complexity tolerance" <span>{move || { let v = gradient_complexity.get(); if v == 0 { "strict".to_string() } else { format!("{v}%") } }}</span></label>
                                 <input id="gradientComplexity" type="range" min="0" max="100" step="5" prop:value=move || gradient_complexity.get().to_string()
                                     on:input=move |event| { if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) { if let Ok(value) = web_sys::HtmlInputElement::value(&input).parse::<u8>() { gradient_complexity.set(value); } } }/>
-                                <div class="hint">"0 keeps whole-image gradients only on smooth images; higher retains them on busier art."</div>
+                                <div class="hint">"Protects shapes/text inside gradients via local 8×8 edge detection; raise to allow whole-image gradients on busier art."</div>
                             </div>
                         </div>
                         <label class="checkrow">

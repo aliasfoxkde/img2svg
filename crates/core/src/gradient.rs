@@ -258,31 +258,51 @@ fn sample_stops(stops: &[[u8; 3]], count: usize) -> Vec<(f64, [u8; 3])> {
         .collect()
 }
 
-/// Share of adjacent pixel pairs with a strong color jump. True gradients and
-/// glows score near zero; illustrations and photos have edges.
-fn edge_fraction(image: &RgbaImage) -> f64 {
+/// Share of adjacent pixel pairs with a strong color jump (global) AND the
+/// peak fraction across an 8x8 tile grid so a small crisp shape/logo embedded
+/// inside an otherwise smooth gradient is caught and preserved.
+fn edge_stats(image: &RgbaImage) -> (f64, f64) {
     let (width, height) = (image.width, image.height);
     let data = &image.data;
     let mut edges = 0usize;
     let mut pairs = 0usize;
+    let mut tile_edges = [0usize; 64];
+    let mut tile_pairs = [0usize; 64];
     for y in (0..height).step_by(2) {
+        let ty = ((y * 8) / height.max(1)).min(7);
         for x in (0..width.saturating_sub(2)).step_by(2) {
+            let tx = ((x * 8) / width.max(1)).min(7);
+            let tile = ty * 8 + tx;
             let a = (y * width + x) * 4;
             let b = (y * width + x + 2) * 4;
             let delta = (data[a] as i32 - data[b] as i32).abs()
                 + (data[a + 1] as i32 - data[b + 1] as i32).abs()
                 + (data[a + 2] as i32 - data[b + 2] as i32).abs();
             pairs += 1;
+            tile_pairs[tile] += 1;
             if delta > 120 {
                 edges += 1;
+                tile_edges[tile] += 1;
             }
         }
     }
-    if pairs == 0 {
+    let global = if pairs == 0 {
         0.0
     } else {
         edges as f64 / pairs as f64
-    }
+    };
+    let peak_tile = tile_edges
+        .iter()
+        .zip(tile_pairs.iter())
+        .filter(|(_, &tp)| tp > 0)
+        .map(|(&te, &tp)| te as f64 / tp as f64)
+        .fold(0.0f64, f64::max);
+    (global, peak_tile)
+}
+
+#[cfg(test)]
+fn edge_fraction(image: &RgbaImage) -> f64 {
+    edge_stats(image).0
 }
 
 fn spread(stops: &[(f64, [u8; 3])]) -> i32 {
@@ -483,12 +503,15 @@ pub fn detect_with_options(image: &RgbaImage, options: GradientOptions) -> Optio
     // A colorful illustration with smooth shading must not be flattened into
     // one ramp, so the bar is high. Images with no edges at all (true
     // gradients, glows) earn a lower bar: there is no structure to lose.
-    let edges = edge_fraction(image);
-    // Complexity tolerance (0..=100) raises the edge ceiling from 0.015 (strict smooth-only)
-    // up to 0.14 so users can choose to keep gradients on busier images.
-    let edge_limit = 0.015 + (options.complexity.min(100) as f64 / 100.0) * 0.125;
-    let min_score = if edges < edge_limit {
-        (0.90 - (options.complexity.min(100) as f64 / 100.0) * 0.12).max(0.75)
+    let (edges, peak_tile_edges) = edge_stats(image);
+    // Complexity tolerance (0..=100) raises both the global edge ceiling and the
+    // 8x8 local tile ceiling (which protects small crisp shapes/logos inside a gradient).
+    let complexity = options.complexity.min(100) as f64 / 100.0;
+    let edge_limit = 0.015 + complexity * 0.125;
+    let tile_edge_limit = 0.04 + complexity * 0.36;
+    let smooth_enough = edges < edge_limit && peak_tile_edges < tile_edge_limit;
+    let min_score = if smooth_enough {
+        (0.90 - complexity * 0.12).max(0.75)
     } else {
         0.95
     };
@@ -580,11 +603,13 @@ pub fn detect_with_options(image: &RgbaImage, options: GradientOptions) -> Optio
         GradientMode::Mesh => build_mesh(image, stop_count, options.softness),
         GradientMode::Averaged => build_averaged(),
         GradientMode::Auto => {
-            if best_radial.0 >= min_score && best_radial.0 > best_linear.0 + 0.02 {
+            if !smooth_enough && options.complexity < 100 {
+                None
+            } else if best_radial.0 >= min_score && best_radial.0 > best_linear.0 + 0.02 {
                 build_radial()
             } else if best_linear.0 >= min_score {
                 build_linear()
-            } else if edges < edge_limit {
+            } else if smooth_enough {
                 build_mesh(image, stop_count, options.softness)
             } else {
                 None
@@ -958,5 +983,25 @@ mod tests {
         assert!(out.contains("<linearGradient id=\"sg-0\""));
         assert!(out.contains("fill=\"url(#sg-0)\""));
         assert!(out.contains("fill=\"#14c814\""));
+    }
+
+    #[test]
+    fn local_edge_guard_protects_small_shape_inside_smooth_gradient() {
+        let img = image(128, 128, |x, y| {
+            // Small crisp dark box covering ~3% of a smooth gradient canvas.
+            if (52..76).contains(&x) && (52..76).contains(&y) {
+                [10, 10, 10, 255]
+            } else {
+                let v = (x * 255 / 127) as u8;
+                [v, 180, 255 - v, 255]
+            }
+        });
+        let (global, peak_tile) = edge_stats(&img);
+        assert!(global < 0.015, "global edge fraction was {global}");
+        assert!(peak_tile > 0.04, "peak tile edge fraction was {peak_tile}");
+        assert!(
+            detect(&img).is_none(),
+            "small embedded shape should prevent whole-image gradient collapse"
+        );
     }
 }
