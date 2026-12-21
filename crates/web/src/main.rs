@@ -654,6 +654,7 @@ fn App() -> impl IntoView {
     let status: RwSignal<(String, bool)> = RwSignal::new((String::new(), false));
     let qr_svg: RwSignal<Option<String>> = RwSignal::new(None);
     let qr_url: RwSignal<Option<String>> = RwSignal::new(None);
+    let share_open = RwSignal::new(false);
     let vector_polish_enabled = RwSignal::new(false);
     let tracing = RwSignal::new(false);
     let svg_text: RwSignal<Option<String>> = RwSignal::new(None);
@@ -1616,7 +1617,8 @@ fn App() -> impl IntoView {
     );
 
     view! {
-        <div class="wrap" on:pointerdown=move |event: web_sys::PointerEvent| close_share_if_outside(event.target())>
+        <div class="wrap" on:pointerdown=move |event: web_sys::PointerEvent| close_share_if_outside(event.target(), share_open, qr_svg)
+            on:keydown=move |event: web_sys::KeyboardEvent| if event.key() == "Escape" && share_open.get_untracked() && qr_svg.get_untracked().is_none() { event.prevent_default(); share_open.set(false); restore_share_focus(); }>
             <header class="hero">
                 <div class="hero-brand">
                     <div class="brand-mark" aria-hidden="true">
@@ -2051,9 +2053,15 @@ fn App() -> impl IntoView {
                             </button>
                             <button class="btn" on:click=move |_| download("svgz")>"SVGZ"</button>
                             <button class="btn" on:click=move |_| download("zip")>"ZIP"</button>
-                        <details id="shareDisclosure" class="share-section share-disclosure" on:keydown=move |event: web_sys::KeyboardEvent| if event.key() == "Escape" { event.prevent_default(); close_share_disclosure(); restore_share_focus(); }>
-                            <summary class="btn share-trigger" aria-controls="shareActions">"Share"</summary>
-                            <div id="shareActions" class="export-row share-row" on:click=move |_| close_share_disclosure()>
+                        <div id="shareDisclosure" class="share-section share-disclosure">
+                            <button id="shareTrigger" class="btn share-trigger" type="button"
+                                aria-expanded=move || share_open.get()
+                                aria-controls="shareActions"
+                                on:click=move |_| share_open.update(|open| *open = !*open)>
+                                "Share"
+                            </button>
+                            <div id="shareActions" class="export-row share-row" class:hidden=move || !share_open.get()
+                                on:click=move |_| { share_open.set(false); restore_share_focus(); }>
                                 <button id="openFireCraft" class="btn firecraft-btn" type="button"
                                     on:click=move |_| {
                                         let Some(svg) = svg_text.get_untracked() else {
@@ -2119,7 +2127,8 @@ fn App() -> impl IntoView {
                                     }).unwrap_or(true)
                                     aria-label="QR Code. Requires a FireCraft link that fits one QR symbol."
                                     title="QR requires a direct FireCraft link that fits one QR symbol."
-                                    on:click=move |_| {
+                                    on:click=move |event: web_sys::MouseEvent| {
+                                    event.stop_propagation();
                                     let Some(svg) = svg_text.get_untracked() else { return; };
                                     let name = output_svg_name(&source_name.get_untracked());
                                     match firecraft_direct_url(&svg, &name).map_err(|error| error.to_string()).and_then(|(url, _)| qr_svg_for_url(&url).map(|image| (url, image))) {
@@ -2142,7 +2151,7 @@ fn App() -> impl IntoView {
                                     "Share via Device"
                                 </button>
                             </div>
-                        </details>
+                        </div>
                         </div>
                         <Show when=move || qr_svg.get().is_some()>
                             <div class="qr-overlay" role="dialog" aria-modal="true" aria-labelledby="qrTitle" aria-describedby="qrDestination" on:click=move |_| { qr_svg.set(None); qr_url.set(None); restore_qr_focus(); } on:keydown=move |event: web_sys::KeyboardEvent| if event.key() == "Escape" { qr_svg.set(None); qr_url.set(None); restore_qr_focus(); }>
@@ -2830,19 +2839,20 @@ fn cycle_qr_focus(event: web_sys::KeyboardEvent) {
     }
 }
 
-fn close_share_disclosure() {
-    if let Some(disclosure) = document().get_element_by_id("shareDisclosure") {
-        let _ = js_sys::Reflect::set(&disclosure, &JsValue::from_str("open"), &JsValue::FALSE);
+fn close_share_if_outside(
+    target: Option<web_sys::EventTarget>,
+    share_open: RwSignal<bool>,
+    qr_svg: RwSignal<Option<String>>,
+) {
+    if qr_svg.get_untracked().is_some() {
+        return;
     }
-}
-
-fn close_share_if_outside(target: Option<web_sys::EventTarget>) {
     let inside = target
         .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
         .and_then(|element| element.closest("#shareDisclosure").ok().flatten())
         .is_some();
     if !inside {
-        close_share_disclosure();
+        share_open.set(false);
     }
 }
 

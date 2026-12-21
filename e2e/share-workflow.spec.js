@@ -23,7 +23,7 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   await expect(page.locator("#downloads")).toBeVisible({ timeout: 120_000 });
 
   const disclosure = page.locator("#shareDisclosure");
-  const trigger = disclosure.locator(":scope > summary");
+  const trigger = disclosure.locator(":scope > #shareTrigger");
   await trigger.click();
   await expect(page.getByRole("button", { name: "Copy SVG" })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("share-desktop.png"), fullPage: true });
@@ -32,6 +32,15 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
     .withTags(["wcag2a", "wcag2aa", "wcag2aaa", "wcag21aa", "wcag21aaa"])
     .analyze();
   expect(accessibility.violations).toEqual([]);
+
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#shareActions")).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await page.locator(".hero h1").click();
+  await expect(page.locator("#shareActions")).toBeHidden();
+  await trigger.click();
 
   await page.getByRole("button", { name: "Copy SVG" }).click();
   await expect(page.getByRole("status")).toContainText("SVG copied");
@@ -78,7 +87,6 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   await expect(page.locator("#qrTrigger")).toBeFocused();
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await trigger.click();
   await page.screenshot({ path: testInfo.outputPath("share-mobile.png"), fullPage: true });
   const shareBox = await page.locator("#shareActions").boundingBox();
   expect(shareBox).not.toBeNull();
