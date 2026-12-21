@@ -488,6 +488,8 @@ fn App() -> impl IntoView {
     let tracing = RwSignal::new(false);
     let svg_text: RwSignal<Option<String>> = RwSignal::new(None);
     let preview_url: RwSignal<Option<String>> = RwSignal::new(None);
+    let preview_modal_open = RwSignal::new(false);
+    let preview_modal_bg = RwSignal::new("checker".to_string());
     let downloads_visible = RwSignal::new(false);
     let over = RwSignal::new(false);
     let sample_loading = RwSignal::new(false);
@@ -1514,7 +1516,10 @@ fn App() -> impl IntoView {
                     </div>
                     <div id="downloads" class="downloads" class:hidden=move || !downloads_visible.get()>
                         <div class="export-row">
-                            <a id="previewSvg" class="btn" href=move || preview_url.get().unwrap_or_else(|| "#".to_string()) target="_blank" rel="noopener">"Preview SVG"</a>
+                            <button id="previewSvg" class="btn" type="button"
+                                on:click=move |_| if preview_url.get_untracked().is_some() {
+                                    preview_modal_open.set(true);
+                                }>"Preview SVG"</button>
                             <button class="btn primary" on:click=move |_| download("svg")>"Download SVG"</button>
                             <button class="btn" on:click=move |_| download("svgz")>"SVGZ"</button>
                             <button class="btn" on:click=move |_| download("zip")>"ZIP"</button>
@@ -1890,6 +1895,41 @@ fn App() -> impl IntoView {
                             <button class="preset" type="button" disabled=move || history.get().is_empty() on:click=move |_| clear_history()>"Clear all"</button>
                         </div>
                     </aside>
+                    <div class="preview-modal-backdrop" class:open=move || preview_modal_open.get()
+                        on:click=move |_| preview_modal_open.set(false)>
+                        <div class="preview-modal" role="dialog" aria-modal="true" aria-label="SVG preview"
+                            on:click=move |event: web_sys::MouseEvent| event.stop_propagation()>
+                            <div class="preview-modal-head">
+                                <div class="preview-modal-title">
+                                    <strong>{move || {
+                                        let name = source_name.get();
+                                        if name.is_empty() { "SVG preview".to_string() } else { format!("{name} · SVG preview") }
+                                    }}</strong>
+                                    <span class="preview-modal-meta">{move || {
+                                        svg_text.get()
+                                            .map(|s| format!("{:.1} KB", s.len() as f64 / 1024.0))
+                                            .unwrap_or_default()
+                                    }}</span>
+                                </div>
+                                <div class="preview-modal-actions">
+                                    <button class="preset" class:active=move || preview_modal_bg.get() == "checker" type="button"
+                                        on:click=move |_| preview_modal_bg.set("checker".to_string())>"Checker"</button>
+                                    <button class="preset" class:active=move || preview_modal_bg.get() == "light" type="button"
+                                        on:click=move |_| preview_modal_bg.set("light".to_string())>"Light"</button>
+                                    <button class="preset" class:active=move || preview_modal_bg.get() == "dark" type="button"
+                                        on:click=move |_| preview_modal_bg.set("dark".to_string())>"Dark"</button>
+                                    <a class="preset" href=move || preview_url.get().unwrap_or_else(|| "#".to_string())
+                                        target="_blank" rel="noopener">"Open tab"</a>
+                                    <button class="btn primary" type="button" on:click=move |_| download("svg")>"Download"</button>
+                                    <button class="history-close" type="button" aria-label="Close preview"
+                                        on:click=move |_| preview_modal_open.set(false)>"×"</button>
+                                </div>
+                            </div>
+                            <div class=move || format!("preview-modal-body bg-{}", preview_modal_bg.get())>
+                                <img src=move || preview_url.get().unwrap_or_else(|| PLACEHOLDER.to_string()) alt="SVG preview"/>
+                            </div>
+                        </div>
+                    </div>
                     </div>
                 </section>
             </main>
