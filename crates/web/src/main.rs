@@ -272,6 +272,8 @@ struct TraceWorker {
     jobs: Rc<RefCell<HashMap<u32, (js_sys::Function, js_sys::Function)>>>,
     next_id: u32,
     _handler: Closure<dyn FnMut(web_sys::MessageEvent)>,
+    _error_handler: Closure<dyn FnMut(web_sys::Event)>,
+    _message_error_handler: Closure<dyn FnMut(web_sys::MessageEvent)>,
 }
 
 thread_local! {
@@ -329,11 +331,48 @@ fn trace_in_worker(
                 handler.as_ref().unchecked_ref(),
             )
             .map_err(|_| "The tracing worker could not be started.".to_string())?;
+            let error_jobs = jobs.clone();
+            let error_handler = Closure::<dyn FnMut(web_sys::Event)>::new(move |_event| {
+                let pending: Vec<_> = error_jobs.borrow_mut().drain().collect();
+                for (_, (_, reject)) in pending {
+                    let _ = reject.call1(
+                        &JsValue::UNDEFINED,
+                        &JsValue::from_str("The tracing worker crashed or failed to load."),
+                    );
+                }
+            });
+            web_sys::EventTarget::add_event_listener_with_callback(
+                worker.unchecked_ref(),
+                "error",
+                error_handler.as_ref().unchecked_ref(),
+            )
+            .map_err(|_| "The tracing worker could not be started.".to_string())?;
+            let msg_error_jobs = jobs.clone();
+            let message_error_handler =
+                Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |_event| {
+                    let pending: Vec<_> = msg_error_jobs.borrow_mut().drain().collect();
+                    for (_, (_, reject)) in pending {
+                        let _ = reject.call1(
+                            &JsValue::UNDEFINED,
+                            &JsValue::from_str(
+                                "The tracing worker returned an unreadable message.",
+                            ),
+                        );
+                    }
+                });
+            web_sys::EventTarget::add_event_listener_with_callback(
+                worker.unchecked_ref(),
+                "messageerror",
+                message_error_handler.as_ref().unchecked_ref(),
+            )
+            .map_err(|_| "The tracing worker could not be started.".to_string())?;
             *slot = Some(TraceWorker {
                 worker,
                 jobs,
                 next_id: 0,
                 _handler: handler,
+                _error_handler: error_handler,
+                _message_error_handler: message_error_handler,
             });
         }
         let trace = slot.as_mut().expect("worker was just created");
