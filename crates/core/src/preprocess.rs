@@ -63,6 +63,39 @@ fn blur(image: &mut RgbaImage, sigma: f32) {
     *image = RgbaImage::from_buffer(buffer);
 }
 
+/// Contrast, brightness and optional threshold applied before tracing.
+fn adjust_input(image: &mut RgbaImage, settings: &Settings) {
+    let contrast = settings.pre_contrast as f32;
+    let brightness = settings.pre_brightness as f32;
+    let threshold = settings.pre_threshold;
+    if contrast == 0.0 && brightness == 0.0 && threshold == 0 {
+        return;
+    }
+    let factor = (259.0 * (contrast + 255.0)) / (255.0 * (259.0 - contrast));
+    for pixel in image.data.as_chunks_mut::<4>().0 {
+        if pixel[3] == 0 {
+            continue;
+        }
+        let mut channels = [0f32; 3];
+        for channel in 0..3 {
+            let value = pixel[channel] as f32 + brightness;
+            channels[channel] = (factor * (value - 128.0) + 128.0).clamp(0.0, 255.0);
+        }
+        if threshold > 0 {
+            let luminance = 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+            let value = if luminance >= threshold as f32 {
+                255.0
+            } else {
+                0.0
+            };
+            channels = [value; 3];
+        }
+        for channel in 0..3 {
+            pixel[channel] = channels[channel] as u8;
+        }
+    }
+}
+
 fn resize(image: &mut RgbaImage, resolution: u32) {
     let longest = image.width.max(image.height);
     if longest <= resolution as usize {
@@ -376,6 +409,7 @@ pub fn prepare(mut input: RgbaImage, settings: &Settings) -> Result<Prepared> {
     if settings.monochrome {
         grayscale(&mut input);
     }
+    adjust_input(&mut input, &settings);
     blur(&mut input, settings.cleanup as f32 * 0.3);
     resize(&mut input, settings.resolution);
     let background = if settings.remove_background {
@@ -501,6 +535,7 @@ pub fn prepare_layers(mut input: RgbaImage, settings: &Settings) -> Result<Prepa
     if settings.monochrome {
         grayscale(&mut input);
     }
+    adjust_input(&mut input, &settings);
     blur(&mut input, settings.cleanup as f32 * 0.3);
     resize(&mut input, settings.resolution);
     let gradient = detect(&input);

@@ -63,6 +63,15 @@ pub struct Settings {
     /// Coordinate rounding: 0 keeps the default, 1 rounds to 0.1 px, 2 to 1 px.
     #[serde(default)]
     pub precision: u8,
+    /// Input contrast applied before tracing, -100 to 100.
+    #[serde(default)]
+    pub pre_contrast: i32,
+    /// Input brightness applied before tracing, -100 to 100.
+    #[serde(default)]
+    pub pre_brightness: i32,
+    /// Binarize the input at this luminance before tracing; 0 disables it.
+    #[serde(default)]
+    pub pre_threshold: u32,
 }
 
 impl Default for Settings {
@@ -81,6 +90,9 @@ impl Default for Settings {
             line_thickness: 0,
             min_area: 0,
             precision: 0,
+            pre_contrast: 0,
+            pre_brightness: 0,
+            pre_threshold: 0,
         }
     }
 }
@@ -102,6 +114,9 @@ impl Settings {
             line_thickness: self.line_thickness.clamp(-3, 3),
             min_area: self.min_area.clamp(0, 50),
             precision: self.precision.min(2),
+            pre_contrast: self.pre_contrast.clamp(-100, 100),
+            pre_brightness: self.pre_brightness.clamp(-100, 100),
+            pre_threshold: self.pre_threshold.min(254),
         }
     }
 }

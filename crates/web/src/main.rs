@@ -411,6 +411,9 @@ fn App() -> impl IntoView {
     let line_thickness = RwSignal::new(0i8);
     let min_area = RwSignal::new(0u32);
     let precision = RwSignal::new(0u8);
+    let pre_contrast = RwSignal::new(0i32);
+    let pre_brightness = RwSignal::new(0i32);
+    let pre_threshold = RwSignal::new(0u32);
     let vivid = RwSignal::new(false);
     let remove_background = RwSignal::new(false);
     let monochrome = RwSignal::new(false);
@@ -533,6 +536,9 @@ fn App() -> impl IntoView {
         line_thickness.set(settings.line_thickness);
         min_area.set(settings.min_area);
         precision.set(settings.precision);
+        pre_contrast.set(settings.pre_contrast);
+        pre_brightness.set(settings.pre_brightness);
+        pre_threshold.set(settings.pre_threshold);
         vivid.set(settings.palette_mode == PaletteMode::Vivid);
         remove_background.set(settings.remove_background);
         monochrome.set(settings.monochrome);
@@ -645,6 +651,9 @@ fn App() -> impl IntoView {
         line_thickness: line_thickness.get_untracked(),
         min_area: min_area.get_untracked(),
         precision: precision.get_untracked(),
+        pre_contrast: pre_contrast.get_untracked(),
+        pre_brightness: pre_brightness.get_untracked(),
+        pre_threshold: pre_threshold.get_untracked(),
         palette_mode: if vivid.get_untracked() {
             PaletteMode::Vivid
         } else {
@@ -1055,6 +1064,9 @@ fn App() -> impl IntoView {
         line_thickness.set(0);
         min_area.set(0);
         precision.set(0);
+        pre_contrast.set(0);
+        pre_brightness.set(0);
+        pre_threshold.set(0);
         zoom.set("1".to_string());
         compare_value.set(50);
         set_zoom(1.0);
@@ -1163,6 +1175,28 @@ fn App() -> impl IntoView {
                             <div class="hint">"Soften noisy edges before tracing."</div>
                         </div>
                     </div>
+                    <details class="advanced">
+                        <summary>"Pre-processing"</summary>
+                        <p class="hint">"Adjust the image before it is quantized and traced."</p>
+                        <div class="controls">
+                            <div class="control">
+                                <label for="preContrast">"Input contrast " <span id="preContrastValue">{move || pre_contrast.get().to_string()}</span></label>
+                                <input id="preContrast" type="range" min="-100" max="100" prop:value=move || pre_contrast.get().to_string()
+                                    on:input=move |event| { if let Some(value) = range_input(event) { pre_contrast.set(value as i32); } }/>
+                            </div>
+                            <div class="control">
+                                <label for="preBrightness">"Input brightness " <span id="preBrightnessValue">{move || pre_brightness.get().to_string()}</span></label>
+                                <input id="preBrightness" type="range" min="-100" max="100" prop:value=move || pre_brightness.get().to_string()
+                                    on:input=move |event| { if let Some(value) = range_input(event) { pre_brightness.set(value as i32); } }/>
+                            </div>
+                            <div class="control">
+                                <label for="preThreshold">"Threshold " <span id="preThresholdValue">{move || if pre_threshold.get() == 0 { "off".to_string() } else { pre_threshold.get().to_string() }}</span></label>
+                                <input id="preThreshold" type="range" min="0" max="254" prop:value=move || pre_threshold.get().to_string()
+                                    on:input=move |event| { if let Some(value) = range_input(event) { pre_threshold.set(value); } }/>
+                                <div class="hint">"0 keeps colors; higher values binarize before tracing."</div>
+                            </div>
+                        </div>
+                    </details>
                     <details class="advanced">
                         <summary>"Color controls"</summary>
                         <label class="checkrow">

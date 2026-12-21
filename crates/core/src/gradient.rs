@@ -140,6 +140,33 @@ fn sample_stops(stops: &[[u8; 3]], count: usize) -> Vec<(f64, [u8; 3])> {
         .collect()
 }
 
+/// Share of adjacent pixel pairs with a strong color jump. True gradients and
+/// glows score near zero; illustrations and photos have edges.
+fn edge_fraction(image: &RgbaImage) -> f64 {
+    let (width, height) = (image.width, image.height);
+    let data = &image.data;
+    let mut edges = 0usize;
+    let mut pairs = 0usize;
+    for y in (0..height).step_by(2) {
+        for x in (0..width.saturating_sub(2)).step_by(2) {
+            let a = (y * width + x) * 4;
+            let b = (y * width + x + 2) * 4;
+            let delta = (data[a] as i32 - data[b] as i32).abs()
+                + (data[a + 1] as i32 - data[b + 1] as i32).abs()
+                + (data[a + 2] as i32 - data[b + 2] as i32).abs();
+            pairs += 1;
+            if delta > 120 {
+                edges += 1;
+            }
+        }
+    }
+    if pairs == 0 {
+        0.0
+    } else {
+        edges as f64 / pairs as f64
+    }
+}
+
 fn spread(stops: &[(f64, [u8; 3])]) -> i32 {
     // The ends can match on a hue wheel (a rainbow starts and ends red), so
     // the range has to cover every stop, not just the first and last.
@@ -238,10 +265,15 @@ pub fn detect(image: &RgbaImage) -> Option<Gradient> {
         }
     }
 
-    // High enough that a colorful illustration with smooth shading is not
-    // flattened into one ramp; a true gradient still scores well above this.
-    const MIN_SCORE: f64 = 0.95;
-    let kind = if best_radial.0 >= MIN_SCORE && best_radial.0 > best_linear.0 + 0.02 {
+    // A colorful illustration with smooth shading must not be flattened into
+    // one ramp, so the bar is high. Images with no edges at all (true
+    // gradients, glows) earn a lower bar: there is no structure to lose.
+    let min_score = if edge_fraction(image) < 0.01 {
+        0.90
+    } else {
+        0.95
+    };
+    let kind = if best_radial.0 >= min_score && best_radial.0 > best_linear.0 + 0.02 {
         let (_, cx, cy, stops) = best_radial;
         let radius = [
             (0.0 - cx).powi(2) + (0.0 - cy).powi(2),
@@ -261,7 +293,7 @@ pub fn detect(image: &RgbaImage) -> Option<Gradient> {
             kind: GradientKind::Radial { cx, cy, r: radius },
             stops,
         }
-    } else if best_linear.0 >= MIN_SCORE {
+    } else if best_linear.0 >= min_score {
         let (_, cos, sin, stops) = best_linear;
         let corners = [
             (0.0, 0.0),
@@ -322,6 +354,20 @@ mod tests {
             .map(|(index, color)| (index as f64 / 3.0, *color))
             .collect();
         assert!(spread(&stops) >= 16);
+    }
+
+    #[test]
+    fn edge_fraction_separates_ramps_from_edges() {
+        let ramp = image(32, 16, |x, _| {
+            let value = (x * 8) as u8;
+            [value, value, value, 255]
+        });
+        assert!(edge_fraction(&ramp) < 0.01);
+        let checker = image(32, 16, |x, y| {
+            let value = if (x / 4 + y / 4) % 2 == 0 { 0 } else { 255 };
+            [value, value, value, 255]
+        });
+        assert!(edge_fraction(&checker) > 0.01);
     }
 
     #[test]
