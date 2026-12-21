@@ -934,6 +934,7 @@ mod tests {
 
     #[test]
     fn parses_exponent_notation() {
+        assert!(parse_path("M1e999 2").is_err());
         let segments = parse_path("M1e2 2E-1 L3e+2 4").unwrap();
         assert_eq!(segments[0], Segment::Move { x: 100.0, y: 0.2 });
         assert_eq!(segments[1], Segment::Line { x: 300.0, y: 4.0 });
@@ -1070,8 +1071,9 @@ mod tests {
 
     #[test]
     fn transforms_cubic_segments() {
-        let out = transform_path_data("M0 0 C1 1 2 2 3 3", [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]).unwrap();
+        let out = transform_path_data("M0 0 C1 1 2 2 3 3 Z", [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]).unwrap();
         assert!(out.contains("C1 1 2 2 3 3"));
+        assert!(out.ends_with('Z'));
     }
 
     #[test]
