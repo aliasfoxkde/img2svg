@@ -31,6 +31,17 @@ jobs:
       - name: Tests
         run: cargo test -p img2svg-core -p img2svg-server
 
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@cargo-audit
+      - name: Rust advisories
+        run: cargo audit
+      - name: Node advisories
+        run: npm audit --omit=dev || true
+
   javascript:
     runs-on: ubuntu-latest
     steps:
