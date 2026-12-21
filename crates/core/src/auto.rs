@@ -1,5 +1,6 @@
+use crate::gradient::{detect, GradientKind};
 use crate::preprocess::RgbaImage;
-use crate::settings::{PaletteMode, Settings};
+use crate::settings::{GradientMode, PaletteMode, Settings, Tracer};
 
 /// Heuristics over a decoded image, used to pick better starting settings.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -151,38 +152,93 @@ pub fn profile(image: &RgbaImage) -> ImageProfile {
     }
 }
 
-/// Pick starting settings from the image itself. The result is a suggestion:
-/// every knob stays editable in the UI.
+/// Pick starting settings from the image itself (engine, gradient mode,
+/// palette, smoothing, seam overlap, and background removal). Every knob stays
+/// editable in the UI.
 pub fn suggest_settings(image: &RgbaImage) -> Settings {
     let profile = profile(image);
     let mut settings = Settings {
         resolution: profile.resolution,
         ..Settings::default()
     };
+
+    // 1. Pure smooth gradients: emit exact SVG linear/radial/mesh gradients.
+    if profile.edge_density < 0.018 && profile.transparent_share < 0.02 {
+        if let Some(gradient) = detect(image) {
+            settings.cleanup = 0;
+            settings.simplify = 1;
+            settings.smoothing = 10;
+            settings.remove_background = false;
+            match gradient.kind {
+                GradientKind::Linear { .. } => {
+                    settings.gradient_mode = GradientMode::Linear;
+                    settings.gradient_stops = 10;
+                    settings.quantize_k = 10;
+                }
+                GradientKind::Radial { .. } => {
+                    settings.gradient_mode = GradientMode::Radial;
+                    settings.gradient_stops = 10;
+                    settings.quantize_k = 10;
+                }
+                GradientKind::Mesh { .. } => {
+                    settings.gradient_mode = GradientMode::Mesh;
+                    settings.gradient_stops = 24;
+                    settings.gradient_softness = 55;
+                    settings.quantize_k = 24;
+                }
+            }
+            return settings.clamped();
+        }
+    }
+
     let grayscale = profile.grayscale_share > 0.6 && profile.color_buckets <= 64;
     let rich = profile.color_buckets > 200;
 
     if grayscale {
+        // 2. Crisp B&W / line art / ink sketches.
         settings.monochrome = true;
+        settings.tracer = Tracer::Potrace;
+        settings.gradient_mode = GradientMode::Off;
+        settings.seam_overlap = 0;
         settings.quantize_k = (profile.color_buckets as u16).clamp(2, 6);
-        settings.smoothing = 10;
+        settings.smoothing = 8;
         settings.simplify = 1;
         settings.cleanup = 0;
     } else if rich {
-        settings.quantize_k = 14;
-        settings.smoothing = 30;
-        settings.simplify = 3;
+        // 3. Rich color illustrations / photos / shaded metallic art.
+        settings.tracer = Tracer::Vtracer;
+        settings.gradient_mode = GradientMode::Off;
+        settings.seam_overlap = 0;
+        settings.quantize_k = if profile.color_buckets > 600 { 24 } else { 16 };
+        settings.smoothing = 18;
+        settings.simplify = 2;
         settings.cleanup = 1;
         settings.palette_mode = PaletteMode::Vivid;
+        settings.region_gradients = profile.edge_density > 0.02 && profile.edge_density < 0.14;
     } else if profile.color_buckets <= 16 || profile.dominant_share > 0.4 {
-        settings.quantize_k = (profile.color_buckets as u16).clamp(4, 12);
-        settings.smoothing = 20;
-        settings.simplify = 2;
+        // 4. Flat logos, posters, and icons — keep crisp edges with zero bleed.
+        settings.tracer = Tracer::Potrace;
+        settings.gradient_mode = GradientMode::Off;
+        settings.seam_overlap = 0;
+        settings.quantize_k = (profile.color_buckets as u16).clamp(3, 12);
+        settings.smoothing = 8;
+        settings.simplify = 1;
+        settings.cleanup = 1;
+        settings.palette_mode = if profile.color_buckets >= 3 {
+            PaletteMode::Vivid
+        } else {
+            PaletteMode::Balanced
+        };
     } else {
+        // 5. General multi-color artwork — close hairline seams with 1 px overlap.
+        settings.tracer = Tracer::Potrace;
+        settings.gradient_mode = GradientMode::Off;
+        settings.seam_overlap = 1;
         settings.quantize_k = 10;
-        settings.smoothing = 20;
+        settings.smoothing = 15;
         settings.simplify = 2;
     }
+
     // Only suggest dropping a background that is uniform and actually dominant;
     // busy photo borders should stay.
     if !rich && profile.uniform_border && profile.border_share > 0.7 && profile.dominant_share > 0.2
@@ -249,7 +305,18 @@ mod tests {
             }
         });
         let settings = suggest_settings(&img);
-        assert!(settings.quantize_k >= 4);
+        assert!(settings.quantize_k >= 3);
+    }
+
+    #[test]
+    fn smooth_gradient_suggests_gradient_mode() {
+        let img = image(80, 40, |x, _| {
+            let v = (x * 255 / 79) as u8;
+            [v, 40, 255 - v, 255]
+        });
+        let settings = suggest_settings(&img);
+        assert_eq!(settings.gradient_mode, GradientMode::Linear);
+        assert!(!settings.remove_background);
     }
 
     #[test]
@@ -265,7 +332,8 @@ mod tests {
             ]
         });
         let settings = suggest_settings(&img);
-        assert!(settings.quantize_k >= 10, "profile: {:?}", profile(&img));
+        assert!(settings.quantize_k >= 16, "profile: {:?}", profile(&img));
+        assert_eq!(settings.tracer, Tracer::Vtracer);
     }
 
     #[test]

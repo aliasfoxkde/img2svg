@@ -714,12 +714,52 @@ fn App() -> impl IntoView {
             if let Ok((width, height, data)) = decode_source(&blob, 1500).await {
                 if let Ok(image) = RgbaImage::new(width as usize, height as usize, data) {
                     if selection_version.get_untracked() == version && read_settings() == snapshot {
-                        apply_settings(suggest_settings(&image));
-                        status.set((
-                            "Settings detected from the image. Adjust anything before tracing."
-                                .to_string(),
-                            false,
-                        ));
+                        let suggested = suggest_settings(&image);
+                        let summary = match suggested.gradient_mode {
+                            img2svg_core::settings::GradientMode::Linear => {
+                                format!(
+                                    "Detected linear gradient ({} stops).",
+                                    suggested.gradient_stops
+                                )
+                            }
+                            img2svg_core::settings::GradientMode::Radial => {
+                                format!(
+                                    "Detected radial gradient ({} stops).",
+                                    suggested.gradient_stops
+                                )
+                            }
+                            img2svg_core::settings::GradientMode::Mesh => {
+                                format!(
+                                    "Detected 2D mesh gradient ({} stops).",
+                                    suggested.gradient_stops
+                                )
+                            }
+                            _ if suggested.monochrome => {
+                                format!(
+                                    "Detected line art / B&W (Potrace, {} shades).",
+                                    suggested.quantize_k
+                                )
+                            }
+                            _ if suggested.tracer == img2svg_core::settings::Tracer::Vtracer => {
+                                let rg = if suggested.region_gradients {
+                                    " + shape gradients"
+                                } else {
+                                    ""
+                                };
+                                format!(
+                                    "Detected rich illustration (VTracer, {} colors{rg}).",
+                                    suggested.quantize_k
+                                )
+                            }
+                            _ => {
+                                format!(
+                                    "Detected flat artwork (Potrace, {} colors).",
+                                    suggested.quantize_k
+                                )
+                            }
+                        };
+                        apply_settings(suggested);
+                        status.set((format!("{summary} Adjust anything before tracing."), false));
                     }
                 }
             }
