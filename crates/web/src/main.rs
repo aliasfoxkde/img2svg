@@ -666,6 +666,7 @@ fn App() -> impl IntoView {
         } else {
             img2svg_core::settings::Tracer::Potrace
         },
+        ..Settings::default()
     };
 
     let detect = move |blob: web_sys::Blob| {
