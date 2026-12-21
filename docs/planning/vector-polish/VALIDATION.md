@@ -186,6 +186,7 @@ The final PR should include:
 - Verify share generation does not apply geometric smoothing or simplification.
 - Test Unicode filename, path traversal/separators, quotes, HTML metacharacters, control chars, empty names, long names and URL-encoding.
 - Test payload size immediately below, at and above the 500,000-byte cutoff using UTF-8 byte lengths; ensure no truncation and no generic landing-page fallback.
+- Test FireCraft message-bridge payloads immediately below, at and above the 16 MiB external-import ceiling; verify img2svg rejects oversized payloads before opening a popup and provides a Download SVG alternative.
 - Independently test FireCraft's external-import 16 MiB ceiling and the existing opener bridge with current protocol fixtures.
 
 ### QR generation and rendering
