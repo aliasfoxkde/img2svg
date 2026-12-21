@@ -1849,6 +1849,10 @@ html:not(.dark) .footer-links a { color: #52525b; }
   white-space: nowrap;
 }
 
+.editor-range {
+  width: 78px;
+}
+
 .editor-color {
   width: 30px;
   height: 28px;

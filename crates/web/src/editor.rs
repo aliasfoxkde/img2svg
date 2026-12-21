@@ -37,13 +37,87 @@ fn snapshot(canvas: &web_sys::HtmlCanvasElement) -> Option<web_sys::ImageData> {
     ctx.get_image_data(0.0, 0.0, w as f64, h as f64).ok()
 }
 
-fn push_undo(undo: &Rc<RefCell<Vec<web_sys::ImageData>>>, canvas: &web_sys::HtmlCanvasElement) {
+fn push_undo(
+    undo: &Rc<RefCell<Vec<web_sys::ImageData>>>,
+    redo: &Rc<RefCell<Vec<web_sys::ImageData>>>,
+    canvas: &web_sys::HtmlCanvasElement,
+) {
     if let Some(data) = snapshot(canvas) {
         let mut stack = undo.borrow_mut();
-        if stack.len() >= 12 {
+        if stack.len() >= 15 {
             stack.remove(0);
         }
         stack.push(data);
+        redo.borrow_mut().clear();
+    }
+}
+
+fn parse_hex_rgb(hex: &str) -> (u8, u8, u8) {
+    let clean = hex.trim().trim_start_matches('#');
+    if clean.len() == 6 {
+        let r = u8::from_str_radix(&clean[0..2], 16).unwrap_or(255);
+        let g = u8::from_str_radix(&clean[2..4], 16).unwrap_or(255);
+        let b = u8::from_str_radix(&clean[4..6], 16).unwrap_or(255);
+        (r, g, b)
+    } else {
+        (255, 255, 255)
+    }
+}
+
+struct BrushStyle<'a> {
+    radius: f64,
+    feather: u8,
+    opacity: f64,
+    eraser: bool,
+    color_hex: &'a str,
+}
+
+fn stamp_dab(ctx: &web_sys::CanvasRenderingContext2d, x: f64, y: f64, brush: &BrushStyle<'_>) {
+    let (r, g, b) = if brush.eraser {
+        (0, 0, 0)
+    } else {
+        parse_hex_rgb(brush.color_hex)
+    };
+    let op = if brush.eraser {
+        "destination-out"
+    } else {
+        "source-over"
+    };
+    let _ = ctx.set_global_composite_operation(op);
+    ctx.set_global_alpha(1.0);
+    let opacity = brush.opacity;
+    if brush.feather == 0 {
+        ctx.set_fill_style_str(&format!("rgba({r},{g},{b},{opacity:.3})"));
+        ctx.begin_path();
+        let _ = ctx.arc(x, y, brush.radius, 0.0, std::f64::consts::TAU);
+        ctx.fill();
+    } else {
+        let inner = (1.0 - brush.feather as f64 / 100.0).clamp(0.0, 0.98) * brush.radius;
+        if let Ok(grad) = ctx.create_radial_gradient(x, y, inner, x, y, brush.radius) {
+            let _ = grad.add_color_stop(0.0, &format!("rgba({r},{g},{b},{opacity:.3})"));
+            let _ = grad.add_color_stop(1.0, &format!("rgba({r},{g},{b},0)"));
+            ctx.set_fill_style_canvas_gradient(&grad);
+            ctx.begin_path();
+            let _ = ctx.arc(x, y, brush.radius, 0.0, std::f64::consts::TAU);
+            ctx.fill();
+        }
+    }
+}
+
+fn stamp_segment(
+    ctx: &web_sys::CanvasRenderingContext2d,
+    from: (f64, f64),
+    to: (f64, f64),
+    brush: &BrushStyle<'_>,
+) {
+    let (x0, y0) = from;
+    let (x1, y1) = to;
+    let dist = ((x1 - x0).powi(2) + (y1 - y0).powi(2)).sqrt();
+    let step = (brush.radius * 0.25).max(1.5);
+    let steps = (dist / step).ceil().max(1.0) as usize;
+    for i in 0..=steps {
+        let t = i as f64 / steps as f64;
+        stamp_dab(ctx, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, brush);
     }
 }
 
@@ -52,6 +126,7 @@ fn draw_image_from_url(
     canvas: web_sys::HtmlCanvasElement,
     dims: RwSignal<(u32, u32)>,
     undo: Rc<RefCell<Vec<web_sys::ImageData>>>,
+    redo: Rc<RefCell<Vec<web_sys::ImageData>>>,
 ) {
     let Ok(img) = web_sys::HtmlImageElement::new() else {
         return;
@@ -71,12 +146,15 @@ fn draw_image_from_url(
         canvas.set_width(cw);
         canvas.set_height(ch);
         if let Some(ctx) = canvas_ctx(&canvas) {
+            ctx.set_global_alpha(1.0);
+            let _ = ctx.set_global_composite_operation("source-over");
             ctx.clear_rect(0.0, 0.0, cw as f64, ch as f64);
             let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(
                 &img_clone, 0.0, 0.0, cw as f64, ch as f64,
             );
         }
         undo.borrow_mut().clear();
+        redo.borrow_mut().clear();
         dims.set((cw, ch));
     });
     img.set_onload(Some(onload.unchecked_ref()));
@@ -92,26 +170,134 @@ pub fn InputEditorModal(
     let canvas_ref = NodeRef::<html::Canvas>::new();
     let tool = RwSignal::new("eraser".to_string());
     let brush_size = RwSignal::new(24u32);
+    let brush_feather = RwSignal::new(25u8);
+    let brush_opacity = RwSignal::new(100u8);
     let brush_color = RwSignal::new("#ffffff".to_string());
     let dims = RwSignal::new((0u32, 0u32));
     let crop_rect: RwSignal<Option<(f64, f64, f64, f64)>> = RwSignal::new(None);
     let dragging = RwSignal::new(false);
     let drag_start = RwSignal::new((0.0f64, 0.0f64));
+    let last_pt = RwSignal::new((0.0f64, 0.0f64));
     let undo: Rc<RefCell<Vec<web_sys::ImageData>>> = Rc::new(RefCell::new(Vec::new()));
+    let redo: Rc<RefCell<Vec<web_sys::ImageData>>> = Rc::new(RefCell::new(Vec::new()));
     let undo_count = RwSignal::new(0usize);
+    let redo_count = RwSignal::new(0usize);
+
+    let sync_counts = {
+        let u = undo.clone();
+        let r = redo.clone();
+        move || {
+            undo_count.set(u.borrow().len());
+            redo_count.set(r.borrow().len());
+        }
+    };
+
+    let do_undo = {
+        let u = undo.clone();
+        let r = redo.clone();
+        let sync = sync_counts.clone();
+        move || {
+            let Some(canvas) = canvas_ref.get() else {
+                return;
+            };
+            let Some(prev) = u.borrow_mut().pop() else {
+                return;
+            };
+            if let Some(curr) = snapshot(&canvas) {
+                r.borrow_mut().push(curr);
+            }
+            canvas.set_width(prev.width());
+            canvas.set_height(prev.height());
+            if let Some(ctx) = canvas_ctx(&canvas) {
+                let _ = ctx.put_image_data(&prev, 0.0, 0.0);
+            }
+            dims.set((prev.width(), prev.height()));
+            crop_rect.set(None);
+            sync();
+        }
+    };
+
+    let do_redo = {
+        let u = undo.clone();
+        let r = redo.clone();
+        let sync = sync_counts.clone();
+        move || {
+            let Some(canvas) = canvas_ref.get() else {
+                return;
+            };
+            let Some(next) = r.borrow_mut().pop() else {
+                return;
+            };
+            if let Some(curr) = snapshot(&canvas) {
+                u.borrow_mut().push(curr);
+            }
+            canvas.set_width(next.width());
+            canvas.set_height(next.height());
+            if let Some(ctx) = canvas_ctx(&canvas) {
+                let _ = ctx.put_image_data(&next, 0.0, 0.0);
+            }
+            dims.set((next.width(), next.height()));
+            crop_rect.set(None);
+            sync();
+        }
+    };
 
     let undo_for_effect = undo.clone();
+    let redo_for_effect = redo.clone();
     Effect::new(move |_| {
         if open.get() {
             crop_rect.set(None);
             undo_count.set(0);
+            redo_count.set(0);
             if let (Some(url), Some(canvas)) = (source_url.get_untracked(), canvas_ref.get()) {
-                draw_image_from_url(&url, canvas, dims, undo_for_effect.clone());
+                draw_image_from_url(
+                    &url,
+                    canvas,
+                    dims,
+                    undo_for_effect.clone(),
+                    redo_for_effect.clone(),
+                );
             }
         }
     });
 
+    // Global Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z / Escape while editor is open.
+    let undo_for_key = do_undo.clone();
+    let redo_for_key = do_redo.clone();
+    let key_cb =
+        Closure::<dyn Fn(web_sys::KeyboardEvent)>::new(move |e: web_sys::KeyboardEvent| {
+            if !open.get_untracked() {
+                return;
+            }
+            let key = e.key();
+            if key == "Escape" {
+                open.set(false);
+                return;
+            }
+            let mod_key = e.ctrl_key() || e.meta_key();
+            if !mod_key {
+                return;
+            }
+            if key.eq_ignore_ascii_case("z") {
+                e.prevent_default();
+                if e.shift_key() {
+                    redo_for_key();
+                } else {
+                    undo_for_key();
+                }
+            } else if key.eq_ignore_ascii_case("y") {
+                e.prevent_default();
+                redo_for_key();
+            }
+        });
+    if let Some(win) = web_sys::window() {
+        let _ = win.add_event_listener_with_callback("keydown", key_cb.as_ref().unchecked_ref());
+    }
+    key_cb.forget();
+
     let undo_for_down = undo.clone();
+    let redo_for_down = redo.clone();
+    let sync_down = sync_counts.clone();
     let on_pointer_down = move |event: web_sys::PointerEvent| {
         let Some(canvas) = canvas_ref.get() else {
             return;
@@ -120,29 +306,25 @@ pub fn InputEditorModal(
         let (x, y) = pointer_to_canvas(&event, &canvas);
         dragging.set(true);
         drag_start.set((x, y));
+        last_pt.set((x, y));
 
         let active = tool.get_untracked();
         if active == "crop" {
             crop_rect.set(Some((x, y, x, y)));
             return;
         }
-        push_undo(&undo_for_down, &canvas);
-        undo_count.set(undo_for_down.borrow().len());
+        push_undo(&undo_for_down, &redo_for_down, &canvas);
+        sync_down();
         if let Some(ctx) = canvas_ctx(&canvas) {
-            let op = if active == "eraser" {
-                "destination-out"
-            } else {
-                "source-over"
+            let color = brush_color.get_untracked();
+            let brush = BrushStyle {
+                radius: (brush_size.get_untracked() as f64 / 2.0).max(1.0),
+                feather: brush_feather.get_untracked(),
+                opacity: (brush_opacity.get_untracked() as f64 / 100.0).clamp(0.05, 1.0),
+                eraser: active == "eraser",
+                color_hex: &color,
             };
-            let _ = ctx.set_global_composite_operation(op);
-            ctx.set_line_cap("round");
-            ctx.set_line_join("round");
-            ctx.set_line_width(brush_size.get_untracked() as f64);
-            ctx.set_stroke_style_str(&brush_color.get_untracked());
-            ctx.begin_path();
-            ctx.move_to(x, y);
-            ctx.line_to(x + 0.01, y + 0.01);
-            ctx.stroke();
+            stamp_dab(&ctx, x, y, &brush);
         }
     };
 
@@ -154,15 +336,25 @@ pub fn InputEditorModal(
             return;
         };
         let (x, y) = pointer_to_canvas(&event, &canvas);
-        if tool.get_untracked() == "crop" {
+        let active = tool.get_untracked();
+        if active == "crop" {
             let (sx, sy) = drag_start.get_untracked();
             crop_rect.set(Some((sx.min(x), sy.min(y), sx.max(x), sy.max(y))));
             return;
         }
+        let (lx, ly) = last_pt.get_untracked();
         if let Some(ctx) = canvas_ctx(&canvas) {
-            ctx.line_to(x, y);
-            ctx.stroke();
+            let color = brush_color.get_untracked();
+            let brush = BrushStyle {
+                radius: (brush_size.get_untracked() as f64 / 2.0).max(1.0),
+                feather: brush_feather.get_untracked(),
+                opacity: (brush_opacity.get_untracked() as f64 / 100.0).clamp(0.05, 1.0),
+                eraser: active == "eraser",
+                color_hex: &color,
+            };
+            stamp_segment(&ctx, (lx, ly), (x, y), &brush);
         }
+        last_pt.set((x, y));
     };
 
     let stop_drag = move |_| {
@@ -171,30 +363,15 @@ pub fn InputEditorModal(
             if let Some(canvas) = canvas_ref.get() {
                 if let Some(ctx) = canvas_ctx(&canvas) {
                     let _ = ctx.set_global_composite_operation("source-over");
+                    ctx.set_global_alpha(1.0);
                 }
             }
         }
     };
 
-    let undo_for_btn = undo.clone();
-    let do_undo = move |_| {
-        let Some(canvas) = canvas_ref.get() else {
-            return;
-        };
-        let prev = undo_for_btn.borrow_mut().pop();
-        undo_count.set(undo_for_btn.borrow().len());
-        if let Some(data) = prev {
-            canvas.set_width(data.width());
-            canvas.set_height(data.height());
-            if let Some(ctx) = canvas_ctx(&canvas) {
-                let _ = ctx.put_image_data(&data, 0.0, 0.0);
-            }
-            dims.set((data.width(), data.height()));
-            crop_rect.set(None);
-        }
-    };
-
     let undo_for_crop = undo.clone();
+    let redo_for_crop = redo.clone();
+    let sync_crop = sync_counts.clone();
     let apply_crop = move |_| {
         let Some((x0, y0, x1, y1)) = crop_rect.get_untracked() else {
             return;
@@ -215,8 +392,57 @@ pub fn InputEditorModal(
         let Ok(region) = ctx.get_image_data(cx as f64, cy as f64, cw as f64, ch as f64) else {
             return;
         };
-        push_undo(&undo_for_crop, &canvas);
-        undo_count.set(undo_for_crop.borrow().len());
+        push_undo(&undo_for_crop, &redo_for_crop, &canvas);
+        sync_crop();
+        canvas.set_width(cw);
+        canvas.set_height(ch);
+        if let Some(next_ctx) = canvas_ctx(&canvas) {
+            let _ = next_ctx.put_image_data(&region, 0.0, 0.0);
+        }
+        dims.set((cw, ch));
+        crop_rect.set(None);
+    };
+
+    let undo_for_trim = undo.clone();
+    let redo_for_trim = redo.clone();
+    let sync_trim = sync_counts.clone();
+    let trim_transparent = move |_| {
+        let Some(canvas) = canvas_ref.get() else {
+            return;
+        };
+        let Some(ctx) = canvas_ctx(&canvas) else {
+            return;
+        };
+        let (w, h) = (canvas.width(), canvas.height());
+        let Ok(data) = ctx.get_image_data(0.0, 0.0, w as f64, h as f64) else {
+            return;
+        };
+        let pixels = data.data();
+        let (mut min_x, mut min_y, mut max_x, mut max_y) = (w, h, 0u32, 0u32);
+        let mut found = false;
+        for y in 0..h {
+            for x in 0..w {
+                let a = pixels[((y * w + x) * 4 + 3) as usize];
+                if a >= 8 {
+                    min_x = min_x.min(x);
+                    min_y = min_y.min(y);
+                    max_x = max_x.max(x);
+                    max_y = max_y.max(y);
+                    found = true;
+                }
+            }
+        }
+        if !found || (min_x == 0 && min_y == 0 && max_x + 1 == w && max_y + 1 == h) {
+            return;
+        }
+        let cw = max_x - min_x + 1;
+        let ch = max_y - min_y + 1;
+        let Ok(region) = ctx.get_image_data(min_x as f64, min_y as f64, cw as f64, ch as f64)
+        else {
+            return;
+        };
+        push_undo(&undo_for_trim, &redo_for_trim, &canvas);
+        sync_trim();
         canvas.set_width(cw);
         canvas.set_height(ch);
         if let Some(next_ctx) = canvas_ctx(&canvas) {
@@ -227,6 +453,8 @@ pub fn InputEditorModal(
     };
 
     let undo_for_rot = undo.clone();
+    let redo_for_rot = redo.clone();
+    let sync_rot = sync_counts.clone();
     let rotate_cw = move |_| {
         let Some(canvas) = canvas_ref.get() else {
             return;
@@ -248,8 +476,8 @@ pub fn InputEditorModal(
         if let Some(tctx) = canvas_ctx(&tmp) {
             let _ = tctx.put_image_data(&data, 0.0, 0.0);
         }
-        push_undo(&undo_for_rot, &canvas);
-        undo_count.set(undo_for_rot.borrow().len());
+        push_undo(&undo_for_rot, &redo_for_rot, &canvas);
+        sync_rot();
         canvas.set_width(h);
         canvas.set_height(w);
         if let Some(ctx) = canvas_ctx(&canvas) {
@@ -264,6 +492,8 @@ pub fn InputEditorModal(
     };
 
     let undo_for_flip = undo.clone();
+    let redo_for_flip = redo.clone();
+    let sync_flip = sync_counts.clone();
     let do_flip = move |horizontal: bool| {
         let Some(canvas) = canvas_ref.get() else {
             return;
@@ -285,8 +515,8 @@ pub fn InputEditorModal(
         if let Some(tctx) = canvas_ctx(&tmp) {
             let _ = tctx.put_image_data(&data, 0.0, 0.0);
         }
-        push_undo(&undo_for_flip, &canvas);
-        undo_count.set(undo_for_flip.borrow().len());
+        push_undo(&undo_for_flip, &redo_for_flip, &canvas);
+        sync_flip();
         if let Some(ctx) = canvas_ctx(&canvas) {
             ctx.clear_rect(0.0, 0.0, w as f64, h as f64);
             ctx.save();
@@ -305,6 +535,8 @@ pub fn InputEditorModal(
     let do_flip_v = do_flip.clone();
 
     let undo_for_inv = undo.clone();
+    let redo_for_inv = redo.clone();
+    let sync_inv = sync_counts.clone();
     let invert_pixels = move |_| {
         let Some(canvas) = canvas_ref.get() else {
             return;
@@ -316,8 +548,8 @@ pub fn InputEditorModal(
         let Ok(data) = ctx.get_image_data(0.0, 0.0, w as f64, h as f64) else {
             return;
         };
-        push_undo(&undo_for_inv, &canvas);
-        undo_count.set(undo_for_inv.borrow().len());
+        push_undo(&undo_for_inv, &redo_for_inv, &canvas);
+        sync_inv();
         let mut pixels = data.data().to_vec();
         for chunk in pixels.as_chunks_mut::<4>().0 {
             chunk[0] = 255 - chunk[0];
@@ -334,11 +566,19 @@ pub fn InputEditorModal(
     };
 
     let undo_for_reset = undo.clone();
+    let redo_for_reset = redo.clone();
     let reset_image = move |_| {
         crop_rect.set(None);
         undo_count.set(0);
+        redo_count.set(0);
         if let (Some(url), Some(canvas)) = (source_url.get_untracked(), canvas_ref.get()) {
-            draw_image_from_url(&url, canvas, dims, undo_for_reset.clone());
+            draw_image_from_url(
+                &url,
+                canvas,
+                dims,
+                undo_for_reset.clone(),
+                redo_for_reset.clone(),
+            );
         }
     };
 
@@ -367,11 +607,12 @@ pub fn InputEditorModal(
                         <strong>"Edit Input Image"</strong>
                         <span class="preview-modal-meta">{move || {
                             let (w, h) = dims.get();
-                            if w == 0 { String::new() } else { format!("{w} × {h} px") }
+                            if w == 0 { String::new() } else { format!("{w} × {h} px · Ctrl+Z undo / Ctrl+Y redo") }
                         }}</span>
                     </div>
                     <div class="preview-modal-actions">
-                        <button class="preset" type="button" disabled=move || undo_count.get() == 0 on:click=do_undo>"Undo"</button>
+                        <button class="preset" type="button" title="Undo (Ctrl+Z)" disabled=move || undo_count.get() == 0 on:click=move |_| do_undo()>"Undo"</button>
+                        <button class="preset" type="button" title="Redo (Ctrl+Y)" disabled=move || redo_count.get() == 0 on:click=move |_| do_redo()>"Redo"</button>
                         <button class="preset" type="button" on:click=reset_image>"Reset"</button>
                         <button class="btn primary" type="button" on:click=apply_edit>"Apply to Source"</button>
                         <button class="history-close" type="button" aria-label="Close editor" on:click=move |_| open.set(false)>"×"</button>
@@ -391,12 +632,32 @@ pub fn InputEditorModal(
                     </div>
                     <div class="editor-group" class:hidden=move || tool.get() == "crop">
                         <label class="editor-label" for="editorBrushSize">{move || format!("Size {}px", brush_size.get())}</label>
-                        <input id="editorBrushSize" type="range" min="4" max="120" step="2"
+                        <input id="editorBrushSize" class="editor-range" type="range" min="4" max="120" step="2"
                             prop:value=move || brush_size.get().to_string()
                             on:input=move |event| {
                                 if let Some(input) = web_sys::Event::target(&event).and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) {
                                     if let Ok(v) = input.value().parse::<u32>() {
                                         brush_size.set(v.clamp(4, 120));
+                                    }
+                                }
+                            }/>
+                        <label class="editor-label" for="editorFeather">{move || format!("Feather {}%", brush_feather.get())}</label>
+                        <input id="editorFeather" class="editor-range" type="range" min="0" max="100" step="5"
+                            prop:value=move || brush_feather.get().to_string()
+                            on:input=move |event| {
+                                if let Some(input) = web_sys::Event::target(&event).and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                    if let Ok(v) = input.value().parse::<u8>() {
+                                        brush_feather.set(v.min(100));
+                                    }
+                                }
+                            }/>
+                        <label class="editor-label" for="editorOpacity">{move || format!("Opacity {}%", brush_opacity.get())}</label>
+                        <input id="editorOpacity" class="editor-range" type="range" min="10" max="100" step="5"
+                            prop:value=move || brush_opacity.get().to_string()
+                            on:input=move |event| {
+                                if let Some(input) = web_sys::Event::target(&event).and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                    if let Ok(v) = input.value().parse::<u8>() {
+                                        brush_opacity.set(v.clamp(10, 100));
                                     }
                                 }
                             }/>
@@ -410,6 +671,7 @@ pub fn InputEditorModal(
                             }/>
                     </div>
                     <div class="editor-group">
+                        <button class="preset" type="button" on:click=trim_transparent>"Trim"</button>
                         <button class="preset" type="button" on:click=rotate_cw>"Rotate 90°"</button>
                         <button class="preset" type="button" on:click=move |_| do_flip(true)>"Flip H"</button>
                         <button class="preset" type="button" on:click=move |_| do_flip_v(false)>"Flip V"</button>

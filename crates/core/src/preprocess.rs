@@ -160,16 +160,23 @@ pub fn remove_edge_background(image: &mut RgbaImage) -> [u8; 3] {
     let mut red = 0u64;
     let mut green = 0u64;
     let mut blue = 0u64;
+    let mut opaque_len = 0u64;
     for &index in &edges {
+        if image.data[index * 4 + 3] < 16 {
+            continue;
+        }
         red += image.data[index * 4] as u64;
         green += image.data[index * 4 + 1] as u64;
         blue += image.data[index * 4 + 2] as u64;
+        opaque_len += 1;
     }
-    let len = edges.len().max(1) as u64;
+    if opaque_len == 0 {
+        return [255, 255, 255];
+    }
     let (red, green, blue) = (
-        (red / len) as i32,
-        (green / len) as i32,
-        (blue / len) as i32,
+        (red / opaque_len) as i32,
+        (green / opaque_len) as i32,
+        (blue / opaque_len) as i32,
     );
 
     let mut head = 0usize;
@@ -185,13 +192,16 @@ pub fn remove_edge_background(image: &mut RgbaImage) -> [u8; 3] {
         let index = queue[head];
         head += 1;
         let offset = index * 4;
-        let delta = (image.data[offset] as i32 - red).abs()
-            + (image.data[offset + 1] as i32 - green).abs()
-            + (image.data[offset + 2] as i32 - blue).abs();
-        if delta > 72 {
-            continue;
+        let transparent = image.data[offset + 3] < 16;
+        if !transparent {
+            let delta = (image.data[offset] as i32 - red).abs()
+                + (image.data[offset + 1] as i32 - green).abs()
+                + (image.data[offset + 2] as i32 - blue).abs();
+            if delta > 72 {
+                continue;
+            }
+            image.data[offset + 3] = 0;
         }
-        image.data[offset + 3] = 0;
         let x = index % width;
         let add = |neighbor: usize, seen: &mut [bool], queue: &mut [usize], tail: &mut usize| {
             if !seen[neighbor] {
@@ -656,6 +666,32 @@ mod tests {
         assert_eq!(background, [255, 255, 255]);
         assert_eq!(img.data[3], 0);
         assert_eq!(img.data[(5 * 10 + 5) * 4 + 3], 255);
+    }
+
+    #[test]
+    fn remove_edge_background_ignores_erased_transparent_border_pixels() {
+        let mut pixels = vec![[255u8, 255, 255, 255]; 12 * 12];
+        // Erase the entire top border and left edge to transparent black [0,0,0,0].
+        for x in 0..12 {
+            pixels[x] = [0, 0, 0, 0];
+            pixels[12 + x] = [0, 0, 0, 0];
+        }
+        for y in 0..12 {
+            pixels[y * 12] = [0, 0, 0, 0];
+        }
+        // Solid subject inside.
+        for y in 5..8 {
+            for x in 5..8 {
+                pixels[y * 12 + x] = [10, 10, 10, 255];
+            }
+        }
+        let mut raster = image(12, 12, &pixels);
+        let bg = remove_edge_background(&mut raster);
+        assert_eq!(bg, [255, 255, 255]);
+        // White background adjacent to the erased border must still be removed.
+        assert_eq!(raster.data[(2 * 12 + 2) * 4 + 3], 0);
+        // Inner dark subject remains opaque.
+        assert_eq!(raster.data[(6 * 12 + 6) * 4 + 3], 255);
     }
 
     #[test]

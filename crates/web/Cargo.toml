@@ -17,9 +17,9 @@ js-sys.workspace = true
 web-sys = { workspace = true, features = [
   "Window", "Document", "Element", "HtmlElement", "HtmlAnchorElement",
   "HtmlInputElement", "HtmlImageElement", "HtmlCanvasElement", "HtmlSelectElement",
-  "CanvasRenderingContext2d", "ImageData", "Blob", "BlobPropertyBag", "File",
+  "CanvasRenderingContext2d", "CanvasGradient", "ImageData", "Blob", "BlobPropertyBag", "File",
   "FileList", "Url", "Response", "Headers", "DataTransfer", "DragEvent", "Event",
-  "EventTarget", "MouseEvent", "UiEvent", "PointerEvent", "Navigator",
+  "EventTarget", "MouseEvent", "UiEvent", "PointerEvent", "KeyboardEvent", "Navigator",
   "ServiceWorkerContainer", "MediaQueryList", "Worker", "WorkerOptions", "WorkerType", "MessageEvent", "DomRect", "DomRectReadOnly", "DomTokenList", "CssStyleDeclaration", "Storage", "console"
 ] }
 console_error_panic_hook.workspace = true
