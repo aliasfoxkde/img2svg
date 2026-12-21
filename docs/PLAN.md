@@ -2,6 +2,8 @@
 
 ## Where the project stands
 
+> The counts, coverage and CI notes below are historical audit snapshots, not a substitute for a fresh run. The Vector Polish roadmap task VP-000 requires the agent to capture the current branch/main SHAs, test totals, toolchain, CI state and source line counts before implementation.
+
 - Rust workspace: `crates/core` (tracing engine, 45 tests), `crates/web` (Leptos CSR app),
   `crates/server` (axum API), `crates/jxl-decode` (on-demand JXL wasm).
 - Legacy Node surface: `server.mjs`, `site/`, `engine/` with the Sharp engine and the opt-in
