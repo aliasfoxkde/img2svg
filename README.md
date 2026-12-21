@@ -19,6 +19,8 @@ Documentation lives in the [Wiki](https://github.com/aliasfoxkde/img2svg/wiki) (
 - Real SVG gradients for smooth ramps.
 - History of recent traces, stored in the browser.
 - Export SVG, SVGZ, ZIP, PDF, EPS, DXF, PNG, JPG, WEBP, TIFF, and AVIF.
+- Copy complete SVG, CSS and standalone HTML, and create local FireCraft direct-link QR codes.
+- Share the current edited SVG through a lossless FireCraft URL or the browser's native share sheet.
 - Import PNG, JPG, WEBP, GIF, AVIF, BMP, TIFF, SVG, and JPEG XL (on demand).
 
 ## Repository layout

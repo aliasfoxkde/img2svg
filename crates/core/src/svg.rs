@@ -28,6 +28,105 @@ enum Token {
     Number(f64),
 }
 
+/// Convert an SVG endpoint-parameterized elliptical arc to cubic segments.
+/// Each segment spans at most 90 degrees, keeping the standard cubic arc
+/// approximation's radial error bounded and predictable.
+#[allow(clippy::too_many_arguments)]
+fn arc_to_cubics(
+    x1: f64,
+    y1: f64,
+    rx: f64,
+    ry: f64,
+    rotation: f64,
+    large_arc: bool,
+    sweep: bool,
+    x2: f64,
+    y2: f64,
+) -> Vec<Segment> {
+    let (rx, ry) = (rx.abs(), ry.abs());
+    if (x1 - x2).abs() < 1e-12 && (y1 - y2).abs() < 1e-12 {
+        return Vec::new();
+    }
+    if rx < 1e-12 || ry < 1e-12 {
+        return vec![Segment::Line { x: x2, y: y2 }];
+    }
+    let phi = rotation.to_radians().rem_euclid(std::f64::consts::TAU);
+    let (sin_phi, cos_phi) = phi.sin_cos();
+    let dx = (x1 - x2) * 0.5;
+    let dy = (y1 - y2) * 0.5;
+    let xp = cos_phi * dx + sin_phi * dy;
+    let yp = -sin_phi * dx + cos_phi * dy;
+    let scale = (xp * xp / (rx * rx) + yp * yp / (ry * ry)).sqrt();
+    let (rx, ry) = if scale > 1.0 {
+        (rx * scale, ry * scale)
+    } else {
+        (rx, ry)
+    };
+    let numerator = (rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp).max(0.0);
+    let denominator = rx * rx * yp * yp + ry * ry * xp * xp;
+    let sign = if large_arc == sweep { -1.0 } else { 1.0 };
+    let factor = if denominator <= 1e-24 {
+        0.0
+    } else {
+        sign * (numerator / denominator).sqrt()
+    };
+    let cxp = factor * rx * yp / ry;
+    let cyp = factor * -ry * xp / rx;
+    let cx = cos_phi * cxp - sin_phi * cyp + (x1 + x2) * 0.5;
+    let cy = sin_phi * cxp + cos_phi * cyp + (y1 + y2) * 0.5;
+    let angle = |ux: f64, uy: f64, vx: f64, vy: f64| (ux * vy - uy * vx).atan2(ux * vx + uy * vy);
+    let ux = (xp - cxp) / rx;
+    let uy = (yp - cyp) / ry;
+    let vx = (-xp - cxp) / rx;
+    let vy = (-yp - cyp) / ry;
+    let theta = angle(1.0, 0.0, ux, uy);
+    let mut delta = angle(ux, uy, vx, vy);
+    if !sweep && delta > 0.0 {
+        delta -= std::f64::consts::TAU;
+    }
+    if sweep && delta < 0.0 {
+        delta += std::f64::consts::TAU;
+    }
+    let count = (delta.abs() / std::f64::consts::FRAC_PI_2).ceil().max(1.0) as usize;
+    let step = delta / count as f64;
+    let point = |t: f64| {
+        let (s, c) = t.sin_cos();
+        (
+            cx + rx * c * cos_phi - ry * s * sin_phi,
+            cy + rx * c * sin_phi + ry * s * cos_phi,
+        )
+    };
+    let deriv = |t: f64| {
+        let (s, c) = t.sin_cos();
+        (
+            -rx * s * cos_phi - ry * c * sin_phi,
+            -rx * s * sin_phi + ry * c * cos_phi,
+        )
+    };
+    let mut result = Vec::with_capacity(count);
+    for i in 0..count {
+        let a = theta + step * i as f64;
+        let b = a + step;
+        let alpha = 4.0 / 3.0 * (step * 0.25).tan();
+        let (p1x, p1y) = point(a);
+        let (p2x, p2y) = point(b);
+        let (d1x, d1y) = deriv(a);
+        let (d2x, d2y) = deriv(b);
+        let (c1x, c1y) = (p1x + alpha * d1x, p1y + alpha * d1y);
+        let (c2x, c2y) = (p2x - alpha * d2x, p2y - alpha * d2y);
+        let (ex, ey) = if i + 1 == count { (x2, y2) } else { (p2x, p2y) };
+        result.push(Segment::Cubic {
+            x1: c1x,
+            y1: c1y,
+            x2: c2x,
+            y2: c2y,
+            x: ex,
+            y: ey,
+        });
+    }
+    result
+}
+
 fn tokenize(data: &str) -> Vec<Token> {
     let bytes = data.as_bytes();
     let mut tokens = Vec::new();
@@ -260,8 +359,21 @@ pub fn parse_path(data: &str) -> Result<Vec<Segment>> {
                 previous = upper;
             }
             'A' => {
+                if !matches!(values[3], 0.0 | 1.0) || !matches!(values[4], 0.0 | 1.0) {
+                    return Err(Error::Path("arc flags must be 0 or 1".into()));
+                }
                 let (nx, ny) = point(values[5], values[6]);
-                segments.push(Segment::Line { x: nx, y: ny });
+                segments.extend(arc_to_cubics(
+                    x,
+                    y,
+                    values[0],
+                    values[1],
+                    values[2],
+                    values[3] != 0.0,
+                    values[4] != 0.0,
+                    nx,
+                    ny,
+                ));
                 x = nx;
                 y = ny;
                 control_x = x;
@@ -1220,7 +1332,43 @@ mod tests {
             }
         ));
         let arc = parse_path("M0 0 A 5 5 0 0 1 10 10").unwrap();
-        assert_eq!(arc[1], Segment::Line { x: 10.0, y: 10.0 });
+        assert!(matches!(arc.last(), Some(Segment::Cubic { .. })));
+        if let Some(Segment::Cubic { x, y, .. }) = arc.last() {
+            assert!((x - 10.0).abs() < 1e-9);
+            assert!((y - 10.0).abs() < 1e-9);
+        }
+        assert_ne!(arc[1], Segment::Line { x: 10.0, y: 10.0 });
+    }
+
+    #[test]
+    fn arcs_handle_degenerate_and_relative_commands_without_chording() {
+        assert!(parse_path("M0 0 A5 5 0 2 1 4 4").is_err());
+        let zero_radius = parse_path("M1 2 A0 5 0 0 1 9 7").unwrap();
+        assert_eq!(zero_radius[1], Segment::Line { x: 9.0, y: 7.0 });
+        let same_endpoint = parse_path("M3 4 A8 5 30 1 1 3 4").unwrap();
+        assert_eq!(same_endpoint, vec![Segment::Move { x: 3.0, y: 4.0 }]);
+        let relative = parse_path("M10 10 a8 5 35 1 0 12 4").unwrap();
+        assert!(matches!(
+            relative.last(),
+            Some(Segment::Cubic {
+                x: 22.0,
+                y: 14.0,
+                ..
+            })
+        ));
+        assert!(relative.len() >= 2);
+    }
+
+    #[test]
+    fn arc_flags_rotation_and_radii_correction_change_curve_not_endpoint() {
+        let small = parse_path("M0 0 A20 20 45 0 1 30 20").unwrap();
+        let large = parse_path("M0 0 A20 20 45 1 1 30 20").unwrap();
+        let reverse = parse_path("M0 0 A20 20 45 0 0 30 20").unwrap();
+        assert!(large.len() > small.len());
+        assert_ne!(small, reverse);
+        assert!(
+            matches!(large.last(), Some(Segment::Cubic { x, y, .. }) if (*x - 30.0).abs() < 1e-9 && (*y - 20.0).abs() < 1e-9)
+        );
     }
 
     #[test]

@@ -15,6 +15,24 @@ Do not merge based on unit tests alone.
 
 ## 2. Baseline before implementation
 
+### Initial run on `feat/vector-polish-and-share-workflow`
+
+- Branch head: `71f397b23ebe345999d7ab2b491b5654200969e1`; `main`: `b9978addcc36653c68e559f5e588d102542dff31`.
+- The branch is one commit ahead of the recorded `main` SHA. Working tree was clean before this implementation pass.
+- `cargo fmt --all -- --check`: passed before edits. `npm test`: passed, 6/6.
+- `cargo test -p img2svg-core -p img2svg-server` was not admitted yet: the host lease wrapper reported another active Cargo process (`2290889:cargo`). It is still queued; no Rust test result is claimed.
+- `cargo clippy` was blocked by the managed build admission hook and has not run. The web build and browser checks have not run.
+- Source recheck: `svg_text` is set by `refresh_edits()` from `base_svg` after edits and is the value read by Preview/Download and the current sharing handlers. `compact_svg_for_share_link()` previously applied path smoothing/simplification after minification. The direct-share handler previously replaced an oversized URL with the generic img2svg homepage. The pre-existing `open_in_firecraft()` path had no source-side 16 MiB bridge preflight.
+- This is a source/test baseline only. Corpus metrics and visual baselines remain uncollected.
+
+### Implementation checks
+
+- `cargo test -p img2svg-core -p img2svg-server`: **115 passed**, after arc conversion and its regression coverage were added. The initial run found an exact-float test assertion against an intermediate cubic endpoint; the test now checks the final endpoint within `1e-9`.
+- `cargo check -p img2svg-web --target wasm32-unknown-unknown`: passed with `qrcodegen 1.8.0` and the first share/QR integration.
+- `npm test`: **6 passed**.
+- `cargo fmt --all` and `git diff --check`: run during implementation; re-run after final edits.
+- Not yet run: workspace Clippy, release WASM build, browser/UI and QR scanner checks, FireCraft import integration, visual corpus review and performance profiling. Vector Polish engine/corpus/metrics remain incomplete.
+
 Record:
 - current main SHA / branch creation SHA;
 - Rust and target toolchain versions;

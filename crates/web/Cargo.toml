@@ -25,3 +25,4 @@ web-sys = { workspace = true, features = [
 console_error_panic_hook.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+qrcodegen.workspace = true

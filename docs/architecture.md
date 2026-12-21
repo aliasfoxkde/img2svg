@@ -44,3 +44,11 @@ lifecycle on the main thread.
   inside the silhouette to close them without growing the outer shape.
 - **Exports:** `minify_svg` strips internal `data-*` attributes and inter-tag whitespace for smaller
   SVG/SVGZ downloads. Vector exports (`PDF`, `EPS`, `DXF`) omit paths marked `display="none"`.
+- **Edited SVG is the export/share source:** the `svg_text` state is rebuilt from the immutable
+  traced `base_svg` after current color, layer and adjustment edits, then drives Preview, downloads,
+  Copy SVG/CSS/HTML and FireCraft actions. FireCraft links use lossless SVG minification only;
+  payloads over the 500,000-byte direct-link policy fail with an actionable message. The separate
+  FireCraft message bridge checks its 16 MiB import limit before opening a popup.
+- **QR codes are local:** the web crate uses Nayuki's MIT-licensed `qrcodegen` at error-correction
+  M, emits a four-module quiet zone, and downloads vector SVG or integer-module-scale PNG. QR
+  payloads are the same FireCraft direct-import URL; no QR service or artwork upload is involved.
