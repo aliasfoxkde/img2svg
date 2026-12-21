@@ -188,6 +188,8 @@ VP-000 must first confirm which SVG state is the final edited output. The share 
 - Measure payload size in UTF-8 bytes and retain the existing 500,000-byte img2svg direct-link policy unless reproducible browser tests justify a change.
 - Replace the generic img2svg-home-page fallback with a typed over-limit result and a clear user-facing explanation.
 - Sanitize output filenames and test the FireCraft hash import encoding/decoding contract.
+- Add a source-side UTF-8 byte-length preflight for the FireCraft message bridge: reject output above FireCraft's 16 MiB limit before opening a popup, with a Download SVG alternative.
+- Keep the 16 MiB bridge ceiling separate from the 500,000-byte direct-link policy and the much smaller QR encoder capacity.
 
 **Done when:** one canonical URL is produced for every valid final SVG; it never mutates geometry or points to a landing page when the artwork cannot fit.
 
