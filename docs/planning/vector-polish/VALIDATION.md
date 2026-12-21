@@ -176,3 +176,41 @@ The final PR should include:
 - FireCraft integration test result.
 - Known unsupported SVG cases and fallback behavior.
 - Any default setting changes and why they are safe.
+
+
+## 10. QR and device-sharing validation
+
+### Canonical payload builder
+- Verify Copy FireCraft Link, QR and Share via Device produce byte-identical canonical URLs for the same final SVG/name.
+- Round-trip the base64url payload back to the exact intended final SVG bytes (or a documented lossless minified equivalent if that is the agreed contract).
+- Verify share generation does not apply geometric smoothing or simplification.
+- Test Unicode filename, path traversal/separators, quotes, HTML metacharacters, control chars, empty names, long names and URL-encoding.
+- Test payload size immediately below, at and above the 500,000-byte cutoff using UTF-8 byte lengths; ensure no truncation and no generic landing-page fallback.
+- Independently test FireCraft's external-import 16 MiB ceiling and the existing opener bridge with current protocol fixtures.
+
+### QR generation and rendering
+- Unit-test QR matrix generation at error-correction M for short URL, normal import URL, near-capacity URL and over-capacity URL.
+- Assert the decoded QR contents equal the canonical FireCraft import URL exactly.
+- Verify the smallest fitting version is selected and an over-capacity URL returns a clear unavailable result.
+- Verify the quiet zone is at least four modules on every side; no embedded logo, low-contrast style, transparency ambiguity or anti-aliased edges.
+- Test generated SVG validity and PNG pixel dimensions/module alignment. Every dark/light module must map to a crisp region.
+- Scan actual generated SVG/PNG from desktop display and print-sized output using at least one iOS camera/scanner and one Android camera/scanner where devices are available. Add a deterministic decoder-based CI test as a supplement, not a replacement for real scanning.
+- QR action must not use a remote API, upload artwork or encode an opener-dependent `postMessage` URL.
+
+### Web Share API
+- Supported secure context: verify title/URL payload and success state.
+- Unsupported API / insecure context: confirm fallback copies the actual canonical FireCraft link.
+- User cancels (`AbortError`): status reports cancellation, never success.
+- Rejected share promise / `NotAllowedError` / data errors: report useful failure and do not silently swallow the rejection.
+- Verify the API is called synchronously on click while transient user activation is available.
+- Test Android Chrome, iOS Safari where available, and desktop browsers without Web Share support.
+
+### UI and accessibility
+- Test QR dialog open/close, Escape, focus return, accessible title/description, and disabled/capacity explanation.
+- Test all actions using keyboard, screen reader and touch.
+- Verify status announcements for clipboard, native share, QR generation, popup blocking, timeout and capacity errors.
+- Confirm the Share disclosure and QR dialog remain within viewport at narrow width and 200% zoom.
+
+### Privacy and network
+- Inspect browser network requests during link creation, QR generation, CSS/HTML copy and QR downloads.
+- Confirm there are no artwork uploads, third-party QR API calls, link-shortener requests, tracking parameters or analytics added by this work.
