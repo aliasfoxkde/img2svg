@@ -414,6 +414,7 @@ fn App() -> impl IntoView {
     let pre_contrast = RwSignal::new(0i32);
     let pre_brightness = RwSignal::new(0i32);
     let pre_threshold = RwSignal::new(0u32);
+    let seam_overlap = RwSignal::new(0u8);
     let vivid = RwSignal::new(false);
     let remove_background = RwSignal::new(false);
     let monochrome = RwSignal::new(false);
@@ -539,6 +540,7 @@ fn App() -> impl IntoView {
         pre_contrast.set(settings.pre_contrast);
         pre_brightness.set(settings.pre_brightness);
         pre_threshold.set(settings.pre_threshold);
+        seam_overlap.set(settings.seam_overlap);
         vivid.set(settings.palette_mode == PaletteMode::Vivid);
         remove_background.set(settings.remove_background);
         monochrome.set(settings.monochrome);
@@ -654,6 +656,7 @@ fn App() -> impl IntoView {
         pre_contrast: pre_contrast.get_untracked(),
         pre_brightness: pre_brightness.get_untracked(),
         pre_threshold: pre_threshold.get_untracked(),
+        seam_overlap: seam_overlap.get_untracked(),
         palette_mode: if vivid.get_untracked() {
             PaletteMode::Vivid
         } else {
@@ -1067,6 +1070,7 @@ fn App() -> impl IntoView {
         pre_contrast.set(0);
         pre_brightness.set(0);
         pre_threshold.set(0);
+        seam_overlap.set(0);
         zoom.set("1".to_string());
         compare_value.set(50);
         set_zoom(1.0);
@@ -1199,6 +1203,11 @@ fn App() -> impl IntoView {
                     </details>
                     <details class="advanced">
                         <summary>"Color controls"</summary>
+                        <label class="checkrow">
+                            <input id="monochrome" type="checkbox" prop:checked=move || monochrome.get()
+                                on:change=move |event| { if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) { monochrome.set(web_sys::HtmlInputElement::checked(&input)); } }/>
+                            " Trace in grayscale"
+                        </label>
                         <label class="checkrow">
                             <input id="removeBackground" type="checkbox" prop:checked=move || remove_background.get()
                                 on:change=move |event| { if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) { remove_background.set(web_sys::HtmlInputElement::checked(&input)); } }/>
@@ -1348,6 +1357,12 @@ fn App() -> impl IntoView {
                                 <input id="connectLines" type="range" min="0" max="4" prop:value=move || connect_lines.get().to_string()
                                     on:input=move |event| { if let Some(value) = range_input(event) { connect_lines.set(value as u8); preset.set(String::new()); } }/>
                                 <div class="hint">"Bridges gaps and broken strokes before tracing."</div>
+                            </div>
+                            <div class="control">
+                                <label for="seamOverlap">"Seam overlap " <span id="seamOverlapValue">{move || format!("{} px", seam_overlap.get())}</span></label>
+                                <input id="seamOverlap" type="range" min="0" max="2" prop:value=move || seam_overlap.get().to_string()
+                                    on:input=move |event| { if let Some(value) = range_input(event) { seam_overlap.set(value as u8); preset.set(String::new()); } }/>
+                                <div class="hint">"Grows layers into their neighbors to hide hairline gaps; 0 keeps strokes crisp."</div>
                             </div>
                             <div class="control">
                                 <label for="lineThickness">"Line thickness " <span id="lineThicknessValue">{move || format!("{:+}", line_thickness.get())}</span></label>
@@ -1637,7 +1652,11 @@ async fn trace_with_potrace(image: RgbaImage, settings: &Settings) -> Result<Str
         // apart and leave transparent seams. Grow each mask into the other
         // layers only: the silhouette keeps its exact size, and the later
         // layer paints over the earlier one.
-        let mut layer_mask = grow_within(&mask, &union, width, height, 1);
+        let mut layer_mask = if settings.seam_overlap > 0 {
+            grow_within(&mask, &union, width, height, settings.seam_overlap as usize)
+        } else {
+            mask.clone()
+        };
         if settings.connect_lines > 0 {
             let radius = settings.connect_lines as usize;
             layer_mask = erode(
@@ -1727,8 +1746,9 @@ pub async fn trace_image(
             .map(|traced| traced.svg)
             .map_err(|error| JsValue::from_str(&error.to_string()))?
     };
-    Ok(img2svg_core::svg::limit_fills(
-        &svg,
-        settings.quantize_k as usize,
+    Ok(img2svg_core::svg::clean_paths(
+        &img2svg_core::svg::limit_fills(&svg, settings.quantize_k as usize),
+        0.0,
+        0,
     ))
 }

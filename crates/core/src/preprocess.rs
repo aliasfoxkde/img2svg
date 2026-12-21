@@ -222,14 +222,6 @@ fn palette_for(
     mode: PaletteMode,
     monochrome: bool,
 ) -> Vec<[u8; 3]> {
-    if monochrome {
-        return (0..count)
-            .map(|index| {
-                let shade = ((index as f64 / (count - 1).max(1) as f64) * 255.0).round() as u8;
-                [shade, shade, shade]
-            })
-            .collect();
-    }
     let mut histogram: Histogram = HashMap::new();
     for pixel in image.data.as_chunks::<4>().0 {
         if pixel[3] < 16 {
@@ -256,6 +248,22 @@ fn palette_for(
             )
         })
         .collect();
+    if monochrome {
+        // A fixed ramp wastes shades on empty ranges; k-means over the actual
+        // luminance histogram puts them where the image has tone.
+        let mut shades: HashMap<u8, u64> = HashMap::new();
+        for (color, weight) in samples {
+            let gray =
+                (0.2126 * color[0] as f64 + 0.7152 * color[1] as f64 + 0.0722 * color[2] as f64)
+                    .round()
+                    .clamp(0.0, 255.0) as u8;
+            *shades.entry(gray).or_default() += weight;
+        }
+        samples = shades
+            .into_iter()
+            .map(|(gray, weight)| ([gray, gray, gray], weight))
+            .collect();
+    }
     samples.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     if samples.len() <= count {
         return samples.into_iter().map(|sample| sample.0).collect();
@@ -745,7 +753,7 @@ mod tests {
 
     #[test]
     fn resizes_transparent_images_in_premultiplied_alpha() {
-        let mut img = image(4, 4, &vec![[200u8, 100, 50, 128]; 16]);
+        let mut img = image(4, 4, &[[200u8, 100, 50, 128]; 16]);
         resize(&mut img, 2);
         assert_eq!((img.width, img.height), (2, 2));
         assert!(img.data[0] > 150);
@@ -841,13 +849,22 @@ mod tests {
     }
 
     #[test]
-    fn monochrome_palette_is_a_ramp() {
-        let palette = palette_for(
-            &image(1, 1, &[[0, 0, 0, 255]]),
-            3,
-            PaletteMode::Balanced,
-            true,
-        );
-        assert_eq!(palette, vec![[0, 0, 0], [128, 128, 128], [255, 255, 255]]);
+    fn monochrome_palette_follows_the_luminance_histogram() {
+        let pixels: Vec<[u8; 4]> = (0..100)
+            .map(|index| {
+                if index < 50 {
+                    [255, 255, 255, 255]
+                } else {
+                    [0, 0, 0, 255]
+                }
+            })
+            .collect();
+        let palette = palette_for(&image(10, 10, &pixels), 4, PaletteMode::Balanced, true);
+        assert!(palette
+            .iter()
+            .all(|color| color[0] == color[1] && color[1] == color[2]));
+        assert_eq!(palette.len(), 2);
+        assert!(palette.contains(&[0, 0, 0]));
+        assert!(palette.contains(&[255, 255, 255]));
     }
 }

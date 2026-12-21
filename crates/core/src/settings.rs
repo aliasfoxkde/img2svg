@@ -72,6 +72,10 @@ pub struct Settings {
     /// Binarize the input at this luminance before tracing; 0 disables it.
     #[serde(default)]
     pub pre_threshold: u32,
+    /// Pixels each traced layer grows into its neighbors to hide hairline
+    /// seams; 0 keeps the crispest strokes.
+    #[serde(default)]
+    pub seam_overlap: u8,
 }
 
 impl Default for Settings {
@@ -93,6 +97,7 @@ impl Default for Settings {
             pre_contrast: 0,
             pre_brightness: 0,
             pre_threshold: 0,
+            seam_overlap: 0,
         }
     }
 }
@@ -117,6 +122,7 @@ impl Settings {
             pre_contrast: self.pre_contrast.clamp(-100, 100),
             pre_brightness: self.pre_brightness.clamp(-100, 100),
             pre_threshold: self.pre_threshold.min(254),
+            seam_overlap: self.seam_overlap.min(2),
         }
     }
 }
