@@ -17,7 +17,7 @@
 
 - Fixed: 14 clippy warnings across `core` and `web`; the whole workspace is formatted.
 - Aegis: mostly low-severity console-log and magic-number hits in `server.mjs` and vendored
-  libvips files. Structural outliers: `crates/web/src/main.rs` is 1840 lines, and
+  libvips files. Structural outliers: `crates/web/src/main.rs` was 3,170 lines in the Vector Polish planning-branch source snapshot (re-verify in VP-000), and
   `site/vendor/wasm-vips/vips.d.ts` concentrates the repo's comments.
 - `LICENSE` (MIT) is present at the repository root.
 - `crates/core` has 77 passing unit tests; `crates/core/src/preprocess.rs:748` currently trips `clippy::useless-vec` on Rust 1.100.0 (tracked for the consolidation pass).
