@@ -452,7 +452,7 @@ fn App() -> impl IntoView {
             let style =
                 web_sys::HtmlElement::style(element.unchecked_ref::<web_sys::HtmlElement>());
             let _ =
-                web_sys::CssStyleDeclaration::set_property(&style, "width", &format!("{value}%"));
+                web_sys::CssStyleDeclaration::set_property(&style, "--clip", &format!("{value}%"));
         }
         if let Some(element) = compare_line_ref.get() {
             let style =
@@ -1082,6 +1082,7 @@ fn App() -> impl IntoView {
                     </p>
                 </div>
                 <div class="hero-actions">
+                    <a class="github-link" href="https://github.com/aliasfoxkde/img2svg" target="_blank" rel="noopener" aria-label="View source on GitHub"></a>
                     <button class="theme-toggle" type="button" on:click=move |_| cycle_theme() aria-label="Toggle color theme">
                         {move || match theme.get().as_str() {
                             "light" => "☀ Light",
@@ -1089,7 +1090,6 @@ fn App() -> impl IntoView {
                             _ => "◐ Auto",
                         }}
                     </button>
-                    <a class="github-link" href="https://github.com/aliasfoxkde/img2svg" target="_blank" rel="noopener" aria-label="View source on GitHub"></a>
                     <button id="historyToggle" class="theme-toggle history-toggle" type="button" aria-controls="historyDrawer" aria-expanded=move || history_open.get().to_string()
                         on:click=move |_| history_open.update(|open| *open = !*open)>
                         "History"
@@ -1712,7 +1712,7 @@ async fn trace_with_potrace(image: RgbaImage, settings: &Settings) -> Result<Str
         // apart and leave transparent seams. Grow each mask into the other
         // layers only: the silhouette keeps its exact size, and the later
         // layer paints over the earlier one.
-        let mut layer_mask = grow_within(&mask, &union, width, height, 2);
+        let mut layer_mask = grow_within(&mask, &union, width, height, 1);
         if settings.connect_lines > 0 {
             let radius = settings.connect_lines as usize;
             layer_mask = erode(&grow(&layer_mask, width, height, radius), width, height, radius);

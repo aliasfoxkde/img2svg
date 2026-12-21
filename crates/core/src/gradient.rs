@@ -224,7 +224,9 @@ pub fn detect(image: &RgbaImage) -> Option<Gradient> {
         }
     }
 
-    const MIN_SCORE: f64 = 0.90;
+    // High enough that a colorful illustration with smooth shading is not
+    // flattened into one ramp; a true gradient still scores well above this.
+    const MIN_SCORE: f64 = 0.95;
     let kind = if best_radial.0 >= MIN_SCORE && best_radial.0 > best_linear.0 + 0.02 {
         let (_, cx, cy, stops) = best_radial;
         let radius = [ (0.0 - cx).powi(2) + (0.0 - cy).powi(2), (width as f64 - cx).powi(2) + (0.0 - cy).powi(2), (0.0 - cx).powi(2) + (height as f64 - cy).powi(2), (width as f64 - cx).powi(2) + (height as f64 - cy).powi(2) ].iter().cloned().fold(0.0f64, f64::max).sqrt();
