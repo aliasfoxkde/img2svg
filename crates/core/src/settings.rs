@@ -131,6 +131,12 @@ pub struct Settings {
     /// Blend softness / radius spread for 2D radial meshes (10–100%).
     #[serde(default = "d_gradient_softness")]
     pub gradient_softness: u8,
+    /// Edge-complexity tolerance for keeping whole-image gradients (0 strict – 100 aggressive).
+    #[serde(default)]
+    pub gradient_complexity: u8,
+    /// Fit per-shape `<linearGradient>` fills inside traced paths on complex images.
+    #[serde(default)]
+    pub region_gradients: bool,
 }
 
 impl Default for Settings {
@@ -161,6 +167,8 @@ impl Default for Settings {
             gradient_stops: 0,
             gradient_angle: d_gradient_angle(),
             gradient_softness: d_gradient_softness(),
+            gradient_complexity: 0,
+            region_gradients: false,
         }
     }
 }
@@ -206,6 +214,8 @@ impl Settings {
                 self.gradient_angle % 360
             },
             gradient_softness: self.gradient_softness.clamp(10, 100),
+            gradient_complexity: self.gradient_complexity.min(100),
+            region_gradients: self.region_gradients,
         }
     }
 }

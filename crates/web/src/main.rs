@@ -422,6 +422,8 @@ fn App() -> impl IntoView {
     let gradient_stops = RwSignal::new(0u16);
     let gradient_angle = RwSignal::new(-1i16);
     let gradient_softness = RwSignal::new(55u8);
+    let gradient_complexity = RwSignal::new(0u8);
+    let region_gradients = RwSignal::new(false);
     let tracer = RwSignal::new("potrace".to_string());
 
     let selected_file: RwSignal<Option<web_sys::Blob>> = RwSignal::new(None);
@@ -561,6 +563,8 @@ fn App() -> impl IntoView {
         gradient_stops.set(settings.gradient_stops);
         gradient_angle.set(settings.gradient_angle);
         gradient_softness.set(settings.gradient_softness);
+        gradient_complexity.set(settings.gradient_complexity);
+        region_gradients.set(settings.region_gradients);
         tracer.set(
             if settings.tracer == img2svg_core::settings::Tracer::Vtracer {
                 "vtracer".to_string()
@@ -696,6 +700,8 @@ fn App() -> impl IntoView {
         gradient_stops: gradient_stops.get_untracked(),
         gradient_angle: gradient_angle.get_untracked(),
         gradient_softness: gradient_softness.get_untracked(),
+        gradient_complexity: gradient_complexity.get_untracked(),
+        region_gradients: region_gradients.get_untracked(),
         ..Settings::default()
     };
 
@@ -1103,6 +1109,8 @@ fn App() -> impl IntoView {
         gradient_stops.set(0);
         gradient_angle.set(-1);
         gradient_softness.set(55);
+        gradient_complexity.set(0);
+        region_gradients.set(false);
         zoom.set("1".to_string());
         compare_value.set(50);
         set_zoom(1.0);
@@ -1309,7 +1317,18 @@ fn App() -> impl IntoView {
                                     on:input=move |event| { if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) { if let Ok(value) = web_sys::HtmlInputElement::value(&input).parse::<u8>() { gradient_softness.set(value); } } }/>
                                 <div class="hint">"Controls blend radius and falloff for 2D radial meshes."</div>
                             </div>
+                            <div class="control">
+                                <label for="gradientComplexity">"Complexity tolerance" <span>{move || { let v = gradient_complexity.get(); if v == 0 { "strict".to_string() } else { format!("{v}%") } }}</span></label>
+                                <input id="gradientComplexity" type="range" min="0" max="100" step="5" prop:value=move || gradient_complexity.get().to_string()
+                                    on:input=move |event| { if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) { if let Ok(value) = web_sys::HtmlInputElement::value(&input).parse::<u8>() { gradient_complexity.set(value); } } }/>
+                                <div class="hint">"0 keeps whole-image gradients only on smooth images; higher retains them on busier art."</div>
+                            </div>
                         </div>
+                        <label class="checkrow">
+                            <input id="regionGradients" type="checkbox" prop:checked=move || region_gradients.get()
+                                on:change=move |event| { if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) { region_gradients.set(web_sys::HtmlInputElement::checked(&input)); } }/>
+                            <span>"Retain gradients inside traced shapes (complex images)"</span>
+                        </label>
                     </details>
                     <div id="estimate" class="estimate">{move || format!("{} color layers · {} px tracing · more layers and pixels take longer", colors.get(), resolution.get())}</div>
                     <div class="actions">
@@ -1806,20 +1825,29 @@ pub async fn trace_image(
             Err(error) => {
                 web_sys::console::warn_1(&format!("img2svg: potrace failed: {error}").into());
                 web_sys::console::log_1(&"img2svg: traced with vtracer".into());
-                img2svg_core::vectorize(image, &settings)
+                img2svg_core::vectorize(image.clone(), &settings)
                     .map(|traced| traced.svg)
                     .map_err(|error| JsValue::from_str(&error.to_string()))?
             }
         }
     } else {
         web_sys::console::log_1(&"img2svg: traced with vtracer".into());
-        img2svg_core::vectorize(image, &settings)
+        img2svg_core::vectorize(image.clone(), &settings)
             .map(|traced| traced.svg)
             .map_err(|error| JsValue::from_str(&error.to_string()))?
     };
-    Ok(img2svg_core::svg::clean_paths(
+    let svg = img2svg_core::svg::clean_paths(
         &img2svg_core::svg::limit_fills(&svg, settings.quantize_k as usize),
         0.0,
         0,
-    ))
+    );
+    let svg = if settings.region_gradients
+        && !svg.contains("<linearGradient")
+        && !svg.contains("<radialGradient")
+    {
+        img2svg_core::gradient::apply_region_gradients(&svg, &image)
+    } else {
+        svg
+    };
+    Ok(svg)
 }

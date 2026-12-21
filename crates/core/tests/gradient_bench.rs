@@ -66,6 +66,7 @@ fn benchmark_all_gradient_samples() {
                 stops: 16,
                 angle_deg: None,
                 softness: 55,
+                complexity: 0,
             },
         );
         let (auto_kind, svg_b, rmse_a) = match auto_grad {
@@ -89,6 +90,7 @@ fn benchmark_all_gradient_samples() {
                 stops: 24,
                 angle_deg: None,
                 softness: 55,
+                complexity: 0,
             },
         )
         .unwrap();

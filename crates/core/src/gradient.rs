@@ -8,6 +8,8 @@ pub struct GradientOptions {
     pub stops: usize,
     pub angle_deg: Option<f64>,
     pub softness: u8,
+    /// Edge-complexity tolerance (0 = strict smooth-only, 100 = keep gradients on busier images).
+    pub complexity: u8,
 }
 
 impl GradientOptions {
@@ -24,6 +26,7 @@ impl GradientOptions {
             stops: stops.clamp(2, 32),
             angle_deg,
             softness: clamped.gradient_softness,
+            complexity: clamped.gradient_complexity,
         }
     }
 }
@@ -314,6 +317,7 @@ pub fn detect_with_stops(image: &RgbaImage, stop_count: usize) -> Option<Gradien
             stops: stop_count.clamp(2, 32),
             angle_deg: None,
             softness: 55,
+            complexity: 0,
         },
     )
 }
@@ -480,7 +484,14 @@ pub fn detect_with_options(image: &RgbaImage, options: GradientOptions) -> Optio
     // one ramp, so the bar is high. Images with no edges at all (true
     // gradients, glows) earn a lower bar: there is no structure to lose.
     let edges = edge_fraction(image);
-    let min_score = if edges < 0.015 { 0.90 } else { 0.95 };
+    // Complexity tolerance (0..=100) raises the edge ceiling from 0.015 (strict smooth-only)
+    // up to 0.14 so users can choose to keep gradients on busier images.
+    let edge_limit = 0.015 + (options.complexity.min(100) as f64 / 100.0) * 0.125;
+    let min_score = if edges < edge_limit {
+        (0.90 - (options.complexity.min(100) as f64 / 100.0) * 0.12).max(0.75)
+    } else {
+        0.95
+    };
     let build_radial = || -> Option<Gradient> {
         let (_, cx, cy, stops) = &best_radial;
         let radius = [
@@ -544,12 +555,187 @@ pub fn detect_with_options(image: &RgbaImage, options: GradientOptions) -> Optio
                 build_radial()
             } else if best_linear.0 >= min_score {
                 build_linear()
-            } else if edges < 0.015 {
+            } else if edges < edge_limit {
                 build_mesh(image, stop_count, options.softness)
             } else {
                 None
             }
         }
+    }
+}
+
+/// Fit per-shape `<linearGradient>` fills onto traced vector paths whose
+/// underlying `source` pixels exhibit a smooth internal ramp, leaving flat
+/// regions as plain solid fills.
+pub fn apply_region_gradients(svg: &str, source: &RgbaImage) -> String {
+    let mut defs = String::new();
+    let mut body = String::with_capacity(svg.len());
+    let mut rest = svg;
+    let mut count = 0usize;
+    let (w, h) = (source.width, source.height);
+
+    while let Some(start) = rest.find("<path") {
+        body.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let end = rest.find('>').map(|at| at + 1).unwrap_or(rest.len());
+        let tag = &rest[..end];
+        rest = &rest[end..];
+
+        let attrs = crate::svg::attributes(tag);
+        let d = attrs
+            .iter()
+            .find(|(k, _)| *k == "d")
+            .map(|(_, v)| *v)
+            .unwrap_or("");
+        let fill = attrs
+            .iter()
+            .find(|(k, _)| *k == "fill")
+            .map(|(_, v)| *v)
+            .unwrap_or("");
+        if d.is_empty() || fill.is_empty() || fill.starts_with("url(") || fill == "none" {
+            body.push_str(tag);
+            continue;
+        }
+        let Some((min_x, min_y, max_x, max_y)) = path_bbox(d) else {
+            body.push_str(tag);
+            continue;
+        };
+        let x0 = (min_x.floor() as isize).clamp(0, w.saturating_sub(1) as isize) as usize;
+        let y0 = (min_y.floor() as isize).clamp(0, h.saturating_sub(1) as isize) as usize;
+        let x1 = (max_x.ceil() as isize).clamp(0, w.saturating_sub(1) as isize) as usize;
+        let y1 = (max_y.ceil() as isize).clamp(0, h.saturating_sub(1) as isize) as usize;
+        let bw = x1.saturating_sub(x0);
+        let bh = y1.saturating_sub(y0);
+        if bw < 12 || bh < 12 || bw * bh < 160 {
+            body.push_str(tag);
+            continue;
+        }
+        let step_x = (bw / 16).max(1);
+        let step_y = (bh / 16).max(1);
+        let mut samples = Vec::new();
+        for y in (y0..=y1).step_by(step_y) {
+            for x in (x0..=x1).step_by(step_x) {
+                let offset = (y * w + x) * 4;
+                if source.data[offset + 3] < 16 {
+                    continue;
+                }
+                samples.push(Sample {
+                    x: x as f64,
+                    y: y as f64,
+                    color: [
+                        source.data[offset],
+                        source.data[offset + 1],
+                        source.data[offset + 2],
+                    ],
+                });
+            }
+        }
+        if samples.len() < 16 {
+            body.push_str(tag);
+            continue;
+        }
+        let mut best: Option<(f64, f64, f64, Vec<[u8; 3]>)> = None;
+        for deg in [0.0f64, 45.0, 90.0, 135.0] {
+            let (sin, cos) = deg.to_radians().sin_cos();
+            if let Some((explained, stops)) = score(&samples, |s| s.x * cos + s.y * sin, 6) {
+                if best.as_ref().is_none_or(|b| explained > b.0) {
+                    best = Some((explained, cos, sin, stops));
+                }
+            }
+        }
+        let Some((explained, cos, sin, raw_stops)) = best else {
+            body.push_str(tag);
+            continue;
+        };
+        let stops = sample_stops(&raw_stops, 3);
+        if explained < 0.72 || spread(&stops) < 18 {
+            body.push_str(tag);
+            continue;
+        }
+        let corners = [
+            (min_x, min_y),
+            (max_x, min_y),
+            (min_x, max_y),
+            (max_x, max_y),
+        ];
+        let projections: Vec<f64> = corners.iter().map(|(x, y)| x * cos + y * sin).collect();
+        let min_p = projections.iter().copied().fold(f64::INFINITY, f64::min);
+        let max_p = projections
+            .iter()
+            .copied()
+            .fold(f64::NEG_INFINITY, f64::max);
+        let id = format!("sg-{count}");
+        count += 1;
+        let stop_xml: String = stops
+            .iter()
+            .map(|(off, [r, g, b])| {
+                format!(
+                    "<stop offset=\"{}\" stop-color=\"#{r:02x}{g:02x}{b:02x}\"/>",
+                    crate::svg::format_number(*off)
+                )
+            })
+            .collect();
+        defs.push_str(&format!(
+            "<linearGradient id=\"{id}\" gradientUnits=\"userSpaceOnUse\" x1=\"{x1}\" y1=\"{y1}\" x2=\"{x2}\" y2=\"{y2}\">{stop_xml}</linearGradient>",
+            x1 = crate::svg::format_number(cos * min_p),
+            y1 = crate::svg::format_number(sin * min_p),
+            x2 = crate::svg::format_number(cos * max_p),
+            y2 = crate::svg::format_number(sin * max_p),
+        ));
+        let updated = tag.replace(&format!("fill=\"{fill}\""), &format!("fill=\"url(#{id})\""));
+        body.push_str(&updated);
+    }
+    body.push_str(rest);
+    if defs.is_empty() {
+        return body;
+    }
+    if let Some(svg_end) = body.find('>') {
+        let mut out = String::with_capacity(body.len() + defs.len() + 16);
+        out.push_str(&body[..=svg_end]);
+        out.push_str("<defs>");
+        out.push_str(&defs);
+        out.push_str("</defs>");
+        out.push_str(&body[svg_end + 1..]);
+        out
+    } else {
+        body
+    }
+}
+
+fn path_bbox(d: &str) -> Option<(f64, f64, f64, f64)> {
+    let segs = crate::svg::parse_path(d).ok()?;
+    let mut min_x = f64::INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    let mut push = |x: f64, y: f64| {
+        min_x = min_x.min(x);
+        min_y = min_y.min(y);
+        max_x = max_x.max(x);
+        max_y = max_y.max(y);
+    };
+    for seg in segs {
+        match seg {
+            crate::svg::Segment::Move { x, y } | crate::svg::Segment::Line { x, y } => push(x, y),
+            crate::svg::Segment::Cubic {
+                x1,
+                y1,
+                x2,
+                y2,
+                x,
+                y,
+            } => {
+                push(x1, y1);
+                push(x2, y2);
+                push(x, y);
+            }
+            crate::svg::Segment::Close => {}
+        }
+    }
+    if min_x.is_finite() && min_y.is_finite() {
+        Some((min_x, min_y, max_x, max_y))
+    } else {
+        None
     }
 }
 
@@ -679,6 +865,7 @@ mod tests {
                 stops: 8,
                 angle_deg: None,
                 softness: 55,
+                complexity: 0,
             }
         )
         .is_none());
@@ -690,6 +877,7 @@ mod tests {
                 stops: 5,
                 angle_deg: Some(0.0),
                 softness: 55,
+                complexity: 0,
             },
         )
         .expect("forced linear");
@@ -703,9 +891,29 @@ mod tests {
                 stops: 8,
                 angle_deg: None,
                 softness: 80,
+                complexity: 0,
             },
         )
         .expect("forced mesh");
         assert!(matches!(forced_mesh.kind, GradientKind::Mesh { .. }));
+    }
+
+    #[test]
+    fn fits_per_shape_gradients_only_on_shaded_regions() {
+        let img = image(64, 32, |x, _| {
+            if x < 32 {
+                // Smooth shaded left half
+                let v = (x * 255 / 31) as u8;
+                [v, 40, 255 - v, 255]
+            } else {
+                // Flat right half
+                [20, 200, 20, 255]
+            }
+        });
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32" viewBox="0 0 64 32"><path d="M0 0 L32 0 L32 32 L0 32 Z" fill="#802880"/><path d="M32 0 L64 0 L64 32 L32 32 Z" fill="#14c814"/></svg>"##;
+        let out = apply_region_gradients(svg, &img);
+        assert!(out.contains("<linearGradient id=\"sg-0\""));
+        assert!(out.contains("fill=\"url(#sg-0)\""));
+        assert!(out.contains("fill=\"#14c814\""));
     }
 }
