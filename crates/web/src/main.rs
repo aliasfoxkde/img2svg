@@ -1708,7 +1708,7 @@ async fn trace_with_potrace(image: RgbaImage, settings: &Settings) -> Result<Str
         // apart and leave transparent seams. Grow each mask into the other
         // layers only: the silhouette keeps its exact size, and the later
         // layer paints over the earlier one.
-        let mut layer_mask = grow_within(&mask, &union, width, height, 1);
+        let mut layer_mask = grow_within(&mask, &union, width, height, 2);
         if settings.connect_lines > 0 {
             let radius = settings.connect_lines as usize;
             layer_mask = erode(&grow(&layer_mask, width, height, radius), width, height, radius);

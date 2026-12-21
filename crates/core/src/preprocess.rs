@@ -536,7 +536,9 @@ pub fn prepare_layers(mut input: RgbaImage, settings: &Settings) -> Result<Prepa
             closest_index(chunk[0], chunk[1], chunk[2], &palette) as i16
         };
     }
-    let background_index = if settings.remove_background {
+    // A single color is the whole image: dropping it as "background" would
+    // leave nothing to draw.
+    let background_index = if settings.remove_background && palette.len() > 1 {
         border_background_index(&assignments, width, height, palette.len())
     } else {
         None
