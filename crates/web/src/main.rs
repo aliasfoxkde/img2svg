@@ -648,6 +648,11 @@ fn App() -> impl IntoView {
     let status: RwSignal<(String, bool)> = RwSignal::new((String::new(), false));
     let tracing = RwSignal::new(false);
     let svg_text: RwSignal<Option<String>> = RwSignal::new(None);
+    let simple_gradient_available = Memo::new(move |_| {
+        svg_text
+            .get()
+            .is_some_and(|svg| img2svg_core::export::simple_gradient(&svg).is_some())
+    });
     let preview_url: RwSignal<Option<String>> = RwSignal::new(None);
     let preview_modal_open = RwSignal::new(false);
     let editor_open = RwSignal::new(false);
@@ -2122,6 +2127,12 @@ fn App() -> impl IntoView {
                                 <button class="btn export-tile" on:click=move |_| download("pdf")><span>"PDF"</span></button>
                                 <button class="btn export-tile" on:click=move |_| download("eps")><span>"EPS"</span></button>
                                 <button class="btn export-tile" on:click=move |_| download("dxf")><span>"DXF"</span></button>
+                                <button class="btn export-tile" disabled=move || !simple_gradient_available.get()
+                                    title=move || if simple_gradient_available.get() { "Download the gradient as a CSS rule" } else { "CSS export needs a single linear or radial gradient (use Gradient mode)" }
+                                    on:click=move |_| download("css")><span>"CSS"</span></button>
+                                <button class="btn export-tile" disabled=move || !simple_gradient_available.get()
+                                    title=move || if simple_gradient_available.get() { "Download the gradient as a standalone HTML page" } else { "HTML export needs a single linear or radial gradient (use Gradient mode)" }
+                                    on:click=move |_| download("html")><span>"HTML"</span></button>
                             </div>
                         </section>
                     </div>

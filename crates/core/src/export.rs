@@ -18,6 +18,8 @@ pub enum ExportFormat {
     Webp,
     Tiff,
     Avif,
+    Css,
+    Html,
 }
 
 impl ExportFormat {
@@ -35,6 +37,8 @@ impl ExportFormat {
             "webp" => Self::Webp,
             "tiff" | "tif" => Self::Tiff,
             "avif" => Self::Avif,
+            "css" => Self::Css,
+            "html" | "htm" => Self::Html,
             _ => return Err(Error::UnsupportedFormat(value)),
         })
     }
@@ -52,6 +56,8 @@ impl ExportFormat {
             Self::Webp => "webp",
             Self::Tiff => "tiff",
             Self::Avif => "avif",
+            Self::Css => "css",
+            Self::Html => "html",
         }
     }
 
@@ -67,6 +73,8 @@ impl ExportFormat {
             Self::Webp => "image/webp",
             Self::Tiff => "image/tiff",
             Self::Avif => "image/avif",
+            Self::Css => "text/css",
+            Self::Html => "text/html",
         }
     }
 }
@@ -414,10 +422,163 @@ fn write_dxf(svg: &str) -> Result<Vec<u8>> {
     Ok(format!("{}\n", lines.join("\n")).into_bytes())
 }
 
+/// A single linear or radial gradient fill recovered from a traced SVG, expressed as CSS.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SimpleGradient {
+    /// The `background-image` value (`linear-gradient(...)` or `radial-gradient(...)`).
+    pub css: String,
+    pub width: f64,
+    pub height: f64,
+}
+
+fn tag_attr(tag: &str, name: &str) -> Option<String> {
+    let needle = format!(" {name}=\"");
+    let start = tag.find(&needle)? + needle.len();
+    let end = tag[start..].find('"')? + start;
+    Some(tag[start..end].to_string())
+}
+
+fn tag_num(tag: &str, name: &str, default: f64) -> f64 {
+    tag_attr(tag, name)
+        .and_then(|v| v.trim_end_matches('%').parse::<f64>().ok())
+        .unwrap_or(default)
+}
+
+/// Returns the CSS equivalent when the SVG is exactly one linear or radial gradient
+/// painted over the canvas (no traced paths, masks, images, or mesh bands).
+pub fn simple_gradient(svg: &str) -> Option<SimpleGradient> {
+    if svg.contains("<path") || svg.contains("<mask") || svg.contains("<image") {
+        return None;
+    }
+    let linear = svg.matches("<linearGradient").count();
+    let radial = svg.matches("<radialGradient").count();
+    if linear + radial != 1 {
+        return None;
+    }
+    let (width, height) = dimensions(svg);
+    if width <= 0.0 || height <= 0.0 {
+        return None;
+    }
+    let (open, tag_name) = if linear == 1 {
+        (svg.find("<linearGradient")?, "linearGradient")
+    } else {
+        (svg.find("<radialGradient")?, "radialGradient")
+    };
+    let open_end = svg[open..].find('>')? + open;
+    let open_tag = &svg[open..=open_end];
+    let close = svg[open_end..].find(&format!("</{tag_name}>"))? + open_end;
+    let body = &svg[open_end + 1..close];
+
+    let mut stops: Vec<(f64, String)> = Vec::new();
+    for part in body.split("<stop").skip(1) {
+        let tag = format!(" {}", part.split('>').next().unwrap_or("").trim_start());
+        let offset = tag_num(&tag, "offset", 0.0);
+        let offset = if tag_attr(&tag, "offset").is_some_and(|v| v.ends_with('%')) {
+            offset / 100.0
+        } else {
+            offset
+        };
+        let color = tag_attr(&tag, "stop-color")?;
+        let opacity = tag_num(&tag, "stop-opacity", 1.0).clamp(0.0, 1.0);
+        let value = if opacity < 0.999 && color.starts_with('#') && color.len() == 7 {
+            let channel = |i: usize| u8::from_str_radix(&color[i..i + 2], 16).unwrap_or(0);
+            format!(
+                "rgba({}, {}, {}, {})",
+                channel(1),
+                channel(3),
+                channel(5),
+                format_number(opacity)
+            )
+        } else {
+            color
+        };
+        stops.push((offset.clamp(0.0, 1.0), value));
+    }
+    if stops.len() < 2 {
+        return None;
+    }
+
+    let css = if tag_name == "linearGradient" {
+        let x1 = tag_num(open_tag, "x1", 0.0);
+        let y1 = tag_num(open_tag, "y1", 0.0);
+        let x2 = tag_num(open_tag, "x2", width);
+        let y2 = tag_num(open_tag, "y2", 0.0);
+        let (dx, dy) = (x2 - x1, y2 - y1);
+        let len = (dx * dx + dy * dy).sqrt();
+        if len < f64::EPSILON {
+            return None;
+        }
+        let (ux, uy) = (dx / len, dy / len);
+        // CSS gradient line spans the box projected on the direction, centered on the box.
+        let css_len = (width * ux).abs() + (height * uy).abs();
+        let start_x = width / 2.0 - ux * css_len / 2.0;
+        let start_y = height / 2.0 - uy * css_len / 2.0;
+        let proj = (x1 - start_x) * ux + (y1 - start_y) * uy;
+        let mut angle = dx.atan2(-dy).to_degrees();
+        if angle < 0.0 {
+            angle += 360.0;
+        }
+        let list = stops
+            .iter()
+            .map(|(t, color)| {
+                let pos = (proj + t * len) / css_len * 100.0;
+                format!("{color} {}%", format_number((pos * 100.0).round() / 100.0))
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("linear-gradient({}deg, {list})", format_number(angle))
+    } else {
+        let cx = tag_num(open_tag, "cx", width / 2.0);
+        let cy = tag_num(open_tag, "cy", height / 2.0);
+        let r = tag_num(open_tag, "r", width.max(height) / 2.0);
+        if r <= 0.0 {
+            return None;
+        }
+        let list = stops
+            .iter()
+            .map(|(t, color)| format!("{color} {}%", format_number((t * 10000.0).round() / 100.0)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "radial-gradient(circle {}px at {}px {}px, {list})",
+            format_number(r),
+            format_number(cx),
+            format_number(cy)
+        )
+    };
+    Some(SimpleGradient { css, width, height })
+}
+
+fn gradient_css_text(g: &SimpleGradient) -> String {
+    format!(
+        ".gradient {{\n  width: {}px;\n  height: {}px;\n  background-image: {};\n}}\n",
+        format_number(g.width),
+        format_number(g.height),
+        g.css
+    )
+}
+
+fn gradient_html_text(g: &SimpleGradient) -> String {
+    format!(
+        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>img2svg gradient</title>\n<style>\nbody {{ margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0f172a; }}\n{}</style>\n</head>\n<body>\n<div class=\"gradient\"></div>\n</body>\n</html>\n",
+        gradient_css_text(g)
+    )
+}
+
+fn require_gradient(svg: &str, label: &str) -> Result<SimpleGradient> {
+    simple_gradient(svg).ok_or_else(|| {
+        Error::UnsupportedFormat(format!(
+            "{label} export needs a single linear or radial gradient"
+        ))
+    })
+}
+
 /// Encode a traced SVG in the requested format.
 /// `scale` only affects raster formats.
 pub fn export(svg: &str, format: ExportFormat, scale: u32) -> Result<Vec<u8>> {
     match format {
+        ExportFormat::Css => Ok(gradient_css_text(&require_gradient(svg, "CSS")?).into_bytes()),
+        ExportFormat::Html => Ok(gradient_html_text(&require_gradient(svg, "HTML")?).into_bytes()),
         ExportFormat::Svg => Ok(svg.as_bytes().to_vec()),
         ExportFormat::Svgz => write_svgz(svg),
         ExportFormat::Zip => write_zip(svg),
@@ -459,6 +620,33 @@ mod tests {
             assert!(!format.extension().is_empty());
             assert!(format.mime().contains('/'));
         }
+    }
+
+    #[test]
+    fn css_and_html_export_only_single_gradients() {
+        let linear = r##"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><defs><linearGradient id="gradient" gradientUnits="userSpaceOnUse" x1="0" y1="50" x2="200" y2="50"><stop offset="0" stop-color="#ff0000"/><stop offset="1" stop-color="#0000ff"/></linearGradient></defs><rect width="200" height="100" fill="url(#gradient)"/></svg>"##;
+        let g = simple_gradient(linear).expect("simple linear gradient");
+        assert_eq!(g.css, "linear-gradient(90deg, #ff0000 0%, #0000ff 100%)");
+        let css = String::from_utf8(export(linear, ExportFormat::Css, 1).unwrap()).unwrap();
+        assert!(
+            css.contains("width: 200px;")
+                && css.contains("background-image: linear-gradient(90deg")
+        );
+        let html = String::from_utf8(export(linear, ExportFormat::Html, 1).unwrap()).unwrap();
+        assert!(html.starts_with("<!DOCTYPE html>") && html.contains("class=\"gradient\""));
+
+        let radial = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><defs><radialGradient id="gradient" gradientUnits="userSpaceOnUse" cx="50" cy="50" r="40"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#000000" stop-opacity="0.5"/></radialGradient></defs><rect width="100" height="100" fill="url(#gradient)"/></svg>"##;
+        let r = simple_gradient(radial).expect("simple radial gradient");
+        assert!(r
+            .css
+            .starts_with("radial-gradient(circle 40px at 50px 50px,"));
+        assert!(r.css.contains("rgba(0, 0, 0, 0.5) 100%"));
+
+        // Counter-cases: traced paths and mesh bands are not simple gradients.
+        assert!(simple_gradient(SVG).is_none());
+        assert!(export(SVG, ExportFormat::Css, 1).is_err());
+        let mesh = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><defs><linearGradient id=\"row-0\"><stop offset=\"0\" stop-color=\"#000000\"/><stop offset=\"1\" stop-color=\"#ffffff\"/></linearGradient><linearGradient id=\"row-1\"><stop offset=\"0\" stop-color=\"#000000\"/><stop offset=\"1\" stop-color=\"#ffffff\"/></linearGradient><mask id=\"mask-1\"></mask></defs></svg>";
+        assert!(simple_gradient(mesh).is_none());
     }
 
     #[test]
