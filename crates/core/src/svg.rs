@@ -663,6 +663,29 @@ fn replace_attribute(tag: &str, name: &str, value: &str) -> String {
     format!("{}{}=\"{value}\"{}", &tag[..index], name, &tag[end + 1..])
 }
 
+pub(crate) fn map_path_data(svg: &str, mut map: impl FnMut(&str) -> Option<String>) -> String {
+    let mut out = String::with_capacity(svg.len());
+    let mut rest = svg;
+    while let Some(start) = rest.find("<path") {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let end = rest.find('>').map(|at| at + 1).unwrap_or(rest.len());
+        let tag = &rest[..end];
+        rest = &rest[end..];
+        let Some((_, data)) = attributes(tag).into_iter().find(|(key, _)| *key == "d") else {
+            out.push_str(tag);
+            continue;
+        };
+        if let Some(updated) = map(data) {
+            out.push_str(&replace_attribute(tag, "d", &updated));
+        } else {
+            out.push_str(tag);
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Recolor paths so the document uses at most `count` distinct fills. Fills
 /// covering the most path data survive; the rest snap to the nearest survivor.
 /// This keeps VTracer's own palette from exceeding the requested color count.

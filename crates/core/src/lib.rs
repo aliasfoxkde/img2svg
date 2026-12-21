@@ -11,6 +11,7 @@ pub mod raster;
 pub mod settings;
 pub mod svg;
 pub mod trace;
+pub mod vector_polish;
 
 pub use error::{Error, Result};
 pub use export::{export, ExportFormat};
