@@ -652,6 +652,7 @@ fn App() -> impl IntoView {
     let preview_modal_open = RwSignal::new(false);
     let editor_open = RwSignal::new(false);
     let lens_is_before = RwSignal::new(false);
+    let dragging_compare = RwSignal::new(false);
     let preview_modal_bg = RwSignal::new(
         saved_cfg
             .as_ref()
@@ -710,6 +711,7 @@ fn App() -> impl IntoView {
     let before_clip_ref = NodeRef::<html::Div>::new();
     let compare_line_ref = NodeRef::<html::Div>::new();
     let lens_ref = NodeRef::<html::Div>::new();
+    let lens_img_ref = NodeRef::<html::Div>::new();
     let after_image_ref = NodeRef::<html::Img>::new();
 
     let update_compare = move |value: f64| {
@@ -1414,10 +1416,20 @@ fn App() -> impl IntoView {
         if web_sys::PointerEvent::pointer_type(&event) == "touch" {
             return;
         }
-        let (Some(stage_el), Some(shell_el), Some(lens_el), Some(after)) = (
+        let mouse = event.unchecked_ref::<web_sys::MouseEvent>();
+        if dragging_compare.get_untracked() || web_sys::MouseEvent::buttons(mouse) != 0 {
+            if let Some(lens_el) = lens_ref.get() {
+                let style =
+                    web_sys::HtmlElement::style(lens_el.unchecked_ref::<web_sys::HtmlElement>());
+                let _ = web_sys::CssStyleDeclaration::set_property(&style, "display", "none");
+            }
+            return;
+        }
+        let (Some(stage_el), Some(shell_el), Some(lens_el), Some(lens_img_el), Some(after)) = (
             compare_ref.get(),
             preview_shell_ref.get(),
             lens_ref.get(),
+            lens_img_ref.get(),
             after_image_ref.get(),
         ) else {
             return;
@@ -1481,18 +1493,20 @@ fn App() -> impl IntoView {
         } else {
             preview_url.get_untracked().unwrap_or_default()
         };
+        let img_style =
+            web_sys::HtmlElement::style(lens_img_el.unchecked_ref::<web_sys::HtmlElement>());
         let _ = web_sys::CssStyleDeclaration::set_property(
-            &style,
+            &img_style,
             "background-image",
             &format!("url(\"{url}\")"),
         );
         let _ = web_sys::CssStyleDeclaration::set_property(
-            &style,
+            &img_style,
             "background-size",
             &format!("{mag_w:.1}px {mag_h:.1}px"),
         );
         let _ = web_sys::CssStyleDeclaration::set_property(
-            &style,
+            &img_style,
             "background-position",
             &format!(
                 "{:.1}px {:.1}px",
@@ -1503,6 +1517,7 @@ fn App() -> impl IntoView {
     };
 
     let hide_lens = move |_event: web_sys::PointerEvent| {
+        dragging_compare.set(false);
         if let Some(lens) = lens_ref.get() {
             let style = web_sys::HtmlElement::style(lens.unchecked_ref::<web_sys::HtmlElement>());
             let _ = web_sys::CssStyleDeclaration::set_property(&style, "display", "none");
@@ -1950,7 +1965,7 @@ fn App() -> impl IntoView {
                     <div id="result" class="result">
                         <div id="empty" class="empty" class:hidden=move || preview_url.get().is_some()>"Your vector preview will appear here"</div>
                         <div id="compare" class="compare" class:hidden=move || preview_url.get().is_none()
-                            node_ref=compare_ref on:pointermove=on_compare_move on:pointerleave=hide_lens>
+                            node_ref=compare_ref on:pointermove=on_compare_move on:pointerleave=hide_lens on:pointercancel=hide_lens>
                             <img id="afterImage" node_ref=after_image_ref
                                 src=move || preview_url.get().unwrap_or_else(|| PLACEHOLDER.to_string()) alt="Vector result"
                                 on:load=move |event| {
@@ -1973,6 +1988,15 @@ fn App() -> impl IntoView {
                             <span class="compare-label after">"AFTER"</span>
                             <input id="compareSlider" class="compare-range" type="range" min="0" max="100" aria-label="Compare original and vector"
                                 prop:value=move || compare_value.get().to_string()
+                                on:pointerdown=move |_| {
+                                    dragging_compare.set(true);
+                                    if let Some(lens) = lens_ref.get() {
+                                        let style = web_sys::HtmlElement::style(lens.unchecked_ref::<web_sys::HtmlElement>());
+                                        let _ = web_sys::CssStyleDeclaration::set_property(&style, "display", "none");
+                                    }
+                                }
+                                on:pointerup=move |_| dragging_compare.set(false)
+                                on:pointercancel=move |_| dragging_compare.set(false)
                                 on:input=move |event| {
                                     if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) {
                                         let value = web_sys::HtmlInputElement::value(&input).parse::<u32>().unwrap_or(50);
@@ -1983,6 +2007,7 @@ fn App() -> impl IntoView {
                         </div>
                     </div>
                     <div id="lens" class="lens" node_ref=lens_ref>
+                        <div class="lens-img" node_ref=lens_img_ref></div>
                         <span class="lens-crosshair" aria-hidden="true"></span>
                         <span class="lens-label">{move || if lens_is_before.get() { "3x before" } else { "3x vector" }}</span>
                     </div>

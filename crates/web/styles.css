@@ -562,6 +562,7 @@ input[type=range]:disabled {
 .compare-range {
   position: absolute;
   inset: 0;
+  z-index: 10;
   width: 100%;
   height: 100%;
   margin: 0;
@@ -605,16 +606,39 @@ input[type=range]:disabled {
 
 .lens {
   position: absolute;
-  z-index: 6;
+  z-index: 40;
   width: 190px;
   height: 150px;
-  border: 2px solid #fff;
-  border-radius: 9px;
-  box-shadow: 0 4px 24px #000b;
-  background-color: #171512;
-  background-repeat: no-repeat;
+  border: 2px solid #f59e0b;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px #00000080, 0 12px 32px #00000099;
+  background-color: #cbd5e1;
+  background-image:
+    linear-gradient(45deg, #94a3b8 25%, transparent 25%),
+    linear-gradient(-45deg, #94a3b8 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #94a3b8 75%),
+    linear-gradient(-45deg, transparent 75%, #94a3b8 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
   pointer-events: none;
   display: none;
+}
+
+.lens-img {
+  position: absolute;
+  inset: 0;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+
+html:not(.dark) .lens {
+  background-color: #f1f5f9;
+  background-image:
+    linear-gradient(45deg, #cbd5e1 25%, transparent 25%),
+    linear-gradient(-45deg, #cbd5e1 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #cbd5e1 75%),
+    linear-gradient(-45deg, transparent 75%, #cbd5e1 75%);
 }
 
 .lens-label {
@@ -1080,12 +1104,12 @@ html:not(.dark) .history-storage {
 }
 
 .preview-modal-body.bg-checker {
-  background-color: #1b1917;
+  background-color: #cbd5e1;
   background-image:
-    linear-gradient(45deg, #272421 25%, transparent 25%),
-    linear-gradient(-45deg, #272421 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #272421 75%),
-    linear-gradient(-45deg, transparent 75%, #272421 75%);
+    linear-gradient(45deg, #94a3b8 25%, transparent 25%),
+    linear-gradient(-45deg, #94a3b8 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #94a3b8 75%),
+    linear-gradient(-45deg, transparent 75%, #94a3b8 75%);
   background-size: 20px 20px;
   background-position: 0 0, 0 10px, 10px -10px, -10px 0;
 }
@@ -1106,12 +1130,12 @@ html:not(.dark) .preview-modal { background: #fff; border-color: #0000001a; box-
 html:not(.dark) .preview-modal-head { border-bottom-color: #00000012; }
 html:not(.dark) .preview-modal-meta { color: #57534e; }
 html:not(.dark) .preview-modal-body.bg-checker {
-  background-color: #f5f3ef;
+  background-color: #f1f5f9;
   background-image:
-    linear-gradient(45deg, #e5e0d8 25%, transparent 25%),
-    linear-gradient(-45deg, #e5e0d8 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #e5e0d8 75%),
-    linear-gradient(-45deg, transparent 75%, #e5e0d8 75%);
+    linear-gradient(45deg, #cbd5e1 25%, transparent 25%),
+    linear-gradient(-45deg, #cbd5e1 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #cbd5e1 75%),
+    linear-gradient(-45deg, transparent 75%, #cbd5e1 75%);
 }
 
 /* Light theme */
@@ -1142,7 +1166,7 @@ html:not(.dark) .empty,
 html:not(.dark) .note,
 html:not(.dark) .history-remove,
 html:not(.dark) .history-empty { color: #78716c; }
-html:not(.dark) .compare { background: #eeeae4; }
+html:not(.dark) .compare { background: transparent; }
 html:not(.dark) .export-section h3 { color: #44403c; }
 html:not(.dark) input,
 html:not(.dark) select { background: #fff; color: #1c1917; border-color: #0000001f; }
@@ -1556,15 +1580,7 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #a8a29e; backgroun
 }
 
 .compare {
-  cursor: crosshair;
-}
-
-.lens {
-  z-index: 40;
-  pointer-events: none;
-  border-radius: 14px;
-  border: 2px solid #f59e0b;
-  box-shadow: 0 0 0 1px #00000080, 0 12px 32px #00000099;
+  cursor: ew-resize;
 }
 
 .lens-crosshair {
