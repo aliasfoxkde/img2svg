@@ -207,9 +207,59 @@
     "file": "gradients/swirling-gradient.jpg",
     "name": "Swirling gradient",
     "category": "Gradient",
-    "description": "Multi-hue organic gradient rendered as a layered SVG radial mesh.",
+    "description": "Multi-hue organic gradient rendered as a piecewise-bilinear SVG mesh.",
     "source": "Added to the sample folder by the user.",
     "license": "User-provided; license not recorded here.",
-    "settings": { "quantize_k": 16, "resolution": 700, "smoothing": 10, "simplify": 1, "cleanup": 0, "palette_mode": "balanced", "remove_background": false, "monochrome": false }
+    "settings": { "quantize_k": 24, "resolution": 700, "smoothing": 10, "simplify": 1, "cleanup": 0, "palette_mode": "balanced", "remove_background": false, "monochrome": false, "gradient_mode": "mesh", "gradient_stops": 24 }
+  },
+  {
+    "id": "swirling-gradient-001",
+    "file": "gradients/swirling-gradient-001.jpg",
+    "name": "Swirling gradient 2",
+    "category": "Gradient",
+    "description": "Magenta, purple, and cyan swirl rendered as a piecewise-bilinear SVG mesh.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 24, "resolution": 700, "smoothing": 10, "simplify": 1, "cleanup": 0, "palette_mode": "balanced", "remove_background": false, "monochrome": false, "gradient_mode": "mesh", "gradient_stops": 24 }
+  },
+  {
+    "id": "silky-gradient",
+    "file": "gradients/silky-gradient.jpg",
+    "name": "Silky gradient",
+    "category": "Gradient",
+    "description": "High-saturation abstract neon mesh.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 32, "resolution": 700, "smoothing": 10, "simplify": 1, "cleanup": 0, "palette_mode": "balanced", "remove_background": false, "monochrome": false, "gradient_mode": "mesh", "gradient_stops": 32 }
+  },
+  {
+    "id": "silky-gradient-001",
+    "file": "gradients/silky-gradient-001.jpg",
+    "name": "Silky gradient 2",
+    "category": "Gradient",
+    "description": "Pastel layered ribbon gradient rendered as a piecewise-bilinear SVG mesh.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 24, "resolution": 700, "smoothing": 10, "simplify": 1, "cleanup": 0, "palette_mode": "balanced", "remove_background": false, "monochrome": false, "gradient_mode": "mesh", "gradient_stops": 24 }
+  },
+  {
+    "id": "metalic-gradient",
+    "file": "gradients/metalic-gradient.jpg",
+    "name": "Metallic gradient",
+    "category": "Gradient",
+    "description": "Chrome iridescent curves with crisp highlights; try VTracer or forced Mesh mode.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 24, "resolution": 900, "smoothing": 10, "simplify": 2, "cleanup": 1, "palette_mode": "vivid", "remove_background": false, "monochrome": false, "tracer": "vtracer", "gradient_mode": "off" }
+  },
+  {
+    "id": "metalic-gradient-001",
+    "file": "gradients/metalic-gradient-001.jpg",
+    "name": "Metallic gradient 2",
+    "category": "Gradient",
+    "description": "Diagonal satin ribbons with sharp specular creases; try VTracer or forced Mesh mode.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 24, "resolution": 900, "smoothing": 10, "simplify": 2, "cleanup": 1, "palette_mode": "vivid", "remove_background": false, "monochrome": false, "tracer": "vtracer", "gradient_mode": "off" }
   }
 ]

@@ -43,9 +43,25 @@ pub struct MeshBlob {
 /// Shape of a detected gradient, in SVG user space.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GradientKind {
-    Linear { x1: f64, y1: f64, x2: f64, y2: f64 },
-    Radial { cx: f64, cy: f64, r: f64 },
-    Mesh { base: [u8; 3], blobs: Vec<MeshBlob> },
+    Linear {
+        x1: f64,
+        y1: f64,
+        x2: f64,
+        y2: f64,
+    },
+    Radial {
+        cx: f64,
+        cy: f64,
+        r: f64,
+    },
+    Mesh {
+        cols: usize,
+        rows: usize,
+        /// Row-major `rows * cols` sampled RGB grid for piecewise-bilinear SVG bands.
+        grid: Vec<[u8; 3]>,
+        /// Extra softness/feathering factor (0.1–1.0).
+        softness: f64,
+    },
 }
 
 /// A one-dimensional color ramp fitted to the image.
@@ -57,37 +73,61 @@ pub struct Gradient {
 
 impl Gradient {
     pub fn to_svg(&self, width: u32, height: u32) -> String {
-        if let GradientKind::Mesh { base, blobs } = &self.kind {
+        if let GradientKind::Mesh {
+            cols,
+            rows,
+            grid,
+            softness,
+        } = &self.kind
+        {
+            let cols = (*cols).max(2);
+            let rows = (*rows).max(2);
             let mut defs = String::new();
-            let mut rects = format!(
-                "<rect width=\"{width}\" height=\"{height}\" fill=\"#{:02x}{:02x}{:02x}\"/>",
-                base[0], base[1], base[2]
-            );
-            for (index, blob) in blobs.iter().enumerate() {
-                let id = format!("mesh-{index}");
-                let [r, g, b] = blob.color;
+            let mut body = String::new();
+            let row_h = height as f64 / (rows - 1) as f64;
+            let feather = (softness.clamp(0.1, 1.0) * 0.12).clamp(0.0, 0.12);
+            for r in 0..rows {
+                let mut stops = String::new();
+                for c in 0..cols {
+                    let offset = c as f64 / (cols - 1) as f64;
+                    let [red, green, blue] = grid[r * cols + c];
+                    stops.push_str(&format!(
+                        "<stop offset=\"{}\" stop-color=\"#{red:02x}{green:02x}{blue:02x}\"/>",
+                        crate::svg::format_number(offset)
+                    ));
+                }
                 defs.push_str(&format!(
-                    "<radialGradient id=\"{id}\" gradientUnits=\"userSpaceOnUse\" cx=\"0\" cy=\"0\" r=\"1\" \
-gradientTransform=\"translate({cx} {cy}) rotate({ang}) scale({rx} {ry})\">\
-<stop offset=\"0\" stop-color=\"#{r:02x}{g:02x}{b:02x}\" stop-opacity=\"{op}\"/>\
-<stop offset=\"0.52\" stop-color=\"#{r:02x}{g:02x}{b:02x}\" stop-opacity=\"{mid}\"/>\
-<stop offset=\"1\" stop-color=\"#{r:02x}{g:02x}{b:02x}\" stop-opacity=\"0\"/>\
-</radialGradient>",
-                    cx = crate::svg::format_number(blob.cx),
-                    cy = crate::svg::format_number(blob.cy),
-                    ang = crate::svg::format_number(blob.angle_deg),
-                    rx = crate::svg::format_number(blob.rx.max(1.0)),
-                    ry = crate::svg::format_number(blob.ry.max(1.0)),
-                    op = crate::svg::format_number(blob.opacity),
-                    mid = crate::svg::format_number(blob.opacity * 0.48),
+                    "<linearGradient id=\"row-{r}\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\">{stops}</linearGradient>"
                 ));
-                rects.push_str(&format!(
-                    "<rect width=\"{width}\" height=\"{height}\" fill=\"url(#{id})\"/>"
-                ));
+                if r == 0 {
+                    body.push_str(&format!(
+                        "<rect width=\"{width}\" height=\"{height}\" fill=\"url(#row-0)\"/>"
+                    ));
+                } else {
+                    let y_top = (r - 1) as f64 * row_h;
+                    let y_bot = r as f64 * row_h;
+                    let pad = row_h * feather;
+                    defs.push_str(&format!(
+                        "<linearGradient id=\"fade-{r}\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"{y0}\" x2=\"0\" y2=\"{y1}\">\
+<stop offset=\"0\" stop-color=\"#ffffff\" stop-opacity=\"0\"/>\
+<stop offset=\"1\" stop-color=\"#ffffff\" stop-opacity=\"1\"/>\
+</linearGradient>\
+<mask id=\"mask-{r}\"><rect width=\"{width}\" height=\"{height}\" fill=\"url(#fade-{r})\"/></mask>",
+                        y0 = crate::svg::format_number((y_top - pad).max(0.0)),
+                        y1 = crate::svg::format_number((y_bot + pad).min(height as f64)),
+                    ));
+                    let rect_y = (y_top - pad).max(0.0);
+                    let rect_h = (height as f64 - rect_y).max(1.0);
+                    body.push_str(&format!(
+                        "<rect y=\"{ry}\" width=\"{width}\" height=\"{rh}\" fill=\"url(#row-{r})\" mask=\"url(#mask-{r})\"/>",
+                        ry = crate::svg::format_number(rect_y),
+                        rh = crate::svg::format_number(rect_h),
+                    ));
+                }
             }
             return format!(
                 "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">\
-<defs>{defs}</defs>{rects}</svg>"
+<defs>{defs}</defs>{body}</svg>"
             );
         }
         let stops: String = self
@@ -278,239 +318,62 @@ pub fn detect_with_stops(image: &RgbaImage, stop_count: usize) -> Option<Gradien
     )
 }
 
-/// Compute the average border color to anchor the base `<rect>` of a mesh.
-fn border_average(image: &RgbaImage) -> [u8; 3] {
-    let (width, height) = (image.width, image.height);
-    let mut sum = [0u64; 3];
-    let mut count = 0u64;
-    let mut add = |x: usize, y: usize| {
-        let offset = (y * width + x) * 4;
-        sum[0] += image.data[offset] as u64;
-        sum[1] += image.data[offset + 1] as u64;
-        sum[2] += image.data[offset + 2] as u64;
-        count += 1;
-    };
-    for x in 0..width {
-        add(x, 0);
-        add(x, height - 1);
-    }
-    for y in 1..height.saturating_sub(1) {
-        add(0, y);
-        add(width - 1, y);
-    }
-    let count = count.max(1);
-    [
-        (sum[0] / count) as u8,
-        (sum[1] / count) as u8,
-        (sum[2] / count) as u8,
-    ]
-}
-
-/// Build an adaptive 2D mesh using oriented elliptical `<radialGradient>` lobes
-/// clustered in 5D `(x, y, r, g, b)` space so curved/swirling gradients keep
-/// vivid colors and sharp lobe orientation instead of muddying on a rigid grid.
+/// Build a piecewise-bilinear SVG gradient mesh using horizontal multi-stop
+/// `<linearGradient>` rows blended vertically via `<mask>`. Exact for 4-corner
+/// gradients (`cols=2, rows=2`) and scales smoothly to arbitrary swirls/auroras.
 fn build_mesh(image: &RgbaImage, color_layers: usize, softness: u8) -> Option<Gradient> {
     let (width, height) = (image.width, image.height);
-    let (wf, hf) = (width as f64, height as f64);
-    let base = border_average(image);
-    let k = color_layers.clamp(4, 28);
-
-    // Subsample to ~2,400 points so 5D k-means stays instant in WASM.
-    let total = width * height;
-    let stride = (total / 2_400).max(1);
-    let mut pts: Vec<[f64; 5]> = Vec::with_capacity(2_500);
-    for index in (0..total).step_by(stride) {
-        let x = (index % width) as f64;
-        let y = (index / width) as f64;
-        let offset = index * 4;
-        let (r, g, b) = (
-            image.data[offset] as f64,
-            image.data[offset + 1] as f64,
-            image.data[offset + 2] as f64,
-        );
-        // Slightly emphasize spatial locality so distinct lobes stay compact.
-        pts.push([
-            x / wf.max(1.0) * 1.15,
-            y / hf.max(1.0) * 1.15,
-            r / 255.0,
-            g / 255.0,
-            b / 255.0,
-        ]);
-    }
-    if pts.len() < k {
-        return None;
-    }
-
-    // Farthest-point seeding weighted by distance from border color so vivid
-    // swirl lobes (orange, magenta, purple, cyan) always get dedicated blobs.
-    let base_pt = [
-        base[0] as f64 / 255.0,
-        base[1] as f64 / 255.0,
-        base[2] as f64 / 255.0,
-    ];
-    let dist5 =
-        |a: &[f64; 5], b: &[f64; 5]| -> f64 { (0..5).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>() };
-    let first = pts
-        .iter()
-        .enumerate()
-        .max_by(|(_, a), (_, b)| {
-            let da = (a[2] - base_pt[0]).powi(2)
-                + (a[3] - base_pt[1]).powi(2)
-                + (a[4] - base_pt[2]).powi(2);
-            let db = (b[2] - base_pt[0]).powi(2)
-                + (b[3] - base_pt[1]).powi(2)
-                + (b[4] - base_pt[2]).powi(2);
-            da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
-        })
-        .map(|(i, _)| i)
-        .unwrap_or(0);
-    let mut centers: Vec<[f64; 5]> = vec![pts[first]];
-    let mut nearest: Vec<f64> = pts.iter().map(|p| dist5(p, &centers[0])).collect();
-    while centers.len() < k {
-        let mut best_i = 0usize;
-        let mut best_score = -1.0f64;
-        for (i, d) in nearest.iter().enumerate() {
-            if *d > best_score {
-                best_score = *d;
-                best_i = i;
-            }
-        }
-        if best_score <= 1e-6 {
-            break;
-        }
-        let c = pts[best_i];
-        centers.push(c);
-        for (i, p) in pts.iter().enumerate() {
-            nearest[i] = nearest[i].min(dist5(p, &c));
-        }
-    }
-
-    // 6 Lloyd iterations settle each center on its true lobe centroid.
-    let mut assign = vec![0usize; pts.len()];
-    for _ in 0..6 {
-        let mut sums = vec![[0.0f64; 5]; centers.len()];
-        let mut counts = vec![0usize; centers.len()];
-        for (idx, p) in pts.iter().enumerate() {
-            let mut best = 0usize;
-            let mut best_d = f64::INFINITY;
-            for (ci, c) in centers.iter().enumerate() {
-                let d = dist5(p, c);
-                if d < best_d {
-                    best_d = d;
-                    best = ci;
+    let (cols, rows) = match color_layers {
+        0..=4 => (2usize, 2usize),
+        5..=8 => (4usize, 3usize),
+        9..=16 => (6usize, 5usize),
+        17..=24 => (8usize, 6usize),
+        _ => (10usize, 8usize),
+    };
+    let mut grid = Vec::with_capacity(cols * rows);
+    let mut stops = Vec::with_capacity(cols * rows);
+    let sample_radius = (width.min(height) / (cols.max(rows) * 4)).max(1) as isize;
+    for r in 0..rows {
+        let cy = ((r as f64 / (rows - 1) as f64) * (height - 1) as f64).round() as isize;
+        for c in 0..cols {
+            let cx = ((c as f64 / (cols - 1) as f64) * (width - 1) as f64).round() as isize;
+            let mut sum = [0u64; 3];
+            let mut count = 0u64;
+            let y0 = (cy - sample_radius).max(0) as usize;
+            let y1 = (cy + sample_radius).min(height as isize - 1) as usize;
+            let x0 = (cx - sample_radius).max(0) as usize;
+            let x1 = (cx + sample_radius).min(width as isize - 1) as usize;
+            let step = (sample_radius.unsigned_abs() / 3).max(1);
+            for y in (y0..=y1).step_by(step) {
+                for x in (x0..=x1).step_by(step) {
+                    let o = (y * width + x) * 4;
+                    sum[0] += image.data[o] as u64;
+                    sum[1] += image.data[o + 1] as u64;
+                    sum[2] += image.data[o + 2] as u64;
+                    count += 1;
                 }
             }
-            assign[idx] = best;
-            for ch in 0..5 {
-                sums[best][ch] += p[ch];
-            }
-            counts[best] += 1;
-        }
-        for (ci, c) in centers.iter_mut().enumerate() {
-            if counts[ci] > 0 {
-                let inv = 1.0 / counts[ci] as f64;
-                for ch in 0..5 {
-                    c[ch] = sums[ci][ch] * inv;
-                }
-            }
+            let count = count.max(1);
+            let color = [
+                (sum[0] / count) as u8,
+                (sum[1] / count) as u8,
+                (sum[2] / count) as u8,
+            ];
+            grid.push(color);
+            let idx = (r * cols + c) as f64 / ((cols * rows).saturating_sub(1).max(1)) as f64;
+            stops.push((idx, color));
         }
     }
-
-    // Fit an oriented ellipse to each cluster via 2x2 spatial covariance.
-    let softness_factor = (softness.clamp(10, 100) as f64) / 55.0;
-    let radius_scale = 1.45 + 0.85 * softness_factor;
-    let opacity = (0.86 + 0.12 * softness_factor).clamp(0.75, 0.99);
-    let mut blobs: Vec<MeshBlob> = Vec::with_capacity(centers.len());
-    for (ci, center) in centers.iter().enumerate() {
-        let mut xs = 0.0f64;
-        let mut ys = 0.0f64;
-        let mut n = 0usize;
-        for (idx, p) in pts.iter().enumerate() {
-            if assign[idx] == ci {
-                xs += p[0] / 1.15 * wf;
-                ys += p[1] / 1.15 * hf;
-                n += 1;
-            }
-        }
-        if n == 0 {
-            continue;
-        }
-        let cx = xs / n as f64;
-        let cy = ys / n as f64;
-        let mut cxx = 0.0f64;
-        let mut cyy = 0.0f64;
-        let mut cxy = 0.0f64;
-        for (idx, p) in pts.iter().enumerate() {
-            if assign[idx] == ci {
-                let dx = p[0] / 1.15 * wf - cx;
-                let dy = p[1] / 1.15 * hf - cy;
-                cxx += dx * dx;
-                cyy += dy * dy;
-                cxy += dx * dy;
-            }
-        }
-        let inv = 1.0 / n as f64;
-        cxx *= inv;
-        cyy *= inv;
-        cxy *= inv;
-        let trace = cxx + cyy;
-        let disc = ((cxx - cyy).powi(2) + 4.0 * cxy * cxy).sqrt();
-        let eig1 = ((trace + disc) * 0.5).max(16.0);
-        let eig2 = ((trace - disc) * 0.5).max(16.0);
-        let angle_deg = if cxy.abs() > 1e-6 {
-            0.5 * (2.0 * cxy).atan2(cxx - cyy).to_degrees()
-        } else if cyy > cxx {
-            90.0
-        } else {
-            0.0
-        };
-        let color = [
-            (center[2] * 255.0).round().clamp(0.0, 255.0) as u8,
-            (center[3] * 255.0).round().clamp(0.0, 255.0) as u8,
-            (center[4] * 255.0).round().clamp(0.0, 255.0) as u8,
-        ];
-        // Skip blobs nearly identical to the base border color to keep the SVG lean.
-        let base_dist = (color[0] as i32 - base[0] as i32).abs()
-            + (color[1] as i32 - base[1] as i32).abs()
-            + (color[2] as i32 - base[2] as i32).abs();
-        if base_dist < 18 && centers.len() > 2 {
-            continue;
-        }
-        blobs.push(MeshBlob {
-            cx,
-            cy,
-            rx: eig1.sqrt() * radius_scale,
-            ry: eig2.sqrt() * radius_scale,
-            angle_deg,
-            color,
-            opacity,
-        });
-    }
-    if blobs.is_empty() {
-        return None;
-    }
-    // Draw broad washes first, tighter vivid cores on top.
-    blobs.sort_by(|a, b| {
-        (b.rx * b.ry)
-            .partial_cmp(&(a.rx * a.ry))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    let total_blobs = blobs.len();
-    let stops: Vec<(f64, [u8; 3])> = blobs
-        .iter()
-        .enumerate()
-        .map(|(i, b)| {
-            (
-                i as f64 / total_blobs.saturating_sub(1).max(1) as f64,
-                b.color,
-            )
-        })
-        .collect();
     if spread(&stops) < 16 {
         return None;
     }
     Some(Gradient {
-        kind: GradientKind::Mesh { base, blobs },
+        kind: GradientKind::Mesh {
+            cols,
+            rows,
+            grid,
+            softness: (softness.clamp(10, 100) as f64) / 100.0,
+        },
         stops,
     })
 }
@@ -793,7 +656,8 @@ mod tests {
         let gradient = detect_with_stops(&img, 4).expect("4-corner mesh");
         assert!(matches!(gradient.kind, GradientKind::Mesh { .. }));
         let svg = gradient.to_svg(64, 64);
-        assert!(svg.contains("<radialGradient"));
+        assert!(svg.contains("<linearGradient"));
+        assert!(svg.contains("<mask"));
         assert!(!svg.contains("<image"));
 
         let linear = image(64, 32, |x, _| {
