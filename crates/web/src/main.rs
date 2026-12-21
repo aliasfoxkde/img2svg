@@ -450,6 +450,9 @@ fn App() -> impl IntoView {
     let line_thickness = RwSignal::new(0i8);
     let min_area = RwSignal::new(0u32);
     let precision = RwSignal::new(0u8);
+    let post_smooth = RwSignal::new(0u8);
+    let post_simplify = RwSignal::new(0u8);
+    let minify_export = RwSignal::new(false);
     let pre_contrast = RwSignal::new(0i32);
     let pre_brightness = RwSignal::new(0i32);
     let pre_threshold = RwSignal::new(0u32);
@@ -630,7 +633,17 @@ fn App() -> impl IntoView {
             min_area.get_untracked() as f64,
             precision.get_untracked(),
         );
-        let edited = apply_edits(&cleaned, &layers.get_untracked(), &adjustments);
+        let processed = img2svg_core::svg::post_process_paths(
+            &cleaned,
+            post_simplify.get_untracked() as f64 * 0.35,
+            post_smooth.get_untracked(),
+        );
+        let edited = apply_edits(&processed, &layers.get_untracked(), &adjustments);
+        let edited = if minify_export.get_untracked() {
+            img2svg_core::export::minify_svg(&edited)
+        } else {
+            edited
+        };
         if let Ok(blob) = blob_from_text(&edited, "image/svg+xml") {
             if let Ok(url) = web_sys::Url::create_object_url_with_blob(&blob) {
                 if let Some(old) = preview_url.get_untracked() {
@@ -1570,6 +1583,18 @@ fn App() -> impl IntoView {
                                 <div class="hint">"Rounding shrinks the file and smooths jitter."</div>
                             </div>
                             <div class="control">
+                                <label for="postSmooth">"Post smoothing " <span id="postSmoothValue">{move || { let v = post_smooth.get(); if v == 0 { "off".to_string() } else { v.to_string() } }}</span></label>
+                                <input id="postSmooth" type="range" min="0" max="10" prop:value=move || post_smooth.get().to_string()
+                                    on:input=move |event| { if let Some(value) = range_input(event) { post_smooth.set(value as u8); refresh_edits(); } }/>
+                                <div class="hint">"Rounds sharp line corners into smooth cubic curves live."</div>
+                            </div>
+                            <div class="control">
+                                <label for="postSimplify">"Post simplify " <span id="postSimplifyValue">{move || { let v = post_simplify.get(); if v == 0 { "off".to_string() } else { v.to_string() } }}</span></label>
+                                <input id="postSimplify" type="range" min="0" max="10" prop:value=move || post_simplify.get().to_string()
+                                    on:input=move |event| { if let Some(value) = range_input(event) { post_simplify.set(value as u8); refresh_edits(); } }/>
+                                <div class="hint">"Drops redundant collinear nodes (RDP) to shrink paths live."</div>
+                            </div>
+                            <div class="control">
                                 <label for="brightness">"Brightness " <span id="brightnessValue">{move || format!("{}%", brightness.get())}</span></label>
                                 <input id="brightness" type="range" min="0" max="200" prop:value=move || brightness.get().to_string()
                                     on:input=move |event| { if let Some(value) = range_input(event) { brightness.set(value as i32); refresh_edits(); } }/>
@@ -1789,6 +1814,41 @@ fn App() -> impl IntoView {
                                     reset_defaults();
                                     history_open.set(false);
                                 }>"Reset all defaults"</button>
+                            </details>
+                            <details class="history-settings">
+                                <summary>"Preferences"</summary>
+                                <label class="checkrow" style="margin-top:6px">
+                                    <input id="minifyExport" type="checkbox" prop:checked=move || minify_export.get()
+                                        on:change=move |event| {
+                                            if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                                minify_export.set(web_sys::HtmlInputElement::checked(&input));
+                                                refresh_edits();
+                                            }
+                                        }/>
+                                    <span>"Minify SVG (strip metadata)"</span>
+                                </label>
+                                <div class="history-settings-grid">
+                                    <button class="preset" type="button" on:click=move |_| {
+                                        post_smooth.set(0);
+                                        post_simplify.set(0);
+                                        min_area.set(0);
+                                        precision.set(0);
+                                        brightness.set(100);
+                                        contrast.set(100);
+                                        saturation.set(100);
+                                        hue.set(0);
+                                        refresh_edits();
+                                    }>"Reset post-proc"</button>
+                                    <button class="preset" type="button" on:click=move |_| {
+                                        let next = match theme.get_untracked().as_str() {
+                                            "dark" => "light",
+                                            "light" => "system",
+                                            _ => "dark",
+                                        };
+                                        theme.set(next.to_string());
+                                        apply_theme();
+                                    }>{move || format!("Theme: {}", theme.get())}</button>
+                                </div>
                             </details>
                             <button class="preset" type="button" disabled=move || history.get().is_empty() on:click=move |_| clear_history()>"Clear all"</button>
                         </div>

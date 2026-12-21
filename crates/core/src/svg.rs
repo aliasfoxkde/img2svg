@@ -854,6 +854,267 @@ pub fn dimensions(svg: &str) -> (f64, f64) {
     )
 }
 
+/// Live post-processing pass on traced `<path>` elements: Ramer-Douglas-Peucker
+/// simplification on line runs (`simplify_tolerance > 0.0`) and Chaikin-style
+/// corner rounding (`smooth_strength` in `1..=10`) into cubic Beziers.
+pub fn post_process_paths(svg: &str, simplify_tolerance: f64, smooth_strength: u8) -> String {
+    if simplify_tolerance <= 0.0 && smooth_strength == 0 {
+        return svg.to_string();
+    }
+    let mut out = String::with_capacity(svg.len());
+    let mut rest = svg;
+    while let Some(start) = rest.find("<path") {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let end = rest.find('>').map(|at| at + 1).unwrap_or(rest.len());
+        let tag = &rest[..end];
+        rest = &rest[end..];
+        let Some((_, d)) = attributes(tag).into_iter().find(|(k, _)| *k == "d") else {
+            out.push_str(tag);
+            continue;
+        };
+        let Ok(segments) = parse_path(d) else {
+            out.push_str(tag);
+            continue;
+        };
+        let mut updated = segments;
+        if simplify_tolerance > 0.0 {
+            updated = simplify_segments(&updated, simplify_tolerance);
+        }
+        if smooth_strength > 0 {
+            updated = smooth_segments(&updated, smooth_strength.min(10));
+        }
+        let text = emit_segments(&updated, 2);
+        out.push_str(&replace_attribute(tag, "d", &text));
+    }
+    out.push_str(rest);
+    out
+}
+
+fn perp_distance(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
+    let dx = b.0 - a.0;
+    let dy = b.1 - a.1;
+    let len_sq = dx * dx + dy * dy;
+    if len_sq <= 1e-12 {
+        return (p.0 - a.0).hypot(p.1 - a.1);
+    }
+    ((dy * p.0 - dx * p.1 + b.0 * a.1 - b.1 * a.0).abs()) / len_sq.sqrt()
+}
+
+fn rdp(points: &[(f64, f64)], tol: f64) -> Vec<(f64, f64)> {
+    if points.len() <= 2 {
+        return points.to_vec();
+    }
+    let first = points[0];
+    let last = *points.last().unwrap();
+    let mut max_d = -1.0f64;
+    let mut max_i = 0usize;
+    for (i, p) in points.iter().enumerate().skip(1).take(points.len() - 2) {
+        let d = perp_distance(*p, first, last);
+        if d > max_d {
+            max_d = d;
+            max_i = i;
+        }
+    }
+    if max_d > tol {
+        let mut left = rdp(&points[..=max_i], tol);
+        let right = rdp(&points[max_i..], tol);
+        left.pop();
+        left.extend(right);
+        left
+    } else {
+        vec![first, last]
+    }
+}
+
+fn simplify_segments(segments: &[Segment], tol: f64) -> Vec<Segment> {
+    let mut out = Vec::with_capacity(segments.len());
+    let mut line_run: Vec<(f64, f64)> = Vec::new();
+    let flush = |run: &mut Vec<(f64, f64)>, dest: &mut Vec<Segment>| {
+        if run.len() >= 3 {
+            let kept = rdp(run, tol);
+            for p in kept.into_iter().skip(1) {
+                dest.push(Segment::Line { x: p.0, y: p.1 });
+            }
+        } else {
+            for p in run.iter().skip(1) {
+                dest.push(Segment::Line { x: p.0, y: p.1 });
+            }
+        }
+        run.clear();
+    };
+    for seg in segments {
+        match *seg {
+            Segment::Move { x, y } => {
+                flush(&mut line_run, &mut out);
+                out.push(Segment::Move { x, y });
+                line_run.push((x, y));
+            }
+            Segment::Line { x, y } => {
+                if line_run.is_empty() {
+                    out.push(Segment::Line { x, y });
+                }
+                line_run.push((x, y));
+            }
+            Segment::Cubic {
+                x1,
+                y1,
+                x2,
+                y2,
+                x,
+                y,
+            } => {
+                flush(&mut line_run, &mut out);
+                out.push(Segment::Cubic {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    x,
+                    y,
+                });
+                line_run.push((x, y));
+            }
+            Segment::Close => {
+                flush(&mut line_run, &mut out);
+                out.push(Segment::Close);
+            }
+        }
+    }
+    flush(&mut line_run, &mut out);
+    out
+}
+
+fn smooth_segments(segments: &[Segment], strength: u8) -> Vec<Segment> {
+    // Pull factor in (0.045..=0.45): rounds sharp line corners into cubic Beziers.
+    let t = (strength as f64 * 0.045).clamp(0.0, 0.45);
+    let mut out = Vec::with_capacity(segments.len());
+    let mut run: Vec<(f64, f64)> = Vec::new();
+    let flush = |pts: &mut Vec<(f64, f64)>, closed: bool, dest: &mut Vec<Segment>| {
+        if pts.len() >= 3 {
+            let n = pts.len();
+            if closed {
+                let first_in = (
+                    pts[0].0 + (pts[n - 1].0 - pts[0].0) * t,
+                    pts[0].1 + (pts[n - 1].1 - pts[0].1) * t,
+                );
+                dest.push(Segment::Move {
+                    x: first_in.0,
+                    y: first_in.1,
+                });
+                for i in 0..n {
+                    let prev = pts[(i + n - 1) % n];
+                    let curr = pts[i];
+                    let next = pts[(i + 1) % n];
+                    let entry = (
+                        curr.0 + (prev.0 - curr.0) * t,
+                        curr.1 + (prev.1 - curr.1) * t,
+                    );
+                    let exit = (
+                        curr.0 + (next.0 - curr.0) * t,
+                        curr.1 + (next.1 - curr.1) * t,
+                    );
+                    if i > 0 {
+                        dest.push(Segment::Line {
+                            x: entry.0,
+                            y: entry.1,
+                        });
+                    }
+                    dest.push(Segment::Cubic {
+                        x1: curr.0,
+                        y1: curr.1,
+                        x2: curr.0,
+                        y2: curr.1,
+                        x: exit.0,
+                        y: exit.1,
+                    });
+                }
+                dest.push(Segment::Close);
+            } else {
+                dest.push(Segment::Move {
+                    x: pts[0].0,
+                    y: pts[0].1,
+                });
+                for i in 1..(n - 1) {
+                    let prev = pts[i - 1];
+                    let curr = pts[i];
+                    let next = pts[i + 1];
+                    let entry = (
+                        curr.0 + (prev.0 - curr.0) * t,
+                        curr.1 + (prev.1 - curr.1) * t,
+                    );
+                    let exit = (
+                        curr.0 + (next.0 - curr.0) * t,
+                        curr.1 + (next.1 - curr.1) * t,
+                    );
+                    dest.push(Segment::Line {
+                        x: entry.0,
+                        y: entry.1,
+                    });
+                    dest.push(Segment::Cubic {
+                        x1: curr.0,
+                        y1: curr.1,
+                        x2: curr.0,
+                        y2: curr.1,
+                        x: exit.0,
+                        y: exit.1,
+                    });
+                }
+                dest.push(Segment::Line {
+                    x: pts[n - 1].0,
+                    y: pts[n - 1].1,
+                });
+            }
+        } else if !pts.is_empty() {
+            dest.push(Segment::Move {
+                x: pts[0].0,
+                y: pts[0].1,
+            });
+            for p in pts.iter().skip(1) {
+                dest.push(Segment::Line { x: p.0, y: p.1 });
+            }
+            if closed {
+                dest.push(Segment::Close);
+            }
+        }
+        pts.clear();
+    };
+    for seg in segments {
+        match *seg {
+            Segment::Move { x, y } => {
+                flush(&mut run, false, &mut out);
+                run.push((x, y));
+            }
+            Segment::Line { x, y } => {
+                run.push((x, y));
+            }
+            Segment::Cubic {
+                x1,
+                y1,
+                x2,
+                y2,
+                x,
+                y,
+            } => {
+                flush(&mut run, false, &mut out);
+                out.push(Segment::Cubic {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    x,
+                    y,
+                });
+            }
+            Segment::Close => {
+                flush(&mut run, true, &mut out);
+            }
+        }
+    }
+    flush(&mut run, false, &mut out);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1143,5 +1404,15 @@ mod tests {
         );
         let shifted = offset_path_data("M1 2 L3 4", 10.0, -1.0).unwrap();
         assert_eq!(shifted, "M11 1L13 3");
+    }
+
+    #[test]
+    fn post_process_simplifies_and_smooths_polylines() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0 L5 0.1 L10 0 L10 10 L0 10 Z" fill="#111111"/></svg>"##;
+        let simplified = post_process_paths(svg, 0.5, 0);
+        assert!(!simplified.contains("L5 0.1"));
+        let smoothed = post_process_paths(svg, 0.0, 5);
+        assert!(smoothed.contains('C'));
+        assert!(smoothed.contains(r##"fill="#111111""##));
     }
 }
