@@ -121,5 +121,45 @@
     "source": "Added to the sample folder by the user.",
     "license": "User-provided; license not recorded here.",
     "settings": { "quantize_k": 18, "resolution": 1000, "smoothing": 10, "simplify": 3, "cleanup": 4, "palette_mode": "vivid", "remove_background": false, "monochrome": false }
+  },
+  {
+    "id": "parrot-face-sketch",
+    "file": "sketch/parott-face-sketch.jpg",
+    "name": "Parrot face sketch",
+    "category": "Sketch",
+    "description": "Pencil-style sketch. VTracer with a balanced palette keeps the shading while removing the paper background.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 8, "resolution": 500, "smoothing": 1, "simplify": 2, "cleanup": 1, "palette_mode": "balanced", "remove_background": true, "monochrome": false, "tracer": "vtracer" }
+  },
+  {
+    "id": "flower-sketch",
+    "file": "sketch/flower-sketch.jpg",
+    "name": "Flower sketch",
+    "category": "Sketch",
+    "description": "Loose pencil strokes. VTracer with a balanced palette and background removal keeps the linework soft.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 8, "resolution": 500, "smoothing": 1, "simplify": 2, "cleanup": 1, "palette_mode": "balanced", "remove_background": true, "monochrome": false, "tracer": "vtracer" }
+  },
+  {
+    "id": "lion-sketch",
+    "file": "sketch/lion-sketch.jpg",
+    "name": "Lion sketch",
+    "category": "Sketch",
+    "description": "Shaded pencil portrait. VTracer with a balanced palette preserves the tonal range of the drawing.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 8, "resolution": 500, "smoothing": 1, "simplify": 2, "cleanup": 1, "palette_mode": "balanced", "remove_background": true, "monochrome": false, "tracer": "vtracer" }
+  },
+  {
+    "id": "rabbit-sketch",
+    "file": "sketch/rabbit-sketch.jpg",
+    "name": "Rabbit sketch",
+    "category": "Sketch",
+    "description": "Fine pencil lines. VTracer with a balanced palette keeps the hatching readable.",
+    "source": "Added to the sample folder by the user.",
+    "license": "User-provided; license not recorded here.",
+    "settings": { "quantize_k": 8, "resolution": 500, "smoothing": 1, "simplify": 2, "cleanup": 1, "palette_mode": "balanced", "remove_background": true, "monochrome": false, "tracer": "vtracer" }
   }
 ]

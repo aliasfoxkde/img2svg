@@ -498,6 +498,65 @@ fn replace_attribute(tag: &str, name: &str, value: &str) -> String {
     format!("{}{}=\"{value}\"{}", &tag[..index], name, &tag[end..])
 }
 
+/// Recolor paths so the document uses at most `count` distinct fills. Fills
+/// covering the most path data survive; the rest snap to the nearest survivor.
+/// This keeps VTracer's own palette from exceeding the requested color count.
+pub fn limit_fills(svg: &str, count: usize) -> String {
+    if count == 0 {
+        return svg.to_string();
+    }
+    let mut weights: std::collections::HashMap<[u8; 3], usize> = std::collections::HashMap::new();
+    let mut rest = svg;
+    while let Some(start) = rest.find("<path") {
+        rest = &rest[start..];
+        let end = rest
+            .find("/>")
+            .map(|at| at + 2)
+            .or_else(|| rest.find('>').map(|at| at + 1))
+            .unwrap_or(rest.len());
+        let tag = &rest[..end];
+        let color = attributes(tag)
+            .iter()
+            .find(|(key, _)| *key == "fill")
+            .and_then(|(_, value)| parse_color(value));
+        if let Some(color) = color {
+            let length = attributes(tag)
+                .iter()
+                .find(|(key, _)| *key == "d")
+                .map(|(_, value)| value.len())
+                .unwrap_or(1);
+            *weights.entry(color).or_default() += length.max(1);
+        }
+        rest = &rest[end..];
+    }
+    if weights.len() <= count {
+        return svg.to_string();
+    }
+    let mut ranked: Vec<([u8; 3], usize)> = weights.into_iter().collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let kept: Vec<[u8; 3]> = ranked.into_iter().take(count).map(|entry| entry.0).collect();
+    map_path_fills(svg, |color| {
+        if kept.contains(&color) {
+            Some(color)
+        } else {
+            Some(nearest_color(color, &kept))
+        }
+    })
+}
+
+fn nearest_color(color: [u8; 3], palette: &[[u8; 3]]) -> [u8; 3] {
+    palette
+        .iter()
+        .copied()
+        .min_by_key(|candidate| {
+            let dr = color[0] as i32 - candidate[0] as i32;
+            let dg = color[1] as i32 - candidate[1] as i32;
+            let db = color[2] as i32 - candidate[2] as i32;
+            dr * dr + dg * dg + db * db
+        })
+        .unwrap_or(color)
+}
+
 /// Rewrite `<path>` fills through `map`: `Some(color)` recolors, `None` drops
 /// the path. Everything else in the document is kept as is.
 pub fn map_path_fills(svg: &str, map: impl Fn([u8; 3]) -> Option<[u8; 3]>) -> String {
@@ -809,6 +868,17 @@ mod tests {
         let shifted =
             transform_path_data("M10 10 L20 20", [0.1, 0.0, 0.0, -0.1, 0.0, 100.0]).unwrap();
         assert_eq!(shifted, "M1 99L2 98");
+    }
+
+    #[test]
+    fn caps_the_number_of_fills() {
+        let svg = r##"<svg><path d="M0 0 L10 10" fill="#ff0000"/><path d="M0 0 L1 1" fill="#ff0101"/><path d="M0 0 L20 20" fill="#00ff00"/></svg>"##;
+        let limited = limit_fills(svg, 2);
+        let fills: std::collections::HashSet<&str> =
+            limited.split("fill=\"").skip(1).map(|part| &part[..7]).collect();
+        assert_eq!(fills.len(), 2);
+        assert!(fills.contains("#00ff00"));
+        assert_eq!(limited.matches("<path").count(), 3);
     }
 
     #[test]

@@ -1827,5 +1827,8 @@ pub async fn trace_image(
             .map(|traced| traced.svg)
             .map_err(|error| JsValue::from_str(&error.to_string()))?
     };
-    Ok(svg)
+    Ok(img2svg_core::svg::limit_fills(
+        &svg,
+        settings.quantize_k as usize,
+    ))
 }
