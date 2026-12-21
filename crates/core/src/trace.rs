@@ -49,6 +49,14 @@ fn color_distance_sq(a: [u8; 3], b: [u8; 3]) -> u32 {
     (dr * dr + dg * dg + db * db) as u32
 }
 
+fn nearest_palette_color(color: [u8; 3], palette: &[[u8; 3]]) -> [u8; 3] {
+    palette
+        .iter()
+        .copied()
+        .min_by_key(|candidate| color_distance_sq(color, *candidate))
+        .unwrap_or(color)
+}
+
 /// Run VTracer over a prepared image and normalize the result into a
 /// standalone SVG document with a viewBox and absolute path coordinates.
 pub fn trace(prepared: Prepared, settings: &Settings) -> Result<Traced> {
@@ -112,13 +120,17 @@ pub fn trace(prepared: Prepared, settings: &Settings) -> Result<Traced> {
                 continue;
             }
         }
+        // VTracer slightly shifts RGB values per region when merging layers;
+        // snapping back to the prepared palette keeps distinct vivid colors
+        // from being crowded out by near-duplicate background shades.
+        let snapped = nearest_palette_color([color.r, color.g, color.b], &prepared.palette);
         let (data, offset) =
             path.path
                 .to_svg_string(true, visioncortex::PointF64::new(0.0, 0.0), Some(2));
         let data = offset_path_data(&data, offset.x, offset.y)?;
         body.push_str(&format!(
             "<path d=\"{data}\" fill=\"#{:02x}{:02x}{:02x}\"/>",
-            color.r, color.g, color.b
+            snapped[0], snapped[1], snapped[2]
         ));
         path_count += 1;
     }
@@ -228,5 +240,19 @@ mod tests {
             traced.svg
         );
         assert!(traced.svg.contains("#dc1414"));
+    }
+
+    #[test]
+    fn vtracer_snaps_shifted_colors_back_to_prepared_palette() {
+        let palette = [[236, 136, 78], [206, 217, 194], [16, 16, 24]];
+        assert_eq!(
+            nearest_palette_color([230, 140, 82], &palette),
+            [236, 136, 78]
+        );
+        assert_eq!(
+            nearest_palette_color([200, 215, 190], &palette),
+            [206, 217, 194]
+        );
+        assert_eq!(nearest_palette_color([22, 18, 28], &palette), [16, 16, 24]);
     }
 }
