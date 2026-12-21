@@ -125,8 +125,11 @@ mod tests {
                 data.extend_from_slice(&[value, 40, 255 - value, 255]);
             }
         }
-        let traced =
-            vectorize(RgbaImage::new(width, height, data).unwrap(), &Settings::default()).unwrap();
+        let traced = vectorize(
+            RgbaImage::new(width, height, data).unwrap(),
+            &Settings::default(),
+        )
+        .unwrap();
         assert!(traced.svg.contains("<linearGradient"));
         assert!(traced.svg.contains("stop-color"));
         assert!(!traced.svg.contains("<path"));

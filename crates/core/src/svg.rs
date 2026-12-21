@@ -348,7 +348,14 @@ pub fn transform_path_data(data: &str, matrix: [f64; 6]) -> Result<String> {
                 let (x, y) = point(x, y);
                 out.push_str(&format!("L{} {}", format_number(x), format_number(y)));
             }
-            Segment::Cubic { x1, y1, x2, y2, x, y } => {
+            Segment::Cubic {
+                x1,
+                y1,
+                x2,
+                y2,
+                x,
+                y,
+            } => {
                 let (x1, y1) = point(x1, y1);
                 let (x2, y2) = point(x2, y2);
                 let (x, y) = point(x, y);
@@ -408,15 +415,16 @@ fn keep_large_subpaths(segments: &[Segment], min_area: f64) -> Vec<Segment> {
     let mut kept = Vec::with_capacity(segments.len());
     let mut points: Vec<(f64, f64)> = Vec::new();
     let mut start = (0.0, 0.0);
-    let mut flush = |kept: &mut Vec<Segment>, current: &mut Vec<Segment>, points: &mut Vec<(f64, f64)>| {
-        if current.is_empty() {
-            return;
-        }
-        if min_area <= 0.0 || polygon_area(points) >= min_area {
-            kept.append(current);
-        }
-        points.clear();
-    };
+    let flush =
+        |kept: &mut Vec<Segment>, current: &mut Vec<Segment>, points: &mut Vec<(f64, f64)>| {
+            if current.is_empty() {
+                return;
+            }
+            if min_area <= 0.0 || polygon_area(points) >= min_area {
+                kept.append(current);
+            }
+            points.clear();
+        };
     let mut current: Vec<Segment> = Vec::new();
     for segment in segments {
         match segment {
@@ -431,7 +439,7 @@ fn keep_large_subpaths(segments: &[Segment], min_area: f64) -> Vec<Segment> {
             Segment::Cubic { x, y, .. } => points.push((*x, *y)),
             Segment::Close => points.push(start),
         }
-        current.push(segment.clone());
+        current.push(*segment);
     }
     flush(&mut kept, &mut current, &mut points);
     kept
@@ -458,7 +466,14 @@ fn emit_segments(segments: &[Segment], precision: u8) -> String {
         match segment {
             Segment::Move { x, y } => out.push_str(&format!("M{} {}", number(*x), number(*y))),
             Segment::Line { x, y } => out.push_str(&format!("L{} {}", number(*x), number(*y))),
-            Segment::Cubic { x1, y1, x2, y2, x, y } => out.push_str(&format!(
+            Segment::Cubic {
+                x1,
+                y1,
+                x2,
+                y2,
+                x,
+                y,
+            } => out.push_str(&format!(
                 "C{} {} {} {} {} {}",
                 number(*x1),
                 number(*y1),
@@ -504,7 +519,10 @@ pub fn map_path_fills(svg: &str, map: impl Fn([u8; 3]) -> Option<[u8; 3]>) -> St
         match color {
             Some(from) => {
                 if let Some(to) = map(from) {
-                    out.push_str(&replace_fill(tag, &format!("#{:02x}{:02x}{:02x}", to[0], to[1], to[2])));
+                    out.push_str(&replace_fill(
+                        tag,
+                        &format!("#{:02x}{:02x}{:02x}", to[0], to[1], to[2]),
+                    ));
                 }
             }
             None => out.push_str(tag),
@@ -788,16 +806,29 @@ mod tests {
 
     #[test]
     fn applies_an_affine_transform() {
-        let shifted = transform_path_data("M10 10 L20 20", [0.1, 0.0, 0.0, -0.1, 0.0, 100.0]).unwrap();
+        let shifted =
+            transform_path_data("M10 10 L20 20", [0.1, 0.0, 0.0, -0.1, 0.0, 100.0]).unwrap();
         assert_eq!(shifted, "M1 99L2 98");
     }
 
     #[test]
     fn recolors_and_drops_path_fills() {
         let svg = r##"<svg><path d="M0 0" fill="#ff0000"/><path d="M1 1" fill="#00ff00"/></svg>"##;
-        let merged = map_path_fills(svg, |color| if color == [0, 255, 0] { Some([255, 0, 0]) } else { Some(color) });
+        let merged = map_path_fills(svg, |color| {
+            if color == [0, 255, 0] {
+                Some([255, 0, 0])
+            } else {
+                Some(color)
+            }
+        });
         assert_eq!(merged.matches(r##"fill="#ff0000""##).count(), 2);
-        let dropped = map_path_fills(svg, |color| if color == [255, 0, 0] { None } else { Some(color) });
+        let dropped = map_path_fills(svg, |color| {
+            if color == [255, 0, 0] {
+                None
+            } else {
+                Some(color)
+            }
+        });
         assert!(dropped.contains(r##"fill="#00ff00""##));
         assert!(!dropped.contains("#ff0000"));
         assert_eq!(dropped.matches("<path").count(), 1);
@@ -805,8 +836,12 @@ mod tests {
 
     #[test]
     fn reads_path_data_regardless_of_fill() {
-        let svg = r##"<svg><path d="M0 0 L1 1 Z" fill="none"/><path d="M2 2" fill="#ff0000"/></svg>"##;
-        assert_eq!(path_data(svg), vec!["M0 0 L1 1 Z".to_string(), "M2 2".to_string()]);
+        let svg =
+            r##"<svg><path d="M0 0 L1 1 Z" fill="none"/><path d="M2 2" fill="#ff0000"/></svg>"##;
+        assert_eq!(
+            path_data(svg),
+            vec!["M0 0 L1 1 Z".to_string(), "M2 2".to_string()]
+        );
     }
 
     #[test]

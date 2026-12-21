@@ -78,9 +78,8 @@ impl Adjustments {
         let brightness = self.brightness.clamp(0, 200) as f64 / 100.0;
         let contrast = self.contrast.clamp(0, 200) as f64 - 100.0;
         let factor = (259.0 * (contrast + 255.0)) / (255.0 * (259.0 - contrast));
-        let adjusted = color.map(|value| {
-            ((value as f64 * brightness - 128.0) * factor + 128.0).clamp(0.0, 255.0)
-        });
+        let adjusted = color
+            .map(|value| ((value as f64 * brightness - 128.0) * factor + 128.0).clamp(0.0, 255.0));
         let (mut hue, mut saturation, lightness) = rgb_to_hsl([
             adjusted[0].round() as u8,
             adjusted[1].round() as u8,
@@ -125,7 +124,10 @@ fn replace_fill(tag: &str, color: [u8; 3]) -> String {
     let hex = format!("#{:02x}{:02x}{:02x}", color[0], color[1], color[2]);
     if let Some(index) = tag.find("fill=\"") {
         let start = index + 6;
-        let end = tag[start..].find('"').map(|offset| start + offset).unwrap_or(tag.len());
+        let end = tag[start..]
+            .find('"')
+            .map(|offset| start + offset)
+            .unwrap_or(tag.len());
         format!("{}{}{}", &tag[..start], hex, &tag[end..])
     } else {
         insert_attribute(tag, &format!("fill=\"{hex}\""))
@@ -148,7 +150,9 @@ pub fn apply_edits(svg: &str, layers: &[LayerEdit], adjustments: &Adjustments) -
             .unwrap_or([0, 0, 0]);
         let edited = layers.iter().find(|layer| layer.original == original);
         match edited {
-            Some(layer) if !layer.visible => out.push_str(&insert_attribute(tag, "display=\"none\"")),
+            Some(layer) if !layer.visible => {
+                out.push_str(&insert_attribute(tag, "display=\"none\""))
+            }
             Some(layer) => out.push_str(&replace_fill(tag, adjustments.apply(layer.color))),
             None => out.push_str(tag),
         }
@@ -189,8 +193,16 @@ mod tests {
     #[test]
     fn recolors_and_hides_layers() {
         let layers = vec![
-            LayerEdit { original: [255, 0, 0], color: [0, 0, 255], visible: true },
-            LayerEdit { original: [0, 255, 0], color: [0, 255, 0], visible: false },
+            LayerEdit {
+                original: [255, 0, 0],
+                color: [0, 0, 255],
+                visible: true,
+            },
+            LayerEdit {
+                original: [0, 255, 0],
+                color: [0, 255, 0],
+                visible: false,
+            },
         ];
         let edited = apply_edits(SVG, &layers, &Adjustments::default());
         assert_eq!(edited.matches("fill=\"#0000ff\"").count(), 2);

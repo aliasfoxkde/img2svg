@@ -137,8 +137,8 @@ pub fn profile(image: &RgbaImage) -> ImageProfile {
     }
     border_variance /= (border_count.max(1) * 3) as f64;
 
-    let resolution = ((width.max(height).clamp(500, 1500) as f64 / 100.0).round() as u32 * 100)
-        .clamp(500, 1500);
+    let resolution =
+        ((width.max(height).clamp(500, 1500) as f64 / 100.0).round() as u32 * 100).clamp(500, 1500);
     ImageProfile {
         resolution,
         color_buckets,
@@ -185,7 +185,8 @@ pub fn suggest_settings(image: &RgbaImage) -> Settings {
     }
     // Only suggest dropping a background that is uniform and actually dominant;
     // busy photo borders should stay.
-    if !rich && profile.uniform_border && profile.border_share > 0.7 && profile.dominant_share > 0.2 {
+    if !rich && profile.uniform_border && profile.border_share > 0.7 && profile.dominant_share > 0.2
+    {
         settings.remove_background = true;
     }
     settings.clamped()
@@ -195,7 +196,11 @@ pub fn suggest_settings(image: &RgbaImage) -> Settings {
 mod tests {
     use super::*;
 
-    fn image(width: usize, height: usize, mut pixel: impl FnMut(usize, usize) -> [u8; 4]) -> RgbaImage {
+    fn image(
+        width: usize,
+        height: usize,
+        mut pixel: impl FnMut(usize, usize) -> [u8; 4],
+    ) -> RgbaImage {
         let mut data = Vec::with_capacity(width * height * 4);
         for y in 0..height {
             for x in 0..width {
@@ -208,7 +213,11 @@ mod tests {
     #[test]
     fn line_art_suggests_grayscale_and_low_color_count() {
         let img = image(160, 160, |x, y| {
-            if x % 20 == 0 || y % 20 == 0 { [0, 0, 0, 255] } else { [255, 255, 255, 255] }
+            if x % 20 == 0 || y % 20 == 0 {
+                [0, 0, 0, 255]
+            } else {
+                [255, 255, 255, 255]
+            }
         });
         let settings = suggest_settings(&img);
         assert!(settings.monochrome);
@@ -219,7 +228,11 @@ mod tests {
     #[test]
     fn flat_color_suggests_a_small_palette() {
         let img = image(120, 120, |x, _| {
-            if x < 60 { [220, 30, 30, 255] } else { [30, 30, 220, 255] }
+            if x < 60 {
+                [220, 30, 30, 255]
+            } else {
+                [30, 30, 220, 255]
+            }
         });
         let settings = suggest_settings(&img);
         assert!(!settings.monochrome);
@@ -231,7 +244,12 @@ mod tests {
         let mut seed = 7u32;
         let img = image(200, 200, |_, _| {
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-            [(seed >> 24) as u8, (seed >> 16) as u8, (seed >> 8) as u8, 255]
+            [
+                (seed >> 24) as u8,
+                (seed >> 16) as u8,
+                (seed >> 8) as u8,
+                255,
+            ]
         });
         let settings = suggest_settings(&img);
         assert!(settings.quantize_k >= 10, "profile: {:?}", profile(&img));

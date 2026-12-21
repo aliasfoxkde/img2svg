@@ -59,11 +59,19 @@ pub fn decode_jxl(bytes: &[u8]) -> Result<DecodedImage, JsValue> {
                     (1.0 - pixel[0]) * (1.0 - black),
                     (1.0 - pixel[1]) * (1.0 - black),
                     (1.0 - pixel[2]) * (1.0 - black),
-                    if format == PixelFormat::Cmyka { pixel[4] } else { 1.0 },
+                    if format == PixelFormat::Cmyka {
+                        pixel[4]
+                    } else {
+                        1.0
+                    },
                 )
             }
         };
         data.extend_from_slice(&[to_byte(red), to_byte(green), to_byte(blue), to_byte(alpha)]);
     }
-    Ok(DecodedImage { width, height, data })
+    Ok(DecodedImage {
+        width,
+        height,
+        data,
+    })
 }

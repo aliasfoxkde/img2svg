@@ -26,7 +26,7 @@ pub fn rasterize(svg: &str, scale: u32) -> Result<RgbaImage> {
 
 fn flatten(rgba: &[u8]) -> Vec<u8> {
     let mut rgb = Vec::with_capacity(rgba.len() / 4 * 3);
-    for pixel in rgba.chunks_exact(4) {
+    for pixel in rgba.as_chunks::<4>().0 {
         let alpha = pixel[3] as u16;
         for channel in &pixel[..3] {
             let value = (*channel as u16 * alpha + 255 * (255 - alpha)) / 255;
@@ -76,7 +76,9 @@ pub fn encode(svg: &str, format: ExportFormat, scale: u32) -> Result<Vec<u8>> {
         ExportFormat::Avif => {
             let pixels: Vec<rgb::RGBA<u8>> = image
                 .data
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|pixel| rgb::RGBA::new(pixel[0], pixel[1], pixel[2], pixel[3]))
                 .collect();
             let encoder = ravif::Encoder::new()

@@ -344,9 +344,11 @@ pub fn export(svg: &str, format: ExportFormat, scale: u32) -> Result<Vec<u8>> {
         ExportFormat::Pdf => write_pdf(svg),
         ExportFormat::Eps => write_eps(svg),
         ExportFormat::Dxf => write_dxf(svg),
-        ExportFormat::Png | ExportFormat::Jpg | ExportFormat::Webp | ExportFormat::Tiff | ExportFormat::Avif => {
-            raster::encode(svg, format, scale.max(1))
-        }
+        ExportFormat::Png
+        | ExportFormat::Jpg
+        | ExportFormat::Webp
+        | ExportFormat::Tiff
+        | ExportFormat::Avif => raster::encode(svg, format, scale.max(1)),
     }
 }
 

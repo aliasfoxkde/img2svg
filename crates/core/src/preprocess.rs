@@ -46,7 +46,7 @@ pub struct Prepared {
 }
 
 fn grayscale(image: &mut RgbaImage) {
-    for pixel in image.data.chunks_exact_mut(4) {
+    for pixel in image.data.as_chunks_mut::<4>().0 {
         let gray = (pixel[0] as f32 * 0.299 + pixel[1] as f32 * 0.587 + pixel[2] as f32 * 0.114)
             .round() as u8;
         pixel[0] = gray;
@@ -92,10 +92,9 @@ fn resize(image: &mut RgbaImage, resolution: u32) {
     if has_alpha {
         for pixel in resized.pixels_mut() {
             let alpha = pixel[3] as u32;
-            if alpha > 0 {
-                for channel in 0..3 {
-                    pixel[channel] =
-                        (((pixel[channel] as u32 * 255 + alpha / 2) / alpha).min(255)) as u8;
+            for channel in 0..3 {
+                if let Some(value) = (pixel[channel] as u32 * 255 + alpha / 2).checked_div(alpha) {
+                    pixel[channel] = value.min(255) as u8;
                 }
             }
         }
@@ -182,6 +181,8 @@ fn color_key(r: u8, g: u8, b: u8) -> (u8, u8, u8) {
     (r >> 3, g >> 3, b >> 3)
 }
 
+type Histogram = HashMap<(u8, u8, u8), (u64, u64, u64, u64)>;
+
 fn palette_for(
     image: &RgbaImage,
     count: usize,
@@ -196,8 +197,8 @@ fn palette_for(
             })
             .collect();
     }
-    let mut histogram: HashMap<(u8, u8, u8), (u64, u64, u64, u64)> = HashMap::new();
-    for pixel in image.data.chunks_exact(4) {
+    let mut histogram: Histogram = HashMap::new();
+    for pixel in image.data.as_chunks::<4>().0 {
         if pixel[3] < 16 {
             continue;
         }
@@ -397,7 +398,7 @@ pub fn prepare(mut input: RgbaImage, settings: &Settings) -> Result<Prepared> {
     // have millions of pixels but tens of thousands of distinct buckets.
     let use_cache = palette.len() > 32;
     let mut cache: HashMap<u32, [u8; 3]> = HashMap::new();
-    for (index, pixel) in input.data.chunks_exact(4).enumerate() {
+    for (index, pixel) in input.data.as_chunks::<4>().0.iter().enumerate() {
         if pixel[3] < 16 {
             continue;
         }
@@ -516,7 +517,7 @@ pub fn prepare_layers(mut input: RgbaImage, settings: &Settings) -> Result<Prepa
     let mut assignments = vec![-1i16; width * height];
     let use_cache = palette.len() > 32;
     let mut cache: HashMap<u32, i16> = HashMap::new();
-    for (pixel, chunk) in input.data.chunks_exact(4).enumerate() {
+    for (pixel, chunk) in input.data.as_chunks::<4>().0.iter().enumerate() {
         if chunk[3] < 16 {
             continue;
         }
@@ -640,8 +641,16 @@ mod tests {
         )
         .unwrap();
         assert_eq!(prepared.palette.len(), 2);
-        let white = prepared.palette.iter().position(|color| *color == [255, 255, 255]).unwrap();
-        let black = prepared.palette.iter().position(|color| *color == [0, 0, 0]).unwrap();
+        let white = prepared
+            .palette
+            .iter()
+            .position(|color| *color == [255, 255, 255])
+            .unwrap();
+        let black = prepared
+            .palette
+            .iter()
+            .position(|color| *color == [0, 0, 0])
+            .unwrap();
         assert_eq!(prepared.layers[black].len(), 100);
         assert_eq!(prepared.layers[white].len(), 300);
         assert_eq!(prepared.background_index, Some(white));

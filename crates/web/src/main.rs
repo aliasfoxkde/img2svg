@@ -179,11 +179,13 @@ async fn decode_jxl_via_js(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> 
             .as_string()
             .unwrap_or_else(|| "The JPEG XL image could not be decoded.".to_string())
     })?;
-    let field = |key: &str| {
-        js_sys::Reflect::get(&value, &JsValue::from_str(key)).ok()
-    };
-    let width = field("width").and_then(|value| value.as_f64()).unwrap_or(0.0) as u32;
-    let height = field("height").and_then(|value| value.as_f64()).unwrap_or(0.0) as u32;
+    let field = |key: &str| js_sys::Reflect::get(&value, &JsValue::from_str(key)).ok();
+    let width = field("width")
+        .and_then(|value| value.as_f64())
+        .unwrap_or(0.0) as u32;
+    let height = field("height")
+        .and_then(|value| value.as_f64())
+        .unwrap_or(0.0) as u32;
     let data = field("data")
         .map(|value| js_sys::Uint8Array::new(&value).to_vec())
         .unwrap_or_default();
@@ -377,7 +379,11 @@ fn local_storage() -> Option<web_sys::Storage> {
 
 fn read_history() -> Vec<HistoryItem> {
     local_storage()
-        .and_then(|storage| web_sys::Storage::get_item(&storage, HISTORY_KEY).ok().flatten())
+        .and_then(|storage| {
+            web_sys::Storage::get_item(&storage, HISTORY_KEY)
+                .ok()
+                .flatten()
+        })
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default()
 }
@@ -429,7 +435,11 @@ fn App() -> impl IntoView {
     let history_open = RwSignal::new(false);
     let theme = RwSignal::new(
         local_storage()
-            .and_then(|storage| web_sys::Storage::get_item(&storage, "img2svg-theme").ok().flatten())
+            .and_then(|storage| {
+                web_sys::Storage::get_item(&storage, "img2svg-theme")
+                    .ok()
+                    .flatten()
+            })
             .filter(|value| matches!(value.as_str(), "system" | "light" | "dark"))
             .unwrap_or_else(|| "system".to_string()),
     );
@@ -693,35 +703,26 @@ fn App() -> impl IntoView {
         history.set(items);
     };
 
-    let load_history = move |item: HistoryItem| match blob_from_text(&item.svg, "image/svg+xml") {
-        Ok(blob) => match web_sys::Url::create_object_url_with_blob(&blob) {
-            Ok(url) => {
-                if let Some(old) = preview_url.get_untracked() {
-                    let _ = web_sys::Url::revoke_object_url(&old);
-                }
-                base_svg.set(Some(item.svg.clone()));
-                layers.set(
-                    unique_fills(&item.svg)
-                        .into_iter()
-                        .map(|color| LayerEdit {
-                            original: color,
-                            color,
-                            visible: true,
-                        })
-                        .collect(),
-                );
-                brightness.set(100);
-                contrast.set(100);
-                saturation.set(100);
-                hue.set(0);
-                downloads_visible.set(true);
-                history_open.set(false);
-                refresh_edits();
-                status.set((format!("Loaded {} from device history.", item.name), false));
-            }
-            Err(_) => status.set(("The saved trace could not be opened.".to_string(), true)),
-        },
-        Err(_) => status.set(("The saved trace could not be opened.".to_string(), true)),
+    let load_history = move |item: HistoryItem| {
+        base_svg.set(Some(item.svg.clone()));
+        layers.set(
+            unique_fills(&item.svg)
+                .into_iter()
+                .map(|color| LayerEdit {
+                    original: color,
+                    color,
+                    visible: true,
+                })
+                .collect(),
+        );
+        brightness.set(100);
+        contrast.set(100);
+        saturation.set(100);
+        hue.set(0);
+        downloads_visible.set(true);
+        history_open.set(false);
+        refresh_edits();
+        status.set((format!("Loaded {} from device history.", item.name), false));
     };
 
     let clear_history = move || {
@@ -1060,13 +1061,12 @@ fn App() -> impl IntoView {
     };
 
     // Kick off the initial sample after the first render.
-    let initial = Closure::once_into_js(move || load_sample());
+    let initial = Closure::once_into_js(load_sample);
     let _ = web_sys::Window::set_timeout_with_callback_and_timeout_and_arguments_0(
         &window(),
         initial.unchecked_ref::<js_sys::Function>(),
         0,
     );
-
 
     view! {
         <div class="wrap">
@@ -1627,13 +1627,25 @@ fn potrace_transform(svg: &str) -> Option<[f64; 6]> {
         let part = part.trim();
         if let Some(values) = part.strip_prefix("translate(") {
             let mut numbers = values.split([',', ' ']).filter(|value| !value.is_empty());
-            let tx = numbers.next().and_then(|value| value.parse::<f64>().ok()).unwrap_or(0.0);
-            let ty = numbers.next().and_then(|value| value.parse::<f64>().ok()).unwrap_or(0.0);
+            let tx = numbers
+                .next()
+                .and_then(|value| value.parse::<f64>().ok())
+                .unwrap_or(0.0);
+            let ty = numbers
+                .next()
+                .and_then(|value| value.parse::<f64>().ok())
+                .unwrap_or(0.0);
             matrix = multiply_transform(matrix, [1.0, 0.0, 0.0, 1.0, tx, ty]);
         } else if let Some(values) = part.strip_prefix("scale(") {
             let mut numbers = values.split([',', ' ']).filter(|value| !value.is_empty());
-            let sx = numbers.next().and_then(|value| value.parse::<f64>().ok()).unwrap_or(1.0);
-            let sy = numbers.next().and_then(|value| value.parse::<f64>().ok()).unwrap_or(1.0);
+            let sx = numbers
+                .next()
+                .and_then(|value| value.parse::<f64>().ok())
+                .unwrap_or(1.0);
+            let sy = numbers
+                .next()
+                .and_then(|value| value.parse::<f64>().ok())
+                .unwrap_or(1.0);
             matrix = multiply_transform(matrix, [sx, 0.0, 0.0, sy, 0.0, 0.0]);
         }
     }
@@ -1673,8 +1685,8 @@ async fn potrace_mask(
 /// Layered Potrace pipeline: one binary mask per palette color, matching the
 /// original server's output model.
 async fn trace_with_potrace(image: RgbaImage, settings: &Settings) -> Result<String, String> {
-    let prepared =
-        img2svg_core::preprocess::prepare_layers(image, settings).map_err(|error| error.to_string())?;
+    let prepared = img2svg_core::preprocess::prepare_layers(image, settings)
+        .map_err(|error| error.to_string())?;
     if let Some(gradient) = prepared.gradient.as_ref() {
         return Ok(gradient.to_svg(prepared.width as u32, prepared.height as u32));
     }
@@ -1686,7 +1698,10 @@ async fn trace_with_potrace(image: RgbaImage, settings: &Settings) -> Result<Str
     set("extractcolors", &JsValue::FALSE);
     set("posterizelevel", &JsValue::from_f64(1.0));
     set("posterizationalgorithm", &JsValue::from_f64(0.0));
-    set("turdsize", &JsValue::from_f64(settings.simplify.max(1) as f64));
+    set(
+        "turdsize",
+        &JsValue::from_f64(settings.simplify.max(1) as f64),
+    );
     set(
         "opttolerance",
         &JsValue::from_f64((settings.smoothing as f64 / 100.0).clamp(0.05, 1.0)),
@@ -1725,11 +1740,20 @@ async fn trace_with_potrace(image: RgbaImage, settings: &Settings) -> Result<Str
         let mut layer_mask = grow_within(&mask, &union, width, height, 1);
         if settings.connect_lines > 0 {
             let radius = settings.connect_lines as usize;
-            layer_mask = erode(&grow(&layer_mask, width, height, radius), width, height, radius);
+            layer_mask = erode(
+                &grow(&layer_mask, width, height, radius),
+                width,
+                height,
+                radius,
+            );
         }
         match settings.line_thickness {
-            thickness if thickness > 0 => layer_mask = grow(&layer_mask, width, height, thickness as usize),
-            thickness if thickness < 0 => layer_mask = erode(&layer_mask, width, height, (-thickness) as usize),
+            thickness if thickness > 0 => {
+                layer_mask = grow(&layer_mask, width, height, thickness as usize)
+            }
+            thickness if thickness < 0 => {
+                layer_mask = erode(&layer_mask, width, height, (-thickness) as usize)
+            }
             _ => {}
         }
         let layer_svg = potrace_mask(

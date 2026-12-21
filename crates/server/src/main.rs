@@ -146,7 +146,10 @@ async fn sample_image(State(state): State<AppState>, Path(id): Path<String>) -> 
 fn parse_settings(fields: &HashMap<String, String>) -> Settings {
     let mut settings = Settings::default();
     let number = |name: &str| fields.get(name).and_then(|value| value.parse::<u8>().ok());
-    if let Some(value) = fields.get("quantize_k").and_then(|value| value.parse::<u16>().ok()) {
+    if let Some(value) = fields
+        .get("quantize_k")
+        .and_then(|value| value.parse::<u16>().ok())
+    {
         settings.quantize_k = value;
     }
     if let Some(value) = fields
@@ -382,7 +385,14 @@ fn date_stamp() -> String {
     let days = (seconds / 86_400) as i64;
     let rem = seconds % 86_400;
     let (year, month, day) = civil_from_days(days);
-    format!("{:04}{:02}{:02}_{:02}{:02}", year, month, day, rem / 60, rem % 60)
+    format!(
+        "{:04}{:02}{:02}_{:02}{:02}",
+        year,
+        month,
+        day,
+        rem / 60,
+        rem % 60
+    )
 }
 
 /// Howard Hinnant's days-to-civil-date algorithm.
