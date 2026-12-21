@@ -240,6 +240,19 @@ mod tests {
     }
 
     #[test]
+    fn skips_transparent_pixels_when_profiling() {
+        let img = image(4, 4, |x, y| {
+            if x == 0 && y == 0 {
+                [255, 255, 255, 0]
+            } else {
+                [10, 20, 30, 255]
+            }
+        });
+        let settings = suggest_settings(&img);
+        assert!(settings.quantize_k >= 4);
+    }
+
+    #[test]
     fn noisy_image_suggests_more_colors_and_cleanup() {
         let mut seed = 7u32;
         let img = image(200, 200, |_, _| {

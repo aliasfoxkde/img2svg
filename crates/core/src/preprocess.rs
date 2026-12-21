@@ -656,7 +656,10 @@ mod tests {
                 })
                 .collect::<Vec<_>>(),
         );
-        assert!(prepare(ramp, &Settings::default()).unwrap().gradient.is_some());
+        assert!(prepare(ramp, &Settings::default())
+            .unwrap()
+            .gradient
+            .is_some());
 
         let mut pixels = vec![[255u8, 255, 255, 255]; 16 * 16];
         for y in 4..12 {
@@ -692,7 +695,10 @@ mod tests {
             assignments[y * width + width - 1] = next % 8;
             next += 1;
         }
-        assert_eq!(border_background_index(&assignments, width, height, 8), None);
+        assert_eq!(
+            border_background_index(&assignments, width, height, 8),
+            None
+        );
     }
 
     #[test]
@@ -811,9 +817,17 @@ mod tests {
                 ..Settings::default()
             },
         );
-        assert!(raster.data.iter().step_by(4).all(|value| *value == 0 || *value == 255));
+        assert!(raster
+            .data
+            .iter()
+            .step_by(4)
+            .all(|value| *value == 0 || *value == 255));
 
-        let mut brighter = image(3, 1, &[[100, 100, 100, 255], [10, 10, 10, 255], [50, 50, 50, 0]]);
+        let mut brighter = image(
+            3,
+            1,
+            &[[100, 100, 100, 255], [10, 10, 10, 255], [50, 50, 50, 0]],
+        );
         adjust_input(
             &mut brighter,
             &Settings {

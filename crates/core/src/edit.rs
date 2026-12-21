@@ -174,6 +174,33 @@ mod tests {
     }
 
     #[test]
+    fn hue_rotation_keeps_unlisted_layers() {
+        let layers = vec![LayerEdit {
+            original: [255, 0, 0],
+            color: [255, 0, 0],
+            visible: true,
+        }];
+        let adjustments = Adjustments {
+            hue: 200,
+            ..Adjustments::default()
+        };
+        let edited = apply_edits(SVG, &layers, &adjustments);
+        assert!(edited.contains("#00ff00"));
+        assert!(!edited.contains("#ff0000"));
+    }
+
+    #[test]
+    fn hidden_layers_are_marked_not_painted() {
+        let layers = vec![LayerEdit {
+            original: [255, 0, 0],
+            color: [255, 0, 0],
+            visible: false,
+        }];
+        let edited = apply_edits(SVG, &layers, &Adjustments::default());
+        assert!(edited.contains("display=\"none\""));
+    }
+
+    #[test]
     fn neutral_adjustments_keep_colors() {
         let adjustments = Adjustments::default();
         assert_eq!(adjustments.apply([12, 200, 77]), [12, 200, 77]);

@@ -885,7 +885,10 @@ mod tests {
 
     #[test]
     fn falls_back_to_width_and_height_without_a_viewbox() {
-        assert_eq!(dimensions(r#"<svg width="12" height="34"></svg>"#), (12.0, 34.0));
+        assert_eq!(
+            dimensions(r#"<svg width="12" height="34"></svg>"#),
+            (12.0, 34.0)
+        );
         assert_eq!(
             dimensions(r#"<svg viewBox="0 0 5 6" width="99" height="99"></svg>"#),
             (5.0, 6.0)
@@ -919,9 +922,11 @@ mod tests {
 
     #[test]
     fn parses_relative_and_smooth_commands() {
-        let segments = parse_path("m 10 10 c 1 1 2 2 3 3 s 1 1 2 2 q 1 1 2 2 t 3 3 h 5 v 5 l 1 1 z")
-            .unwrap();
-        assert!(segments.iter().any(|segment| matches!(segment, Segment::Close)));
+        let segments =
+            parse_path("m 10 10 c 1 1 2 2 3 3 s 1 1 2 2 q 1 1 2 2 t 3 3 h 5 v 5 l 1 1 z").unwrap();
+        assert!(segments
+            .iter()
+            .any(|segment| matches!(segment, Segment::Close)));
         assert!(segments.len() >= 8);
         let horizontal = parse_path("M0 0 h 5 v 5 H 2 V 2").unwrap();
         assert_eq!(horizontal.len(), 5);
@@ -932,6 +937,28 @@ mod tests {
         let segments = parse_path("M1e2 2E-1 L3e+2 4").unwrap();
         assert_eq!(segments[0], Segment::Move { x: 100.0, y: 0.2 });
         assert_eq!(segments[1], Segment::Line { x: 300.0, y: 4.0 });
+    }
+
+    #[test]
+    fn rejects_unsupported_commands_and_missing_ones() {
+        assert!(parse_path("1 2").is_err());
+        assert!(parse_path("X 1 2").is_err());
+        assert!(parse_path("M . .").is_err());
+    }
+
+    #[test]
+    fn handles_smooth_cubic_and_arc_commands() {
+        let segments = parse_path("M0 0 S 5 5 10 10").unwrap();
+        assert!(matches!(
+            segments[1],
+            Segment::Cubic {
+                x: 10.0,
+                y: 10.0,
+                ..
+            }
+        ));
+        let arc = parse_path("M0 0 A 5 5 0 0 1 10 10").unwrap();
+        assert_eq!(arc[1], Segment::Line { x: 10.0, y: 10.0 });
     }
 
     #[test]
