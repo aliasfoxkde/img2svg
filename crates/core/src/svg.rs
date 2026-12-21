@@ -427,7 +427,7 @@ pub fn transform_path_data(data: &str, matrix: [f64; 6]) -> Result<String> {
 /// coordinates: `precision` 0 keeps the default output, 1 rounds to a tenth
 /// of a pixel, 2 to whole pixels.
 pub fn clean_paths(svg: &str, min_area: f64, precision: u8) -> String {
-    if min_area <= 0.0 && precision == 0 {
+    if min_area <= 0.0 && precision == 0 && !svg.contains("d=\"\"") {
         return svg.to_string();
     }
     let mut out = String::with_capacity(svg.len());
@@ -448,8 +448,10 @@ pub fn clean_paths(svg: &str, min_area: f64, precision: u8) -> String {
         match data.map(|data| parse_path(&data)) {
             Some(Ok(segments)) => {
                 let kept = keep_large_subpaths(&segments, min_area);
-                let text = emit_segments(&kept, precision);
-                out.push_str(&replace_attribute(tag, "d", &text));
+                if !kept.is_empty() {
+                    let text = emit_segments(&kept, precision);
+                    out.push_str(&replace_attribute(tag, "d", &text));
+                }
             }
             _ => out.push_str(tag),
         }
@@ -542,8 +544,11 @@ fn replace_attribute(tag: &str, name: &str, value: &str) -> String {
         return tag.to_string();
     };
     let start = index + needle.len();
-    let end = start + tag[start..].find('"').unwrap_or(0);
-    format!("{}{}=\"{value}\"{}", &tag[..index], name, &tag[end..])
+    let Some(offset) = tag[start..].find('"') else {
+        return tag.to_string();
+    };
+    let end = start + offset;
+    format!("{}{}=\"{value}\"{}", &tag[..index], name, &tag[end + 1..])
 }
 
 /// Recolor paths so the document uses at most `count` distinct fills. Fills
@@ -645,12 +650,7 @@ pub fn map_path_fills(svg: &str, map: impl Fn([u8; 3]) -> Option<[u8; 3]>) -> St
 }
 
 fn replace_fill(tag: &str, hex: &str) -> String {
-    let Some(index) = tag.find("fill=\"") else {
-        return tag.to_string();
-    };
-    let start = index + "fill=\"".len();
-    let end = start + tag[start..].find('"').unwrap_or(0);
-    format!("{}fill=\"{hex}\"{}", &tag[..index], &tag[end..])
+    replace_attribute(tag, "fill", hex)
 }
 
 /// Every `<path>` `d` attribute in document order, regardless of fill.
@@ -1028,6 +1028,64 @@ mod tests {
         let shifted =
             transform_path_data("M10 10 L20 20", [0.1, 0.0, 0.0, -0.1, 0.0, 100.0]).unwrap();
         assert_eq!(shifted, "M1 99L2 98");
+    }
+
+    #[test]
+    fn clean_paths_fast_paths_and_unparsable_input() {
+        let svg = r##"<svg><path d="M1 2 L3 4" fill="#ff0000"/></svg>"##;
+        assert_eq!(clean_paths(svg, 0.0, 0), svg);
+        assert!(clean_paths(svg, 0.0, 2).contains("M1 2L3 4"));
+        let garbage = r##"<svg><path d="nonsense" fill="#ff0000"/></svg>"##;
+        assert_eq!(clean_paths(garbage, 5.0, 0), garbage);
+        let curved = r##"<svg><path d="M0 0 C 1 1 2 2 3 3 Z" fill="#ff0000"/></svg>"##;
+        assert!(clean_paths(curved, 0.0, 1).contains("C"));
+    }
+
+    #[test]
+    fn limit_fills_ignores_paths_without_color() {
+        let svg =
+            r##"<svg><path d="M0 0"/><path d="M1 1" fill="#ff0000"/><path fill="#ff0000"/></svg>"##;
+        assert!(limit_fills(svg, 1).contains("M0 0"));
+    }
+
+    #[test]
+    fn attribute_rewrites_stay_well_formed() {
+        let svg = r##"<svg><path d="M0 0 L10 0 L10 10 Z" fill="#ff0000"/><path d="M1 1 L5 1 L5 5 Z" fill="#ff0001"/><path d="M2 2 L9 2 L9 9 Z" fill="#00ff00"/></svg>"##;
+        for output in [
+            limit_fills(svg, 2),
+            map_path_fills(svg, Some),
+            clean_paths(svg, 1.0, 1),
+            clean_paths(svg, 0.0, 2),
+        ] {
+            assert!(!output.contains("\"\""), "double quote in {output}");
+        }
+    }
+
+    #[test]
+    fn empty_paths_are_dropped() {
+        let svg = r##"<svg><path d="" fill="#ff0000"/><path d="M0 0 L5 5" fill="#00ff00"/></svg>"##;
+        let cleaned = clean_paths(svg, 0.0, 0);
+        assert!(!cleaned.contains("d=\"\""));
+        assert!(cleaned.contains("#00ff00"));
+    }
+
+    #[test]
+    fn an_unterminated_attribute_is_left_alone() {
+        let malformed = r##"<svg><path d="M0 0" fill="#ff0000/></svg>"##;
+        assert_eq!(map_path_fills(malformed, Some), malformed);
+    }
+
+    #[test]
+    fn map_path_fills_keeps_paths_without_fill() {
+        let svg = r##"<svg><path d="M0 0"/><path d="M1 1" fill="#ff0000"/></svg>"##;
+        assert_eq!(map_path_fills(svg, Some), svg);
+    }
+
+    #[test]
+    fn malformed_colors_and_attributes_are_ignored() {
+        assert_eq!(parse_color("#12345"), None);
+        assert_eq!(parse_color("notacolor"), None);
+        let _ = dimensions(r#"<svg width=12px height="3"></svg>"#);
     }
 
     #[test]
