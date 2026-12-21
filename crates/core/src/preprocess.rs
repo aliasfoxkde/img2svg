@@ -520,8 +520,10 @@ fn border_background_index(
             }
         }
     }
+    let border = counts.iter().map(|count| *count as u64).sum::<u64>();
     let (index, count) = counts.iter().enumerate().max_by_key(|(_, count)| **count)?;
-    if *count < (width.max(height) as f64 * 0.15) as u32 {
+    // The background has to dominate the border; a busy border has none.
+    if (*count as f64) < border as f64 * 0.15 {
         None
     } else {
         Some(index)
@@ -640,6 +642,108 @@ mod tests {
         assert_eq!(background, [255, 255, 255]);
         assert_eq!(img.data[3], 0);
         assert_eq!(img.data[(5 * 10 + 5) * 4 + 3], 255);
+    }
+
+    #[test]
+    fn prepare_detects_a_ramp_and_removes_a_background() {
+        let ramp = image(
+            64,
+            8,
+            &(0..64 * 8)
+                .map(|index| {
+                    let value = ((index % 64) * 4) as u8;
+                    [value, value, value, 255]
+                })
+                .collect::<Vec<_>>(),
+        );
+        assert!(prepare(ramp, &Settings::default()).unwrap().gradient.is_some());
+
+        let mut pixels = vec![[255u8, 255, 255, 255]; 16 * 16];
+        for y in 4..12 {
+            for x in 4..12 {
+                pixels[y * 16 + x] = [200, 30, 30, 255];
+            }
+        }
+        let prepared = prepare(
+            image(16, 16, &pixels),
+            &Settings {
+                remove_background: true,
+                ..Settings::default()
+            },
+        )
+        .unwrap();
+        assert!(prepared.background.is_some());
+    }
+
+    #[test]
+    fn a_busy_border_has_no_background_index() {
+        let (width, height) = (8, 8);
+        let mut assignments = vec![0i16; width * height];
+        let mut next = 0;
+        for x in 0..width {
+            assignments[x] = next % 8;
+            next += 1;
+            assignments[(height - 1) * width + x] = next % 8;
+            next += 1;
+        }
+        for y in 0..height {
+            assignments[y * width] = next % 8;
+            next += 1;
+            assignments[y * width + width - 1] = next % 8;
+            next += 1;
+        }
+        assert_eq!(border_background_index(&assignments, width, height, 8), None);
+    }
+
+    #[test]
+    fn a_uniform_border_is_the_background() {
+        let assignments = vec![0i16; 8 * 8];
+        assert_eq!(border_background_index(&assignments, 8, 8, 2), Some(0));
+    }
+
+    #[test]
+    fn large_palettes_use_the_assignment_cache() {
+        let pixels = image(
+            64,
+            64,
+            &(0..64 * 64)
+                .map(|index| {
+                    let (x, y) = (index % 64, index / 64);
+                    if index == 0 {
+                        [0, 0, 0, 0]
+                    } else {
+                        [(x * 4) as u8, (y * 4) as u8, ((x + y) * 2) as u8, 255]
+                    }
+                })
+                .collect::<Vec<_>>(),
+        );
+        let prepared = prepare_layers(
+            pixels,
+            &Settings {
+                quantize_k: 48,
+                ..Settings::default()
+            },
+        )
+        .unwrap();
+        assert!(prepared.palette.len() > 32);
+    }
+
+    #[test]
+    fn fully_transparent_input_is_an_error() {
+        let pixels = vec![[0u8, 0, 0, 0]; 16];
+        assert!(matches!(
+            prepare_layers(image(4, 4, &pixels), &Settings::default()),
+            Err(Error::EmptyImage)
+        ));
+    }
+
+    #[test]
+    fn resizes_transparent_images_in_premultiplied_alpha() {
+        let mut img = image(4, 4, &vec![[200u8, 100, 50, 128]; 16]);
+        resize(&mut img, 2);
+        assert_eq!((img.width, img.height), (2, 2));
+        assert!(img.data[0] > 150);
+        assert!(img.data[3] > 0);
     }
 
     #[test]
