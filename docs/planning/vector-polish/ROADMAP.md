@@ -125,15 +125,23 @@ VP-000 baseline/source verification is the common prerequisite. The sharing/UI w
 
 **Done when:** tiny noise is removed without dropping meaningful isolated details, thin lines, holes or narrow connectors.
 
-### VP-205 — Region adjacency and shared-boundary strategy
-- Build an adjacency graph from traced regions/layers and identify coincident or near-coincident boundaries.
-- For adjacent color regions, store one shared boundary representation or derive both sides from the same canonical geometry.
-- Prevent independent fitting from creating gaps or overlaps.
-- Keep layer draw order and cutout/stacking behavior intact.
-- If region topology is too ambiguous to safely merge, preserve original independent geometry and report that it was skipped.
-- Add seam-specific metrics and visual fixtures.
+### VP-205 — Detect region adjacency and shared-boundary candidates (diagnostics only)
+- Build a read-only adjacency graph from traced regions/layers and identify coincident or near-coincident boundaries.
+- Record candidate shared edges, direction/orientation, overlap extent, confidence and ambiguous cases.
+- Do not modify path geometry in this task. Detection must be measurable independently of reconstruction.
+- Preserve layer draw order, cutout/stacking semantics and source SVG exactly.
+- Add seam-specific fixtures and diagnostics for adjacent color regions, nested regions, overlaps and near-touching shapes.
 
-**Done when:** neighboring regions remain edge-matched after polish; no visible hairline seams or unintended overlaps appear in the corpus.
+**Done when:** adjacency detection is repeatable and validated against labelled fixtures, with false positives/negatives documented and zero geometry mutation.
+
+### VP-209 — Canonical shared-boundary fitting (gated follow-up)
+- Implement only after VP-205 demonstrates reliable adjacency detection and VP-202/203 curve fitting passes standalone validation.
+- Where confidence and topology checks permit, fit one canonical shared boundary and derive both region sides from the same representation.
+- Validate both sides of the edge, fill ownership, orientation, winding, holes, cutouts and draw order after every replacement.
+- If either side cannot be proven safe, retain both original boundaries and report the skipped pair.
+- Do not use independent per-region fitting as a substitute for shared-edge handling.
+
+**Done when:** the shared-boundary corpus retains exact adjacency within the declared seam tolerance, with no new gaps, overlaps, holes or region-order changes.
 
 ### VP-206 — Conservative geometric primitive recognition
 - Detect line, circle, ellipse, rectangle and rounded-rectangle candidates only when residual error is below the same geometric quality threshold.
@@ -165,31 +173,15 @@ VP-000 baseline/source verification is the common prerequisite. The sharing/UI w
 
 ## Phase 3 — Share/export UI consolidation (P1)
 
+VP-000 must first confirm which SVG state is the final edited output. The share workstream is otherwise independent of curve fitting and may proceed in parallel with Phases 1–2. Execute the payload builder before wiring UI actions.
+
 ### VP-300 — Implement toolbar label/order changes
 - Rename Preview SVG to Preview.
 - Rename Download SVG to Download.
 - Place Share at the far right/end of the primary output action row.
 - Preserve existing action behavior.
 
-### VP-301 — Implement Share dropdown and copy payloads
-- Follow [UI-SHARE-MENU.md](UI-SHARE-MENU.md).
-- Copy SVG from final edited output.
-- Generate general-purpose Copy CSS and Copy HTML as safe base64 SVG data-URI snippets; do not reuse gradient-only `simple_gradient()` as the only path.
-- Preserve Copy FireCraft Link byte cap and Open in FireCraft handshake.
-- Surface truthful status and failure states.
-
-### VP-302 — Compact responsive export grid
-- Change the four-column grid to 5–6 columns on desktop depending on available width, 3 on tablet, 2 on phone.
-- Reduce tile padding and gap; keep legibility, touch affordances and theme focus styles.
-- Consolidate only touched CSS declarations; avoid broad CSS cleanup.
-
-### VP-303 — UI testing and polish
-- Test disclosure keyboard behavior, outside click, Escape, focus return, screen-reader labels, 200% zoom, tablet/mobile, light/dark themes and pop-up blocking.
-- Test all clipboard actions with success, unavailable API and denied cases.
-- Verify both FireCraft handoff paths with actual SVG fixtures.
-- Verify dialogs, disabled states, responsive behavior and status announcements.
-
-### VP-304 — Centralize and correct FireCraft share payloads
+### VP-301 — Centralize and correct FireCraft share payloads
 - Extract a pure payload/URL builder into `crates/web/src/share.rs` (or a justified equivalent) with unit tests.
 - Make Copy FireCraft Link, QR and Share via Device consume the exact same builder and URL.
 - Audit `compact_svg_for_share_link()`: default payload generation must use lossless minification only. Do not hide `clean_paths()` smoothing or non-zero simplification inside a share/size optimization.
@@ -199,7 +191,17 @@ VP-000 baseline/source verification is the common prerequisite. The sharing/UI w
 
 **Done when:** one canonical URL is produced for every valid final SVG; it never mutates geometry or points to a landing page when the artwork cannot fit.
 
-### VP-305 — Add local QR generation, preview and download
+### VP-302 — Implement Share disclosure and copy payloads
+- Follow [UI-SHARE-MENU.md](UI-SHARE-MENU.md).
+- Build the disclosure with Copy, Share and FireCraft groups.
+- Copy SVG from the exact final edited output.
+- Generate general-purpose Copy CSS and Copy HTML as safe base64 SVG data-URI snippets; do not route these actions through gradient-only `simple_gradient()`.
+- Use normal buttons in a disclosure unless the full ARIA menu keyboard/focus model is implemented.
+- Surface truthful asynchronous status and failure states.
+
+**Done when:** all copy and FireCraft actions use the canonical final output and the accessible Share disclosure follows the specified behavior.
+
+### VP-303 — Add local QR generation, preview and download
 - Evaluate `qrcodegen` first, compare with `qrcode-generator`, then select one encoder and record its version/license/WASM result.
 - Generate QR Code Model 2 at error-correction M; let the encoder choose the smallest fitting version.
 - Add a self-contained QR renderer with a four-module quiet zone, high-contrast modules and no embedded logo.
@@ -210,7 +212,7 @@ VP-000 baseline/source verification is the common prerequisite. The sharing/UI w
 
 **Done when:** QR decode yields the exact canonical FireCraft URL, valid SVG/PNG artifacts are generated, and scan tests pass on representative mobile devices.
 
-### VP-306 — Add native device sharing
+### VP-304 — Add native device sharing
 - Add `Share via Device` using the Web Share API with title and the canonical FireCraft URL.
 - Invoke `navigator.share()` directly from the click handler while transient user activation is available.
 - Feature-detect the API and secure-context support; unsupported browsers fall back to copying the actual FireCraft link.
@@ -218,6 +220,18 @@ VP-000 baseline/source verification is the common prerequisite. The sharing/UI w
 - If no valid direct URL exists, do not share a generic page; explain why and leave Open in FireCraft/Download available.
 
 **Done when:** supported, unsupported, cancelled and rejected flows are tested on real browsers.
+
+### VP-305 — Compact responsive export grid
+- Change the four-column grid to 5–6 columns on desktop depending on actual card width, 3 on tablet, 2 on phone.
+- Reduce tile padding and gap; keep legibility, touch affordances and theme focus styles.
+- Consolidate only touched CSS declarations; avoid broad stylesheet cleanup.
+
+### VP-306 — UI testing and polish
+- Test disclosure keyboard behavior, outside click, Escape, focus return, screen-reader labels, 200% zoom, tablet/mobile, light/dark themes and pop-up blocking.
+- Test all clipboard actions with success, unavailable API and denied cases.
+- Verify both FireCraft handoff paths with actual SVG fixtures.
+- Verify QR decode/scan, native-share supported/unsupported/cancelled/rejected states, dialogs, disabled states and status announcements.
+- Confirm sharing performs no upload or remote QR/service request.
 
 **Done when:** all UI acceptance checks in [UI-SHARE-MENU.md](UI-SHARE-MENU.md) pass.
 
@@ -274,7 +288,7 @@ The agent must update this table as tasks are completed. A task is not complete 
 |---|---|---|
 | VP-000–002 | Not started | |
 | VP-100–103 | Not started | |
-| VP-200–208 | Not started | |
+| VP-200–209 | Not started | |
 | VP-300–306 | Not started | |
 | VP-400–402 | Not started | |
 | VP-500–502 | Not started | |
