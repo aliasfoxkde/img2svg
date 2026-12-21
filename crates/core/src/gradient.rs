@@ -545,11 +545,40 @@ pub fn detect_with_options(image: &RgbaImage, options: GradientOptions) -> Optio
             stops,
         })
     };
+    let build_averaged = || -> Option<Gradient> {
+        let (_, cos, sin, stops) = &best_linear;
+        let corners = [
+            (0.0, 0.0),
+            (width as f64, 0.0),
+            (0.0, height as f64),
+            (width as f64, height as f64),
+        ];
+        let projections: Vec<f64> = corners.iter().map(|(x, y)| x * cos + y * sin).collect();
+        let min = projections.iter().cloned().fold(f64::INFINITY, f64::min);
+        let max = projections
+            .iter()
+            .cloned()
+            .fold(f64::NEG_INFINITY, f64::max);
+        // Smooth 2–3 stop averaged gradient (ignores spread gate so even subtle
+        // photos/illustrations produce a clean stylized wash).
+        let stop_n = stop_count.clamp(2, 3);
+        let stops = sample_stops(stops, stop_n);
+        Some(Gradient {
+            kind: GradientKind::Linear {
+                x1: cos * min,
+                y1: sin * min,
+                x2: cos * max,
+                y2: sin * max,
+            },
+            stops,
+        })
+    };
     match options.mode {
         GradientMode::Off => None,
         GradientMode::Linear => build_linear(),
         GradientMode::Radial => build_radial(),
         GradientMode::Mesh => build_mesh(image, stop_count, options.softness),
+        GradientMode::Averaged => build_averaged(),
         GradientMode::Auto => {
             if best_radial.0 >= min_score && best_radial.0 > best_linear.0 + 0.02 {
                 build_radial()
@@ -896,6 +925,20 @@ mod tests {
         )
         .expect("forced mesh");
         assert!(matches!(forced_mesh.kind, GradientKind::Mesh { .. }));
+
+        let averaged = detect_with_options(
+            &img,
+            GradientOptions {
+                mode: GradientMode::Averaged,
+                stops: 8,
+                angle_deg: Some(0.0),
+                softness: 55,
+                complexity: 0,
+            },
+        )
+        .expect("averaged gradient");
+        assert!(matches!(averaged.kind, GradientKind::Linear { .. }));
+        assert_eq!(averaged.stops.len(), 3);
     }
 
     #[test]

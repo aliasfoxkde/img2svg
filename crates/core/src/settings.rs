@@ -33,6 +33,8 @@ pub enum GradientMode {
     Linear,
     Radial,
     Mesh,
+    /// Stylized 2–3 stop smooth gradient averaged along the dominant axis.
+    Averaged,
 }
 
 fn d_quantize_k() -> u16 {

@@ -557,6 +557,7 @@ fn App() -> impl IntoView {
                 img2svg_core::settings::GradientMode::Linear => "linear",
                 img2svg_core::settings::GradientMode::Radial => "radial",
                 img2svg_core::settings::GradientMode::Mesh => "mesh",
+                img2svg_core::settings::GradientMode::Averaged => "averaged",
             }
             .to_string(),
         );
@@ -695,6 +696,7 @@ fn App() -> impl IntoView {
             "linear" => img2svg_core::settings::GradientMode::Linear,
             "radial" => img2svg_core::settings::GradientMode::Radial,
             "mesh" => img2svg_core::settings::GradientMode::Mesh,
+            "averaged" => img2svg_core::settings::GradientMode::Averaged,
             _ => img2svg_core::settings::GradientMode::Auto,
         },
         gradient_stops: gradient_stops.get_untracked(),
@@ -1295,6 +1297,7 @@ fn App() -> impl IntoView {
                                 <option value="linear">"Linear · single-direction ramp"</option>
                                 <option value="radial">"Radial · center glow / vignette"</option>
                                 <option value="mesh">"Mesh · 2D multi-color radial blend"</option>
+                                <option value="averaged">"Averaged · stylized 2–3 stop smooth wash"</option>
                             </select>
                             <div class="hint">"Force a real SVG gradient or turn detection off for vector-only tracing."</div>
                         </div>
@@ -1515,8 +1518,8 @@ fn App() -> impl IntoView {
                         </div>
                     </details>
                     <details class="advanced">
-                        <summary>"Color layers"</summary>
-                        <p class="hint">"One row per color in the output. Lower Color layers, or merge and remove rows you don't need."</p>
+                        <summary>{move || { let n = layers.get().len(); if n == 0 { "Color layers".to_string() } else { format!("Color layers ({n})") } }}</summary>
+                        <p class="hint">"One row per flat fill or gradient stop. Recolor, hide, merge, or remove any layer — edits apply live to gradients too."</p>
                         <div class="history-list layer-list">
                             <For each=move || layers.get() key=|layer| layer.original children=move |layer| {
                                 let original = layer.original;
