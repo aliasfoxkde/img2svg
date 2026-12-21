@@ -37,6 +37,34 @@ jobs:
         run: cargo test --locked -p img2svg-web --bin img2svg-web
       - name: Release WASM build
         run: cargo build --locked -p img2svg-web --target wasm32-unknown-unknown --release
+      - name: Install Trunk
+        run: |
+          curl -sSfL https://github.com/trunk-rs/trunk/releases/download/v0.22.3/trunk-x86_64-unknown-linux-gnu.tar.gz -o /tmp/trunk.tar.gz
+          echo "755255661b7742c87dcf7f966d71c5b0b36cc45ab937305f3a5d297c46f5e797  /tmp/trunk.tar.gz" | sha256sum --check -
+          tar -xzf /tmp/trunk.tar.gz -C /tmp
+          sudo mv /tmp/trunk /usr/local/bin/
+      - name: Build browser app
+        working-directory: crates/web
+        run: trunk build --release --public-url ./
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install browser test dependencies
+        run: npm ci
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Browser and WCAG accessibility tests
+        run: npm run test:e2e
+      - name: Upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: img2svg-playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
 
   security:
     runs-on: ubuntu-latest

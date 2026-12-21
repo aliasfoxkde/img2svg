@@ -27,14 +27,17 @@ Do not merge based on unit tests alone.
 
 ### Implementation checks
 
-- `cargo test --locked -p img2svg-core -p img2svg-server`: **119 passed**, 1 ignored benchmark, 0 failed on 2026-12-21. This includes arc parsing and the initial exact-only Vector Polish tests.
+- `cargo test --locked -p img2svg-core -p img2svg-server`: **120 passed**, 1 ignored benchmark, 0 failed on 2026-12-21. This includes arc parsing, a 1,001-sample unit-circle radial-error test (<0.00028 units), and the exact-only Vector Polish tests.
+- `cargo test --locked -p img2svg-web --bin img2svg-web`: **5 passed**, 0 failed on 2026-12-21. Tests cover lossless URL construction/Unicode filename encoding, exact 500,000-byte direct-link boundary and typed over-limit failure, CSS/HTML embedding, safe filenames, and deterministic QR SVG with a four-module quiet zone.
+- `cargo check --locked -p img2svg-web --target wasm32-unknown-unknown`: passed on 2026-12-21 after the share-module extraction and secure-context fallback.
 - `cargo check -p img2svg-web --target wasm32-unknown-unknown`: passed with `qrcodegen 1.8.0` and the first share/QR integration.
 - `npm test`: **6 passed** on 2026-12-21; JavaScript `node --check` loop passed.
 - `npm audit --omit=dev`: **0 vulnerabilities**. `cargo audit` exited successfully with one allowed warning: `paste 1.0.15` is unmaintained (RUSTSEC-2024-0436); no affected vulnerability was reported.
 - `actionlint` passed for `ci.yml`, `deploy-pages.yml` and `release.yml`.
 - `cargo fmt --all` and `git diff --check` passed after the latest edits.
-- A web native test rerun first found the extracted QR canvas module needed `wasm_bindgen::JsCast`; that import is fixed. The rerun is pending host admission. The latest host queue has also reported I/O pressure above its 20% limit, so no web result is claimed yet.
-- Not yet run: web native tests after the import fix, wasm32 release build, Clippy, browser/UI and QR scanner checks, FireCraft import integration, visual corpus review and performance profiling. Vector Polish curve fitting, topology analysis, corpus and metrics remain incomplete.
+- The first web native test rerun found that the extracted QR canvas module needed `wasm_bindgen::JsCast`; the import was fixed and all five web tests now pass.
+- Not yet run: wasm32 release build, Clippy, browser/UI and QR scanner checks, FireCraft import integration, visual corpus review and performance profiling. Vector Polish curve fitting, topology analysis, corpus and metrics remain incomplete.
+- A Playwright browser suite was added for upload-to-share flow, copy payloads, QR PNG decode back to the exact FireCraft URL, AAA axe tags, no external requests, and 390 px overflow. It has not run yet. A local Trunk attempt was stopped because the Cargo admission wrapper saw its own Trunk parent as an active build and waited on itself; the guard was not bypassed. A direct release WASM Cargo build is queued, and the hosted CI job uses Trunk outside that local harness restriction.
 
 Record:
 - current main SHA / branch creation SHA;
