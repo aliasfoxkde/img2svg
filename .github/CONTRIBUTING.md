@@ -1,5 +1,9 @@
 # Contributing
 
+Participation is covered by the [Code of Conduct](CODE_OF_CONDUCT.md). Report
+security issues privately following [SECURITY.md](SECURITY.md), never in a
+public issue.
+
 ## Prerequisites
 
 - Rust with the `wasm32-unknown-unknown` target (`rustup target add wasm32-unknown-unknown`).
@@ -16,7 +20,8 @@ cargo test -p img2svg-core
 ```
 
 For the legacy app: `node --check server.mjs site/app.js engine/*.mjs scripts/*.mjs`, and
-`npm run check:wasm-parity` with `npm start` running if you touched either engine.
+`npm run check:engines` if you touched either engine (it starts its own server;
+use `npm run check:wasm-parity` against an already-running one).
 
 ## Style
 
@@ -24,4 +29,4 @@ For the legacy app: `node --check server.mjs site/app.js engine/*.mjs scripts/*.
 - Prefer measured changes: when fixing a rendering issue, state the metric you used before and
   after (path counts, seam pixels, byte size, decode coverage).
 - No placeholders or stubs: unfinished paths return a clear error instead of fake output.
-- Update `docs/` and the README when behavior or commands change.
+- Update `docs/` (including `docs/wiki/`), the Wiki, and the README when behavior or commands change.

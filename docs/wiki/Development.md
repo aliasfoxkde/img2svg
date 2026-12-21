@@ -25,7 +25,7 @@ Legacy JavaScript:
 
 ```sh
 node --check server.mjs site/app.js engine/*.mjs scripts/*.mjs
-npm start & npm run check:wasm-parity
+npm run check:engines
 ```
 
 Keep `crates/core` free of DOM and browser APIs; web-specific code belongs in
@@ -43,13 +43,15 @@ DOCKER_CONTEXT=default npm run build:wasm-vips
 Docker bind mounts resolve on the daemon host, so set `DOCKER_CONTEXT` when the
 default context is remote. JXL, AVIF, and UltraHDR are disabled for build time;
 SVG (resvg), PNG, JPEG, WebP, TIFF, and GIF stay enabled. See
-[Engines](Engines).
+[Engines](https://github.com/aliasfoxkde/img2svg/wiki/Engines).
 
 ## Docs and Wiki
 
 - Technical notes live in `docs/`.
-- Wiki pages are authored in `docs/wiki/` and published to the separate
-  `img2svg.wiki.git` repository; see `docs/wiki/README.md`.
+- Wiki pages are authored in `docs/wiki/`, published to the separate
+  `img2svg.wiki.git` repository, and mirrored at
+  [github.com/aliasfoxkde/img2svg/wiki](https://github.com/aliasfoxkde/img2svg/wiki);
+  see `docs/wiki/README.md`.
 - Update the README, docs, or Wiki when behavior, commands, or settings change.
 
 ## Release and deployment

@@ -42,12 +42,11 @@ wasm-vips (libvips itself), and the adapter mirrors the Sharp calls the app uses
 
 ## Parity checks
 
-With the local server running:
-
 ```sh
-npm run check:wasm-parity
+npm run check:engines    # starts its own server on port 3123
+npm run check:wasm-parity  # against an already running server on port 3000
 ```
 
 This compares every sample through both Node engines and exits non-zero when an
 engine errors or output dimensions disagree. Pass `--resolution`, `--colors`, or
-explicit file paths to narrow the run.
+explicit file paths after `--` to narrow the run.
