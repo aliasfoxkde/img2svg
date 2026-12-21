@@ -99,3 +99,18 @@
   feasible; full AAA was not verified.
 - GitForge was not run locally: no runner is configured on this host, so the workflows are
   validated by the real GitHub Actions runs instead.
+
+
+## Vector Polish and sharing workflow (new branch: `feat/vector-polish-and-share-workflow`)
+
+A comprehensive implementation specification is maintained in
+`docs/planning/vector-polish/`. This is the source of truth for the feature branch.
+
+- [Agent handoff](planning/vector-polish/AGENT-HANDOFF.md): concise implementation instructions.
+- [Roadmap](planning/vector-polish/ROADMAP.md): atomic tasks VP-000 through VP-502 and phase gates.
+- [Architecture](planning/vector-polish/ARCHITECTURE.md): module boundaries, geometry invariants, pipeline integration and known parser/cleanup defects.
+- [Research](planning/vector-polish/RESEARCH.md): curve fitting, Potrace/VTracer, SVG path semantics, topology-preserving simplification, shared boundaries, UI and FireCraft references.
+- [Validation](planning/vector-polish/VALIDATION.md): corpus requirements, geometric/topology gates, performance targets, test matrix and PR evidence template.
+- [UI/share spec](planning/vector-polish/UI-SHARE-MENU.md): primary action labels/order, consolidated Share dropdown, copy payload contracts, FireCraft behavior and compact responsive export grid.
+
+The branch is initially documentation-only. It does not claim Vector Polish or UI behavior is implemented. Implementation begins after the agent verifies the current branch source and records the baseline.
