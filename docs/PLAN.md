@@ -93,8 +93,8 @@
 - Gates: rustfmt clean, clippy clean with `-D warnings`, 55 Rust tests, 6 JS tests, `cargo audit`
   with zero vulnerabilities, `npm audit` (the legacy `phin` advisory needs a breaking `potrace`
   upgrade).
-- Coverage of `crates/core`: 86.16% (`cargo tarpaulin`). The rest is error branches in
-  `export.rs`, `svg.rs`, `preprocess.rs` and `raster.rs`.
+- Coverage of `crates/core`: 98.68% (`cargo tarpaulin`). The rest is unreachable defensive
+  branches in `gradient.rs`, `preprocess.rs` and `svg.rs`.
 - Accessibility audited (landmarks, labels, contrast in both themes): WCAG 2.1 AA where
   feasible; full AAA was not verified.
 - GitForge was not run locally: no runner is configured on this host, so the workflows are

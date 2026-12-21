@@ -7,6 +7,8 @@ Convert raster images into editable SVG artwork, entirely in the browser. The ap
 - [img2svg-aliasfoxkde.pages.dev](https://img2svg-aliasfoxkde.pages.dev/) (Cloudflare Pages)
 - [aliasfoxkde.github.io/img2svg](https://aliasfoxkde.github.io/img2svg/) (GitHub Pages)
 
+Documentation lives in the [Wiki](https://github.com/aliasfoxkde/img2svg/wiki) (sources in [`docs/wiki/`](docs/wiki/)) and [`docs/`](docs/).
+
 ## Features
 
 - Two tracing engines: Potrace (per-color binary masks, the default) and VTracer (smooth color regions).
@@ -44,7 +46,7 @@ cargo build -p img2svg-web --target wasm32-unknown-unknown --release
 ## Run the legacy dashboard
 
 ```sh
-npm install
+npm ci
 npm start
 ```
 
@@ -53,12 +55,12 @@ Open [http://localhost:3000](http://localhost:3000). Node.js 20 or newer is requ
 ## Test
 
 ```sh
-cargo test -p img2svg-core          # engine tests
+cargo test -p img2svg-core -p img2svg-server   # engine and API tests
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all --check
 ```
 
-Engine parity for the legacy app (with `npm start` running): `npm run check:wasm-parity` compares Sharp against the opt-in wasm-vips engine. See [docs/wasm-vips-engine.md](docs/wasm-vips-engine.md).
+Engine parity for the legacy app: `npm run check:engines` starts a server, compares Sharp against the opt-in wasm-vips engine across every sample, and exits non-zero on mismatched dimensions; `npm run check:wasm-parity` does the same against an already-running server. See [docs/wasm-vips-engine.md](docs/wasm-vips-engine.md).
 
 ## Deploy
 
@@ -75,3 +77,7 @@ Sample files and recommended settings live in `samples/`. Original project artwo
 - TIFF files compressed with JPEG cannot be decoded; the app reports this instead of producing a broken image.
 - A fully transparent image has nothing to trace and is reported as such.
 - Potrace smooths each color layer independently; hairline gaps can remain at high-curvature corners.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Sample artwork is CC0 unless noted in `samples/`; third-party components and their notices are listed in `site/vendor/THIRD_PARTY_LICENSES.md` and the vendored directories.

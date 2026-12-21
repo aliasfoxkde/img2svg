@@ -339,6 +339,20 @@ mod tests {
     }
 
     #[test]
+    fn a_mid_palette_image_gets_ten_colors() {
+        let img = image(40, 40, |x, y| {
+            let index = ((x + y * 40) % 30) as u8;
+            [
+                index.wrapping_mul(8),
+                255u8.wrapping_sub(index.wrapping_mul(8)),
+                index.wrapping_mul(37),
+                255,
+            ]
+        });
+        assert_eq!(suggest_settings(&img).quantize_k, 10);
+    }
+
+    #[test]
     fn noisy_image_suggests_more_colors_and_cleanup() {
         let mut seed = 7u32;
         let img = image(200, 200, |_, _| {

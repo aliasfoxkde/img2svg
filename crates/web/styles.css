@@ -1120,3 +1120,15 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #a8a29e; backgroun
     transition-duration: .01ms !important;
   }
 }
+
+/* Light theme: muted text needs enough contrast on white. */
+html:not(.dark) .advanced summary,html:not(.dark) .control label,html:not(.dark) .checkrow,html:not(.dark) .hint{color:#57534e}
+html:not(.dark) .tagline{color:#57534e}
+
+/* Accessibility: closed drawer is hidden from focus, light theme contrast. */
+.history-drawer{visibility:hidden;transition:transform .2s cubic-bezier(.22,.61,.36,1),visibility .2s}
+.history-drawer.open{visibility:visible}
+html:not(.dark) small{color:#57534e}
+html:not(.dark) .status{color:#92400e}
+html:not(.dark) .note{color:#57534e}
+html.dark .note{color:#a8a29e}

@@ -15,6 +15,9 @@
   "engines": {
     "node": ">=20"
   },
+  "overrides": {
+    "phin": "^3.7.1"
+  },
   "dependencies": {
     "esm-potrace-wasm": "^0.5.1",
     "express": "^5.1.0",

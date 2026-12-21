@@ -37,11 +37,12 @@ Trace, raster export, and Compare read the selected engine's defaults. The Node 
 
 The diff separates RGB from alpha because Sharp's SVG renderer (librsvg) and wasm-vips' renderer (resvg) antialias and blend differently even when the traced SVG is byte-identical. Identical SVG bytes with a non-zero diff means the difference is in rendering, not tracing. A dimension mismatch is reported as its own finding.
 
-The same comparison runs over every sample from the command line against a running server:
+The same comparison runs over every sample from the command line:
 
 ```sh
-npm start                          # in one shell
-npm run check:wasm-parity          # or: node scripts/check-wasm-parity.mjs --base http://localhost:3100
+npm run check:engines              # starts its own server on port 3123
+# or, against an already running server:
+npm run check:wasm-parity          # defaults to http://localhost:3000
 ```
 
 It prints one row per image (dimensions, whether the traced SVG is identical, RGB/alpha diff, trace times) and exits non-zero if an engine errors or the engines disagree on output dimensions. Pass `--resolution`, `--colors`, or explicit file paths to narrow or widen the run.

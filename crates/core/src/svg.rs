@@ -1195,6 +1195,7 @@ mod tests {
 
     #[test]
     fn parses_exponent_notation() {
+        assert!(parse_path("M1e999 2").is_err());
         let segments = parse_path("M1e2 2E-1 L3e+2 4").unwrap();
         assert_eq!(segments[0], Segment::Move { x: 100.0, y: 0.2 });
         assert_eq!(segments[1], Segment::Line { x: 300.0, y: 4.0 });
@@ -1307,6 +1308,34 @@ mod tests {
         let svg =
             r##"<svg><path d="M0 0"/><path d="M1 1" fill="#ff0000"/><path fill="#ff0000"/></svg>"##;
         assert!(limit_fills(svg, 1).contains("M0 0"));
+    }
+
+    #[test]
+    fn replace_attribute_handles_missing_and_unterminated_attributes() {
+        assert_eq!(replace_attribute("<path/>", "fill", "#fff"), "<path/>");
+        assert_eq!(
+            replace_attribute(r##"<path fill=""##, "fill", "#fff"),
+            r##"<path fill=""##
+        );
+        assert_eq!(
+            replace_attribute(r##"<path fill="#000"/>"##, "fill", "#fff"),
+            r##"<path fill="#fff"/>"##
+        );
+    }
+
+    #[test]
+    fn limit_fills_keeps_documents_that_already_fit() {
+        let svg = r##"<svg><path d="M0 0 L1 1" fill="#ff0000"/></svg>"##;
+        assert_eq!(limit_fills(svg, 4), svg);
+        assert_eq!(limit_fills(svg, 0), svg);
+    }
+
+    #[test]
+    fn transforms_cubic_segments() {
+        let out =
+            transform_path_data("M0 0 C1 1 2 2 3 3 Z", [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]).unwrap();
+        assert!(out.contains("C1 1 2 2 3 3"));
+        assert!(out.ends_with('Z'));
     }
 
     #[test]

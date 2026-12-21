@@ -1250,7 +1250,7 @@ fn App() -> impl IntoView {
                 </div>
                 <div class="hero-actions">
                     <a class="github-link" href="https://github.com/aliasfoxkde/img2svg" target="_blank" rel="noopener" aria-label="View source on GitHub"></a>
-                    <button class="theme-toggle" type="button" on:click=move |_| cycle_theme() aria-label="Toggle color theme">
+                    <button class="theme-toggle" type="button" on:click=move |_| cycle_theme()>
                         {move || match theme.get().as_str() {
                             "light" => "☀ Light",
                             "dark" => "🌙 Dark",
@@ -1933,7 +1933,7 @@ fn App() -> impl IntoView {
                     </div>
                 </section>
             </main>
-            <p class="note">"Images are traced in your browser. Higher detail settings take longer and cannot restore details missing from the source."</p>
+            <footer><p class="note">"Images are traced in your browser. Higher detail settings take longer and cannot restore details missing from the source."</p></footer>
         </div>
     }
 }

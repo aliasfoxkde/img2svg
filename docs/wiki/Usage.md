@@ -31,7 +31,7 @@ cleanup 1.
 
 ## Engines
 
-See [Engines](Engines). Engine choice is opt-in and saved separately from the
+See [Engines](https://github.com/aliasfoxkde/img2svg/wiki/Engines). Engine choice is opt-in and saved separately from the
 quality settings. Each engine keeps its own advanced defaults in
 `localStorage`, so you can tune Sharp and wasm-vips independently.
 

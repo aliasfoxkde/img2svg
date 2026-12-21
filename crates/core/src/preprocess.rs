@@ -778,6 +778,39 @@ mod tests {
     }
 
     #[test]
+    fn rejects_invalid_dimensions() {
+        assert!(matches!(
+            RgbaImage::new(0, 1, Vec::new()),
+            Err(Error::InvalidDimensions)
+        ));
+        assert!(matches!(
+            RgbaImage::new(2, 2, vec![0; 4]),
+            Err(Error::InvalidDimensions)
+        ));
+    }
+
+    #[test]
+    fn blur_with_no_sigma_is_a_no_op() {
+        let mut img = image(2, 1, &[[1, 2, 3, 255], [4, 5, 6, 255]]);
+        blur(&mut img, 0.0);
+        assert_eq!(img.data, vec![1, 2, 3, 255, 4, 5, 6, 255]);
+    }
+
+    #[test]
+    fn close_centers_merge_into_one_palette_color() {
+        let pixels: Vec<[u8; 4]> = (0..100)
+            .map(|index| match index % 4 {
+                0 => [100, 100, 100, 255],
+                1 => [105, 100, 100, 255],
+                2 => [200, 0, 0, 255],
+                _ => [210, 0, 0, 255],
+            })
+            .collect();
+        let palette = palette_for(&image(10, 10, &pixels), 3, PaletteMode::Balanced, false);
+        assert_eq!(palette.len(), 2);
+    }
+
+    #[test]
     fn groups_pixels_into_layers_and_finds_the_background() {
         let mut pixels = vec![[255u8, 255, 255, 255]; 20 * 20];
         for y in 5..15 {

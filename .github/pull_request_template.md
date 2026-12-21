@@ -16,9 +16,9 @@
 
 - [ ] `cargo fmt --all --check`
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings`
-- [ ] `cargo test -p img2svg-core`
+- [ ] `cargo test -p img2svg-core -p img2svg-server`
 - [ ] `node --check` on changed JavaScript
-- [ ] `npm run check:wasm-parity` with `npm start` running (engine changes)
+- [ ] `npm run check:engines` (engine changes)
 - [ ] Manual browser check (attach a screenshot for UI changes)
 
 ## Checklist

@@ -825,6 +825,22 @@ mod tests {
 
     #[test]
     fn edge_fraction_separates_ramps_from_edges() {
+        assert_eq!(edge_fraction(&image(1, 8, |_, _| [1, 2, 3, 255])), 0.0);
+        let flat = image(16, 16, |_, _| [120, 120, 120, 255]);
+        assert!(detect(&flat).is_none());
+        let tiny = image(2, 2, |x, y| [(x * 100) as u8, (y * 100) as u8, 0, 255]);
+        assert!(detect(&tiny).is_none());
+        let low_contrast = image(64, 8, |x, _| {
+            let value = 100 + (x * 3 / 63) as u8;
+            [value, value, value, 255]
+        });
+        assert!(detect(&low_contrast).is_none());
+        let low_radial = image(32, 32, |x, y| {
+            let distance = ((x as f64 - 16.0).hypot(y as f64 - 16.0) / 22.6 * 3.0) as u8;
+            let value = 100 + distance;
+            [value, value, value, 255]
+        });
+        assert!(detect(&low_radial).is_none());
         let ramp = image(32, 16, |x, _| {
             let value = (x * 8) as u8;
             [value, value, value, 255]

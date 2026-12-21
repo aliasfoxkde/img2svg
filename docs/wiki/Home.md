@@ -9,11 +9,11 @@ back into an editable vector file. Everything runs on your device.
 
 ## Pages
 
-- [Getting started](Getting-Started): run the browser app or the local dashboard.
-- [Using the app](Usage): presets, controls, engines, exports, history.
-- [Engines](Engines): Sharp, canvas, wasm-vips, and the Rust core.
-- [Development](Development): layout, checks, builds, and deployment.
-- [FAQ](FAQ): privacy, formats, offline use, and common questions.
+- [Getting started](https://github.com/aliasfoxkde/img2svg/wiki/Getting-Started): run the browser app or the local dashboard.
+- [Using the app](https://github.com/aliasfoxkde/img2svg/wiki/Usage): presets, controls, engines, exports, history.
+- [Engines](https://github.com/aliasfoxkde/img2svg/wiki/Engines): Sharp, canvas, wasm-vips, and the Rust core.
+- [Development](https://github.com/aliasfoxkde/img2svg/wiki/Development): layout, checks, builds, and deployment.
+- [FAQ](https://github.com/aliasfoxkde/img2svg/wiki/FAQ): privacy, formats, offline use, and common questions.
 
 ## At a glance
 

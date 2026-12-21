@@ -50,4 +50,4 @@ npx wrangler@4.176.0 pages dev site
 4. Compare the preview, then download SVG or a raster export.
 
 If a trace looks wrong, try a higher trace resolution, fewer colors, or less
-cleanup. See [Usage](Usage) for what each control does.
+cleanup. See [Usage](https://github.com/aliasfoxkde/img2svg/wiki/Usage) for what each control does.
