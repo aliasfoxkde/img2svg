@@ -1,4 +1,32 @@
 use crate::preprocess::RgbaImage;
+use crate::settings::{GradientMode, Settings};
+
+/// User-controllable options for gradient detection and fitting.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GradientOptions {
+    pub mode: GradientMode,
+    pub stops: usize,
+    pub angle_deg: Option<f64>,
+    pub softness: u8,
+}
+
+impl GradientOptions {
+    pub fn from_settings(settings: &Settings) -> Self {
+        let clamped = settings.clamped();
+        let stops = if clamped.gradient_stops == 0 {
+            clamped.quantize_k as usize
+        } else {
+            clamped.gradient_stops as usize
+        };
+        let angle_deg = (clamped.gradient_angle >= 0).then_some(clamped.gradient_angle as f64);
+        Self {
+            mode: clamped.gradient_mode,
+            stops: stops.clamp(2, 32),
+            angle_deg,
+            softness: clamped.gradient_softness,
+        }
+    }
+}
 
 /// A single smooth radial transition inside a 2D SVG gradient mesh.
 #[derive(Clone, Debug, PartialEq)]
@@ -231,9 +259,23 @@ pub fn detect(image: &RgbaImage) -> Option<Gradient> {
     detect_with_stops(image, 10)
 }
 
+/// Fit the best linear, radial, or 2D mesh gradient. `stop_count` tracks the
+/// user's "Color layers" slider so transitions stay controllable.
+pub fn detect_with_stops(image: &RgbaImage, stop_count: usize) -> Option<Gradient> {
+    detect_with_options(
+        image,
+        GradientOptions {
+            mode: GradientMode::Auto,
+            stops: stop_count.clamp(2, 32),
+            angle_deg: None,
+            softness: 55,
+        },
+    )
+}
+
 /// Build a 2D overlapping-radial mesh for smooth multi-color gradients that
 /// cannot be explained by a single linear or radial ramp.
-fn build_mesh(image: &RgbaImage, color_layers: usize) -> Option<Gradient> {
+fn build_mesh(image: &RgbaImage, color_layers: usize, softness: u8) -> Option<Gradient> {
     let (width, height) = (image.width, image.height);
     let (cols, rows) = match color_layers {
         0..=4 => (2usize, 2usize),
@@ -257,7 +299,9 @@ fn build_mesh(image: &RgbaImage, color_layers: usize) -> Option<Gradient> {
     let mut stops = Vec::with_capacity(cols * rows);
     let cell_w = width as f64 / cols as f64;
     let cell_h = height as f64 / rows as f64;
-    let radius = (cell_w.hypot(cell_h)) * 1.15;
+    let softness_factor = (softness.clamp(10, 100) as f64) / 55.0;
+    let radius = (cell_w.hypot(cell_h)) * (0.75 + 0.40 * softness_factor);
+    let opacity = (0.78 + 0.14 * softness_factor).clamp(0.65, 0.98);
     for row in 0..rows {
         for col in 0..cols {
             let x0 = (col * width) / cols;
@@ -296,7 +340,7 @@ fn build_mesh(image: &RgbaImage, color_layers: usize) -> Option<Gradient> {
                 cy,
                 r: radius,
                 color,
-                opacity: 0.92,
+                opacity,
             });
             let idx = (row * cols + col) as f64 / ((cols * rows).saturating_sub(1).max(1)) as f64;
             stops.push((idx, color));
@@ -311,10 +355,12 @@ fn build_mesh(image: &RgbaImage, color_layers: usize) -> Option<Gradient> {
     })
 }
 
-/// Fit the best linear, radial, or 2D mesh gradient. `stop_count` tracks the
-/// user's "Color layers" slider so transitions stay controllable.
-pub fn detect_with_stops(image: &RgbaImage, stop_count: usize) -> Option<Gradient> {
-    let stop_count = stop_count.clamp(2, 32);
+/// Fit a gradient according to explicit user controls (`mode`, `stops`, `angle`, `softness`).
+pub fn detect_with_options(image: &RgbaImage, options: GradientOptions) -> Option<Gradient> {
+    if options.mode == GradientMode::Off {
+        return None;
+    }
+    let stop_count = options.stops.clamp(2, 32);
     let (width, height) = (image.width, image.height);
     let pixels = width * height;
     if pixels < 100 {
@@ -342,15 +388,29 @@ pub fn detect_with_stops(image: &RgbaImage, stop_count: usize) -> Option<Gradien
         })
         .collect();
 
+    if options.mode == GradientMode::Mesh {
+        return build_mesh(image, stop_count, options.softness);
+    }
+
     let mut best_linear = (0.0, 0.0, 0.0, Vec::new());
-    for step in 0..18 {
-        let angle = step as f64 * std::f64::consts::PI / 18.0;
+    if let Some(deg) = options.angle_deg {
+        let angle = deg.to_radians();
         let (sin, cos) = angle.sin_cos();
         if let Some((explained, stops)) =
             score(&samples, |sample| sample.x * cos + sample.y * sin, 16)
         {
-            if explained > best_linear.0 {
-                best_linear = (explained, cos, sin, stops);
+            best_linear = (explained, cos, sin, stops);
+        }
+    } else {
+        for step in 0..18 {
+            let angle = step as f64 * std::f64::consts::PI / 18.0;
+            let (sin, cos) = angle.sin_cos();
+            if let Some((explained, stops)) =
+                score(&samples, |sample| sample.x * cos + sample.y * sin, 16)
+            {
+                if explained > best_linear.0 {
+                    best_linear = (explained, cos, sin, stops);
+                }
             }
         }
     }
@@ -398,8 +458,8 @@ pub fn detect_with_stops(image: &RgbaImage, stop_count: usize) -> Option<Gradien
     // gradients, glows) earn a lower bar: there is no structure to lose.
     let edges = edge_fraction(image);
     let min_score = if edges < 0.015 { 0.90 } else { 0.95 };
-    let kind = if best_radial.0 >= min_score && best_radial.0 > best_linear.0 + 0.02 {
-        let (_, cx, cy, stops) = best_radial;
+    let build_radial = || -> Option<Gradient> {
+        let (_, cx, cy, stops) = &best_radial;
         let radius = [
             (0.0 - cx).powi(2) + (0.0 - cy).powi(2),
             (width as f64 - cx).powi(2) + (0.0 - cy).powi(2),
@@ -410,16 +470,21 @@ pub fn detect_with_stops(image: &RgbaImage, stop_count: usize) -> Option<Gradien
         .cloned()
         .fold(0.0f64, f64::max)
         .sqrt();
-        let stops = sample_stops(&stops, stop_count);
+        let stops = sample_stops(stops, stop_count);
         if spread(&stops) < 16 {
             return None;
         }
-        Gradient {
-            kind: GradientKind::Radial { cx, cy, r: radius },
+        Some(Gradient {
+            kind: GradientKind::Radial {
+                cx: *cx,
+                cy: *cy,
+                r: radius,
+            },
             stops,
-        }
-    } else if best_linear.0 >= min_score {
-        let (_, cos, sin, stops) = best_linear;
+        })
+    };
+    let build_linear = || -> Option<Gradient> {
+        let (_, cos, sin, stops) = &best_linear;
         let corners = [
             (0.0, 0.0),
             (width as f64, 0.0),
@@ -432,11 +497,11 @@ pub fn detect_with_stops(image: &RgbaImage, stop_count: usize) -> Option<Gradien
             .iter()
             .cloned()
             .fold(f64::NEG_INFINITY, f64::max);
-        let stops = sample_stops(&stops, stop_count);
+        let stops = sample_stops(stops, stop_count);
         if spread(&stops) < 16 {
             return None;
         }
-        Gradient {
+        Some(Gradient {
             kind: GradientKind::Linear {
                 x1: cos * min,
                 y1: sin * min,
@@ -444,13 +509,25 @@ pub fn detect_with_stops(image: &RgbaImage, stop_count: usize) -> Option<Gradien
                 y2: sin * max,
             },
             stops,
-        }
-    } else if edges < 0.015 {
-        return build_mesh(image, stop_count);
-    } else {
-        return None;
+        })
     };
-    Some(kind)
+    match options.mode {
+        GradientMode::Off => None,
+        GradientMode::Linear => build_linear(),
+        GradientMode::Radial => build_radial(),
+        GradientMode::Mesh => build_mesh(image, stop_count, options.softness),
+        GradientMode::Auto => {
+            if best_radial.0 >= min_score && best_radial.0 > best_linear.0 + 0.02 {
+                build_radial()
+            } else if best_linear.0 >= min_score {
+                build_linear()
+            } else if edges < 0.015 {
+                build_mesh(image, stop_count, options.softness)
+            } else {
+                None
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -564,5 +641,47 @@ mod tests {
         });
         let g = detect_with_stops(&linear, 6).expect("6-stop linear");
         assert_eq!(g.stops.len(), 6);
+    }
+
+    #[test]
+    fn respects_explicit_gradient_mode_and_angle() {
+        let img = image(64, 32, |x, _| {
+            [(x * 255 / 63) as u8, 40, 255 - (x * 255 / 63) as u8, 255]
+        });
+        assert!(detect_with_options(
+            &img,
+            GradientOptions {
+                mode: GradientMode::Off,
+                stops: 8,
+                angle_deg: None,
+                softness: 55,
+            }
+        )
+        .is_none());
+
+        let forced_linear = detect_with_options(
+            &img,
+            GradientOptions {
+                mode: GradientMode::Linear,
+                stops: 5,
+                angle_deg: Some(0.0),
+                softness: 55,
+            },
+        )
+        .expect("forced linear");
+        assert!(matches!(forced_linear.kind, GradientKind::Linear { .. }));
+        assert_eq!(forced_linear.stops.len(), 5);
+
+        let forced_mesh = detect_with_options(
+            &img,
+            GradientOptions {
+                mode: GradientMode::Mesh,
+                stops: 8,
+                angle_deg: None,
+                softness: 80,
+            },
+        )
+        .expect("forced mesh");
+        assert!(matches!(forced_mesh.kind, GradientKind::Mesh { .. }));
     }
 }

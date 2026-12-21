@@ -24,6 +24,17 @@ pub enum Quantizer {
     Kmeans,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum GradientMode {
+    #[default]
+    Auto,
+    Off,
+    Linear,
+    Radial,
+    Mesh,
+}
+
 fn d_quantize_k() -> u16 {
     8
 }
@@ -41,6 +52,12 @@ fn d_alphamax() -> f64 {
 }
 fn d_turnpolicy() -> u8 {
     4
+}
+fn d_gradient_angle() -> i16 {
+    -1
+}
+fn d_gradient_softness() -> u8 {
+    55
 }
 
 /// Tracing controls shared by the browser app and the local API.
@@ -102,6 +119,18 @@ pub struct Settings {
     /// Invert input luminance before tracing (useful for white-on-black artwork).
     #[serde(default)]
     pub invert: bool,
+    /// SVG gradient detection mode (`auto`, `off`, `linear`, `radial`, `mesh`).
+    #[serde(default)]
+    pub gradient_mode: GradientMode,
+    /// Explicit gradient stop / mesh density count; 0 follows `quantize_k`.
+    #[serde(default)]
+    pub gradient_stops: u16,
+    /// Fixed linear gradient angle in degrees (0–359); -1 auto-detects.
+    #[serde(default = "d_gradient_angle")]
+    pub gradient_angle: i16,
+    /// Blend softness / radius spread for 2D radial meshes (10–100%).
+    #[serde(default = "d_gradient_softness")]
+    pub gradient_softness: u8,
 }
 
 impl Default for Settings {
@@ -128,6 +157,10 @@ impl Default for Settings {
             turnpolicy: d_turnpolicy(),
             quantizer: Quantizer::default(),
             invert: false,
+            gradient_mode: GradientMode::default(),
+            gradient_stops: 0,
+            gradient_angle: d_gradient_angle(),
+            gradient_softness: d_gradient_softness(),
         }
     }
 }
@@ -161,6 +194,18 @@ impl Settings {
             turnpolicy: self.turnpolicy.min(6),
             quantizer: self.quantizer,
             invert: self.invert,
+            gradient_mode: self.gradient_mode,
+            gradient_stops: if self.gradient_stops == 0 {
+                0
+            } else {
+                self.gradient_stops.clamp(2, 32)
+            },
+            gradient_angle: if self.gradient_angle < 0 {
+                -1
+            } else {
+                self.gradient_angle % 360
+            },
+            gradient_softness: self.gradient_softness.clamp(10, 100),
         }
     }
 }

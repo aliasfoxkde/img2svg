@@ -418,6 +418,10 @@ fn App() -> impl IntoView {
     let vivid = RwSignal::new(false);
     let remove_background = RwSignal::new(false);
     let monochrome = RwSignal::new(false);
+    let gradient_mode = RwSignal::new("auto".to_string());
+    let gradient_stops = RwSignal::new(0u16);
+    let gradient_angle = RwSignal::new(-1i16);
+    let gradient_softness = RwSignal::new(55u8);
     let tracer = RwSignal::new("potrace".to_string());
 
     let selected_file: RwSignal<Option<web_sys::Blob>> = RwSignal::new(None);
@@ -544,6 +548,19 @@ fn App() -> impl IntoView {
         vivid.set(settings.palette_mode == PaletteMode::Vivid);
         remove_background.set(settings.remove_background);
         monochrome.set(settings.monochrome);
+        gradient_mode.set(
+            match settings.gradient_mode {
+                img2svg_core::settings::GradientMode::Auto => "auto",
+                img2svg_core::settings::GradientMode::Off => "off",
+                img2svg_core::settings::GradientMode::Linear => "linear",
+                img2svg_core::settings::GradientMode::Radial => "radial",
+                img2svg_core::settings::GradientMode::Mesh => "mesh",
+            }
+            .to_string(),
+        );
+        gradient_stops.set(settings.gradient_stops);
+        gradient_angle.set(settings.gradient_angle);
+        gradient_softness.set(settings.gradient_softness);
         tracer.set(
             if settings.tracer == img2svg_core::settings::Tracer::Vtracer {
                 "vtracer".to_string()
@@ -669,6 +686,16 @@ fn App() -> impl IntoView {
         } else {
             img2svg_core::settings::Tracer::Potrace
         },
+        gradient_mode: match gradient_mode.get_untracked().as_str() {
+            "off" => img2svg_core::settings::GradientMode::Off,
+            "linear" => img2svg_core::settings::GradientMode::Linear,
+            "radial" => img2svg_core::settings::GradientMode::Radial,
+            "mesh" => img2svg_core::settings::GradientMode::Mesh,
+            _ => img2svg_core::settings::GradientMode::Auto,
+        },
+        gradient_stops: gradient_stops.get_untracked(),
+        gradient_angle: gradient_angle.get_untracked(),
+        gradient_softness: gradient_softness.get_untracked(),
         ..Settings::default()
     };
 
@@ -1072,6 +1099,10 @@ fn App() -> impl IntoView {
         pre_brightness.set(0);
         pre_threshold.set(0);
         seam_overlap.set(0);
+        gradient_mode.set("auto".to_string());
+        gradient_stops.set(0);
+        gradient_angle.set(-1);
+        gradient_softness.set(55);
         zoom.set("1".to_string());
         compare_value.set(50);
         set_zoom(1.0);
@@ -1239,6 +1270,45 @@ fn App() -> impl IntoView {
                                 <option value="vivid">"Vivid · favor distinct colors"</option>
                             </select>
                             <div class="hint">"Vivid mode spends more layers on colors that look different."</div>
+                        </div>
+                    </details>
+                    <details class="advanced">
+                        <summary>"Gradient controls"</summary>
+                        <div class="control" style="margin-top:10px">
+                            <label for="gradientMode">"Gradient mode"</label>
+                            <select id="gradientMode" class="btn" style="width:100%" prop:value=move || gradient_mode.get()
+                                on:change=move |event| {
+                                    if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
+                                        gradient_mode.set(web_sys::HtmlSelectElement::value(&select));
+                                    }
+                                }>
+                                <option value="auto">"Auto · detect linear, radial, or 2D mesh"</option>
+                                <option value="off">"Off · always trace vector paths"</option>
+                                <option value="linear">"Linear · single-direction ramp"</option>
+                                <option value="radial">"Radial · center glow / vignette"</option>
+                                <option value="mesh">"Mesh · 2D multi-color radial blend"</option>
+                            </select>
+                            <div class="hint">"Force a real SVG gradient or turn detection off for vector-only tracing."</div>
+                        </div>
+                        <div class="controls">
+                            <div class="control">
+                                <label for="gradientStops">"Gradient stops" <span>{move || { let v = gradient_stops.get(); if v == 0 { "auto".to_string() } else { v.to_string() } }}</span></label>
+                                <input id="gradientStops" type="range" min="0" max="32" step="1" prop:value=move || gradient_stops.get().to_string()
+                                    on:input=move |event| { if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) { if let Ok(value) = web_sys::HtmlInputElement::value(&input).parse::<u16>() { gradient_stops.set(if value == 1 { 2 } else { value }); } } }/>
+                                <div class="hint">"0 follows Color layers; higher adds smoother stops or denser mesh."</div>
+                            </div>
+                            <div class="control">
+                                <label for="gradientAngle">"Linear angle" <span>{move || { let v = gradient_angle.get(); if v < 0 { "auto".to_string() } else { format!("{v}°") } }}</span></label>
+                                <input id="gradientAngle" type="range" min="-1" max="359" step="1" prop:value=move || gradient_angle.get().to_string()
+                                    on:input=move |event| { if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) { if let Ok(value) = web_sys::HtmlInputElement::value(&input).parse::<i16>() { gradient_angle.set(value); } } }/>
+                                <div class="hint">"-1 auto-detects the best linear ramp direction."</div>
+                            </div>
+                            <div class="control">
+                                <label for="gradientSoftness">"Mesh softness" <span>{move || format!("{}%", gradient_softness.get())}</span></label>
+                                <input id="gradientSoftness" type="range" min="10" max="100" step="5" prop:value=move || gradient_softness.get().to_string()
+                                    on:input=move |event| { if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) { if let Ok(value) = web_sys::HtmlInputElement::value(&input).parse::<u8>() { gradient_softness.set(value); } } }/>
+                                <div class="hint">"Controls blend radius and falloff for 2D radial meshes."</div>
+                            </div>
                         </div>
                     </details>
                     <div id="estimate" class="estimate">{move || format!("{} color layers · {} px tracing · more layers and pixels take longer", colors.get(), resolution.get())}</div>
