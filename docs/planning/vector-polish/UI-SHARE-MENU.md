@@ -126,6 +126,7 @@ Use the browser Web Share API (`navigator.share`) to open the native share sheet
 - Call the existing `open_in_firecraft()` implementation and preserve the direct-hash path for smaller payloads and version-1 `postMessage` handshake for larger payloads.
 - Preserve exact target origin, source-window validation, version checks, listener cleanup, timeout handling, and popup-blocked errors.
 - Do not change FireCraft protocol names, origin, payload schema, or its 16 MiB import limit as part of the menu change.
+- Before opening the message bridge, measure the outgoing SVG in UTF-8 bytes and reject payloads above FireCraft's 16 MiB external-import limit with an actionable Download SVG message. Do not open a window that cannot accept the payload.
 - Verify compatibility against FireCraft's current source before changing constants. Its current `app/src/external_import.rs` documents a 16 MiB message/hash import ceiling and the `firecraft:ready` → `firecraft:import` → `firecraft:imported` version-1 handshake.
 
 ## 4. Disclosure, dialog and accessibility
