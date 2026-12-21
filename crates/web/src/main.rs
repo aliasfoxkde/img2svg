@@ -1548,18 +1548,32 @@ fn App() -> impl IntoView {
     view! {
         <div class="wrap">
             <header class="hero">
-                <div class="hero-copy">
-                    <h1>"img2svg"</h1>
-                    <p class="tagline">
-                        "A fully free to use, open source and non-AI simple Raster Image to Vector graphics converter proof of concept experiment for "
-                        <a href="https://github.com/aliasfoxkde/FireCraft" target="_blank" rel="noopener">"FireCraft"</a>
-                        ". Fast and runs client side on your machine, nothing is uploaded to the cloud. "
-                        <a href="https://github.com/aliasfoxkde/img2svg" target="_blank" rel="noopener">"Source on GitHub"</a>
-                        "."
-                    </p>
+                <div class="hero-brand">
+                    <div class="brand-mark" aria-hidden="true">
+                        <svg viewBox="0 0 40 40" width="38" height="38" fill="none">
+                            <rect x="2" y="2" width="36" height="36" rx="10" fill="url(#brandBg)" stroke="#fbbf24" stroke-opacity="0.45" stroke-width="1.5"/>
+                            <path d="M9 27l7-9 5 6 4-5 6 8H9z" fill="#0b0d17" fill-opacity="0.88"/>
+                            <circle cx="27" cy="14" r="3" fill="#0b0d17" fill-opacity="0.88"/>
+                            <defs>
+                                <linearGradient id="brandBg" x1="2" y1="2" x2="38" y2="38" gradientUnits="userSpaceOnUse">
+                                    <stop offset="0" stop-color="#f97316"/>
+                                    <stop offset="1" stop-color="#fbbf24"/>
+                                </linearGradient>
+                            </defs>
+                        </svg>
+                    </div>
+                    <div class="hero-copy">
+                        <h1>"img"<span>"2svg"</span></h1>
+                        <p class="tagline">
+                            "Free, open source, non-AI raster-to-vector converter for "
+                            <a href="https://github.com/aliasfoxkde/FireCraft" target="_blank" rel="noopener">"FireCraft"</a>
+                            ". Runs 100% client-side in your browser — nothing is uploaded."
+                        </p>
+                    </div>
                 </div>
                 <div class="hero-actions">
-                    <a class="github-link" href="https://github.com/aliasfoxkde/img2svg" target="_blank" rel="noopener" aria-label="View source on GitHub"></a>
+                    <a class="github-link" href="https://github.com/aliasfoxkde/img2svg" target="_blank" rel="noopener" title="Source on GitHub" aria-label="View source on GitHub"></a>
+                    <a class="wiki-link" href="https://github.com/aliasfoxkde/img2svg/wiki" target="_blank" rel="noopener" title="Documentation Wiki" aria-label="Open documentation wiki">"?"</a>
                     <button class="theme-toggle" type="button" on:click=move |_| cycle_theme()>
                         {move || match theme.get().as_str() {
                             "light" => "☀ Light",
@@ -1576,7 +1590,19 @@ fn App() -> impl IntoView {
             </header>
             <main class="grid">
                 <section class="card">
-                    <h2>"Source image"</h2>
+                    <div class="card-head">
+                        <span class="card-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="3" y="3" width="18" height="18" rx="3"/>
+                                <circle cx="8.5" cy="8.5" r="1.5"/>
+                                <path d="M21 15l-5-5L5 21"/>
+                            </svg>
+                        </span>
+                        <div>
+                            <h2>"Source Image"</h2>
+                            <p class="card-sub">"Upload or choose an image"</p>
+                        </div>
+                    </div>
                     <label id="drop" class="drop" class:over=move || over.get()
                         on:dragover=move |event: web_sys::DragEvent| { web_sys::Event::prevent_default(&event); over.set(true); }
                         on:dragleave=move |_event: web_sys::DragEvent| { over.set(false); }
@@ -1605,6 +1631,7 @@ fn App() -> impl IntoView {
                         </span>
                     </label>
                     <div id="sourceName" class="status">{move || source_name.get()}</div>
+                    <div class="preset-label">"Quick Presets"</div>
                     <div class="preset-row" aria-label="Quality presets">
                         <button class="preset" class:active=move || preset.get() == "fast" on:click=move |_| set_preset("fast")>"Fast"</button>
                         <button class="preset" class:active=move || preset.get() == "balanced" on:click=move |_| set_preset("balanced")>"Balanced"</button>
@@ -1784,7 +1811,18 @@ fn App() -> impl IntoView {
                     </div>
                 </section>
                 <section class="card">
-                    <h2>"Vector preview"</h2>
+                    <div class="card-head">
+                        <span class="card-icon card-icon-preview" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+                                <circle cx="12" cy="12" r="3"/>
+                            </svg>
+                        </span>
+                        <div>
+                            <h2>"Vector Preview"</h2>
+                            <p class="card-sub">"View and download your SVG"</p>
+                        </div>
+                    </div>
                     <div class="preview-shell">
                     <div id="result" class="result">
                         <div id="empty" class="empty" class:hidden=move || preview_url.get().is_some()>"Your vector preview will appear here"</div>
@@ -1867,15 +1905,15 @@ fn App() -> impl IntoView {
                                     <option value="8">"8×"</option>
                                 </select>
                             </div>
-                            <div class="export-row">
-                                <button class="btn" on:click=move |_| download("png")>"PNG"</button>
-                                <button class="btn" on:click=move |_| download("jpg")>"JPG"</button>
-                                <button class="btn" on:click=move |_| download("webp")>"WEBP"</button>
-                                <button class="btn" on:click=move |_| download("avif")>"AVIF"</button>
-                                <button class="btn" on:click=move |_| download("tiff")>"TIFF"</button>
-                                <button class="btn" on:click=move |_| download("pdf")>"PDF"</button>
-                                <button class="btn" on:click=move |_| download("eps")>"EPS"</button>
-                                <button class="btn" on:click=move |_| download("dxf")>"DXF"</button>
+                            <div class="export-row export-grid">
+                                <button class="btn export-tile" on:click=move |_| download("png")><span>"PNG"</span></button>
+                                <button class="btn export-tile" on:click=move |_| download("jpg")><span>"JPG"</span></button>
+                                <button class="btn export-tile" on:click=move |_| download("webp")><span>"WEBP"</span></button>
+                                <button class="btn export-tile" on:click=move |_| download("avif")><span>"AVIF"</span></button>
+                                <button class="btn export-tile" on:click=move |_| download("tiff")><span>"TIFF"</span></button>
+                                <button class="btn export-tile" on:click=move |_| download("pdf")><span>"PDF"</span></button>
+                                <button class="btn export-tile" on:click=move |_| download("eps")><span>"EPS"</span></button>
+                                <button class="btn export-tile" on:click=move |_| download("dxf")><span>"DXF"</span></button>
                             </div>
                         </section>
                     </div>
@@ -2382,7 +2420,18 @@ fn App() -> impl IntoView {
                     </div>
                 </section>
             </main>
-            <footer><p class="note">"Images are traced in your browser. Higher detail settings take longer and cannot restore details missing from the source."</p></footer>
+            <footer class="app-footer">
+                <div class="footer-brand">
+                    <strong>"img"<span>"2svg"</span></strong>
+                    <span class="footer-sep">"|"</span>
+                    <span>"Fast. Powerful. Local."</span>
+                </div>
+                <div class="footer-links">
+                    <a href="https://github.com/aliasfoxkde/img2svg" target="_blank" rel="noopener">"Open Source"</a>
+                    <span>"·"</span>
+                    <a href="https://github.com/aliasfoxkde/FireCraft" target="_blank" rel="noopener">"FireCraft Compatible"</a>
+                </div>
+            </footer>
         </div>
     }
 }
