@@ -1089,6 +1089,7 @@ fn App() -> impl IntoView {
                             _ => "◐ Auto",
                         }}
                     </button>
+                    <a class="github-link" href="https://github.com/aliasfoxkde/img2svg" target="_blank" rel="noopener" aria-label="View source on GitHub"></a>
                     <button id="historyToggle" class="theme-toggle history-toggle" type="button" aria-controls="historyDrawer" aria-expanded=move || history_open.get().to_string()
                         on:click=move |_| history_open.update(|open| *open = !*open)>
                         "History"
@@ -1365,8 +1366,8 @@ fn App() -> impl IntoView {
                     </details>
                     <details class="advanced">
                         <summary>"Color layers"</summary>
-                        <p class="hint">"Recolor, hide, merge or remove each traced color."</p>
-                        <div class="history-list" style="margin-top:10px">
+                        <p class="hint">"One row per color in the output. Lower Color layers, or merge and remove rows you don't need."</p>
+                        <div class="history-list layer-list">
                             <For each=move || layers.get() key=|layer| layer.original children=move |layer| {
                                 let original = layer.original;
                                 let hex = format!("#{:02x}{:02x}{:02x}", original[0], original[1], original[2]);
@@ -1682,7 +1683,10 @@ async fn trace_with_potrace(image: RgbaImage, settings: &Settings) -> Result<Str
     );
     let mut mask = vec![255u8; prepared.width * prepared.height * 4];
     let mut union = vec![255u8; mask.len()];
-    for pixels in &prepared.layers {
+    for (index, pixels) in prepared.layers.iter().enumerate() {
+        if Some(index) == prepared.background_index {
+            continue;
+        }
         for pixel in pixels {
             let offset = *pixel as usize * 4;
             union[offset] = 0;
@@ -1737,8 +1741,8 @@ async fn trace_with_potrace(image: RgbaImage, settings: &Settings) -> Result<Str
             let transformed = img2svg_core::svg::transform_path_data(&data, matrix)
                 .map_err(|error| error.to_string())?;
             output.push_str(&format!(
-                "<path d=\"{transformed}\" fill=\"#{:02x}{:02x}{:02x}\" stroke=\"#{:02x}{:02x}{:02x}\" stroke-width=\"1\" stroke-linejoin=\"round\"/>",
-                color[0], color[1], color[2], color[0], color[1], color[2]
+                "<path d=\"{transformed}\" fill=\"#{:02x}{:02x}{:02x}\"/>",
+                color[0], color[1], color[2]
             ));
         }
     }

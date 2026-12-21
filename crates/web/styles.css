@@ -135,3 +135,14 @@ button:disabled{opacity:.45;cursor:not-allowed;filter:grayscale(.4)}
 html:not(.dark) ::-webkit-scrollbar-thumb{background:#d6d3d1;background-clip:content-box}
 html:not(.dark) ::-webkit-scrollbar-thumb:hover{background:#a8a29e;background-clip:content-box}
 @media (prefers-reduced-motion:reduce){*,:before,:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+/* Full-width masthead and header actions. */
+.hero{display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px}
+.hero-copy{min-width:0;width:100%}
+.hero h1{width:100%}
+.hero-actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;align-items:center}
+.github-link{width:30px;height:30px;border-radius:999px;border:1px solid #ffffff26;background:#ffffff0d;color:inherit;display:inline-flex;align-items:center;justify-content:center;transition:border-color .15s ease,background .15s ease}
+.github-link::before{content:"";width:15px;height:15px;background:currentColor;-webkit-mask:url(github.svg) center/contain no-repeat;mask:url(github.svg) center/contain no-repeat}
+.github-link:hover{border-color:#d97706}
+html:not(.dark) .github-link{border-color:#00000026;background:#00000008}
+.layer-list{max-height:320px;overflow:auto;padding-right:2px}
