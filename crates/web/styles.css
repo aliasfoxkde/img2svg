@@ -903,6 +903,64 @@ input[type=range]:disabled {
   width: 100%;
 }
 
+.import-config-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  cursor: pointer;
+}
+
+.preset-save-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.preset-save-row .preset-name-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid #ffffff1a;
+  background: #1c1917;
+  color: inherit;
+  font-size: 12px;
+}
+
+.preset-save-row .preset {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 6px 10px;
+}
+
+.saved-presets-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.saved-preset-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.saved-preset-row .preset {
+  flex: 1 1 auto;
+  text-align: left;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+html:not(.dark) .preset-save-row .preset-name-input {
+  background: #fff;
+  border-color: #0000001f;
+}
+
 .history-storage {
   font-size: 11px;
   color: #a8a29e;

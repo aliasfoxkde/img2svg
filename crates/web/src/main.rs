@@ -406,6 +406,131 @@ fn trace_in_worker(
 
 const HISTORY_KEY: &str = "img2svg-history";
 const HISTORY_LIMIT_KEY: &str = "img2svg-history-limit";
+const CONFIG_KEY: &str = "img2svg-config";
+const PRESETS_KEY: &str = "img2svg-presets";
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct SavedPreset {
+    name: String,
+    settings: Settings,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct AppConfig {
+    #[serde(default = "d_config_version")]
+    version: u32,
+    #[serde(default)]
+    settings: Settings,
+    #[serde(default)]
+    post_smooth: u8,
+    #[serde(default)]
+    post_simplify: u8,
+    #[serde(default)]
+    minify_export: bool,
+    #[serde(default = "d_export_scale")]
+    export_scale: u32,
+    #[serde(default = "d_theme")]
+    theme: String,
+    #[serde(default = "d_history_limit")]
+    history_limit: usize,
+    #[serde(default = "d_preview_bg")]
+    preview_bg: String,
+    #[serde(default = "d_neutral_pct")]
+    brightness: i32,
+    #[serde(default = "d_neutral_pct")]
+    contrast: i32,
+    #[serde(default = "d_neutral_pct")]
+    saturation: i32,
+    #[serde(default)]
+    hue: i32,
+    #[serde(default)]
+    saved_presets: Vec<SavedPreset>,
+}
+
+fn d_config_version() -> u32 {
+    1
+}
+fn d_export_scale() -> u32 {
+    1
+}
+fn d_theme() -> String {
+    "system".to_string()
+}
+fn d_history_limit() -> usize {
+    50
+}
+fn d_preview_bg() -> String {
+    "checker".to_string()
+}
+fn d_neutral_pct() -> i32 {
+    100
+}
+
+fn read_app_config() -> Option<AppConfig> {
+    local_storage()
+        .and_then(|storage| {
+            web_sys::Storage::get_item(&storage, CONFIG_KEY)
+                .ok()
+                .flatten()
+        })
+        .and_then(|text| serde_json::from_str::<AppConfig>(&text).ok())
+}
+
+fn save_app_config(config: &AppConfig) {
+    if let Some(storage) = local_storage() {
+        if let Ok(text) = serde_json::to_string(config) {
+            let _ = web_sys::Storage::set_item(&storage, CONFIG_KEY, &text);
+        }
+    }
+}
+
+fn read_saved_presets() -> Vec<SavedPreset> {
+    local_storage()
+        .and_then(|storage| {
+            web_sys::Storage::get_item(&storage, PRESETS_KEY)
+                .ok()
+                .flatten()
+        })
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn save_saved_presets(presets: &[SavedPreset]) {
+    if let Some(storage) = local_storage() {
+        if let Ok(text) = serde_json::to_string(presets) {
+            let _ = web_sys::Storage::set_item(&storage, PRESETS_KEY, &text);
+        }
+    }
+}
+
+fn parse_imported_config(json: &str) -> Result<AppConfig, String> {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(json) {
+        if value.get("settings").is_some() {
+            if let Ok(config) = serde_json::from_value::<AppConfig>(value.clone()) {
+                return Ok(config);
+            }
+        }
+        if let Ok(settings) = serde_json::from_value::<Settings>(value) {
+            return Ok(AppConfig {
+                version: 1,
+                settings: settings.clamped(),
+                post_smooth: 0,
+                post_simplify: 0,
+                minify_export: false,
+                export_scale: 1,
+                theme: "system".to_string(),
+                history_limit: read_history_limit(),
+                preview_bg: "checker".to_string(),
+                brightness: 100,
+                contrast: 100,
+                saturation: 100,
+                hue: 0,
+                saved_presets: read_saved_presets(),
+            });
+        }
+    }
+    Err("Invalid config JSON. Expected an img2svg config or settings object.".to_string())
+}
 
 fn read_history_limit() -> usize {
     local_storage()
@@ -454,32 +579,66 @@ struct SampleEntry {
 
 #[component]
 fn App() -> impl IntoView {
-    let colors = RwSignal::new(8u16);
-    let resolution = RwSignal::new(900u32);
-    let smooth = RwSignal::new(20u8);
-    let simplify = RwSignal::new(2u8);
-    let cleanup = RwSignal::new(0u8);
-    let connect_lines = RwSignal::new(0u8);
-    let line_thickness = RwSignal::new(0i8);
-    let min_area = RwSignal::new(0u32);
-    let precision = RwSignal::new(0u8);
-    let post_smooth = RwSignal::new(0u8);
-    let post_simplify = RwSignal::new(0u8);
-    let minify_export = RwSignal::new(false);
-    let pre_contrast = RwSignal::new(0i32);
-    let pre_brightness = RwSignal::new(0i32);
-    let pre_threshold = RwSignal::new(0u32);
-    let seam_overlap = RwSignal::new(0u8);
-    let vivid = RwSignal::new(false);
-    let remove_background = RwSignal::new(false);
-    let monochrome = RwSignal::new(false);
-    let gradient_mode = RwSignal::new("auto".to_string());
-    let gradient_stops = RwSignal::new(0u16);
-    let gradient_angle = RwSignal::new(-1i16);
-    let gradient_softness = RwSignal::new(55u8);
-    let gradient_complexity = RwSignal::new(0u8);
-    let region_gradients = RwSignal::new(false);
-    let tracer = RwSignal::new("potrace".to_string());
+    let saved_cfg = read_app_config();
+    let initial_settings = saved_cfg
+        .as_ref()
+        .map(|c| c.settings.clamped())
+        .unwrap_or_default();
+
+    let colors = RwSignal::new(initial_settings.quantize_k);
+    let resolution = RwSignal::new(initial_settings.resolution);
+    let smooth = RwSignal::new(initial_settings.smoothing);
+    let simplify = RwSignal::new(initial_settings.simplify);
+    let cleanup = RwSignal::new(initial_settings.cleanup);
+    let connect_lines = RwSignal::new(initial_settings.connect_lines);
+    let line_thickness = RwSignal::new(initial_settings.line_thickness);
+    let min_area = RwSignal::new(initial_settings.min_area);
+    let precision = RwSignal::new(initial_settings.precision);
+    let post_smooth = RwSignal::new(saved_cfg.as_ref().map(|c| c.post_smooth).unwrap_or(0));
+    let post_simplify = RwSignal::new(saved_cfg.as_ref().map(|c| c.post_simplify).unwrap_or(0));
+    let minify_export = RwSignal::new(saved_cfg.as_ref().map(|c| c.minify_export).unwrap_or(false));
+    let pre_contrast = RwSignal::new(initial_settings.pre_contrast);
+    let pre_brightness = RwSignal::new(initial_settings.pre_brightness);
+    let pre_threshold = RwSignal::new(initial_settings.pre_threshold);
+    let invert = RwSignal::new(initial_settings.invert);
+    let seam_overlap = RwSignal::new(initial_settings.seam_overlap);
+    let alphamax = RwSignal::new(initial_settings.alphamax);
+    let turnpolicy = RwSignal::new(initial_settings.turnpolicy);
+    let quantizer = RwSignal::new(
+        if initial_settings.quantizer == img2svg_core::settings::Quantizer::Kmeans {
+            "kmeans".to_string()
+        } else {
+            "histogram".to_string()
+        },
+    );
+    let vivid = RwSignal::new(initial_settings.palette_mode == PaletteMode::Vivid);
+    let remove_background = RwSignal::new(initial_settings.remove_background);
+    let monochrome = RwSignal::new(initial_settings.monochrome);
+    let gradient_mode = RwSignal::new(
+        match initial_settings.gradient_mode {
+            img2svg_core::settings::GradientMode::Auto => "auto",
+            img2svg_core::settings::GradientMode::Off => "off",
+            img2svg_core::settings::GradientMode::Linear => "linear",
+            img2svg_core::settings::GradientMode::Radial => "radial",
+            img2svg_core::settings::GradientMode::Mesh => "mesh",
+            img2svg_core::settings::GradientMode::Averaged => "averaged",
+        }
+        .to_string(),
+    );
+    let gradient_stops = RwSignal::new(initial_settings.gradient_stops);
+    let gradient_angle = RwSignal::new(initial_settings.gradient_angle);
+    let gradient_softness = RwSignal::new(initial_settings.gradient_softness);
+    let gradient_complexity = RwSignal::new(initial_settings.gradient_complexity);
+    let region_gradients = RwSignal::new(initial_settings.region_gradients);
+    let tracer = RwSignal::new(
+        if initial_settings.tracer == img2svg_core::settings::Tracer::Vtracer {
+            "vtracer".to_string()
+        } else {
+            "potrace".to_string()
+        },
+    );
+    let saved_presets: RwSignal<Vec<SavedPreset>> = RwSignal::new(read_saved_presets());
+    let new_preset_name = RwSignal::new(String::new());
 
     let selected_file: RwSignal<Option<web_sys::Blob>> = RwSignal::new(None);
     let original_url: RwSignal<Option<String>> = RwSignal::new(None);
@@ -489,7 +648,13 @@ fn App() -> impl IntoView {
     let svg_text: RwSignal<Option<String>> = RwSignal::new(None);
     let preview_url: RwSignal<Option<String>> = RwSignal::new(None);
     let preview_modal_open = RwSignal::new(false);
-    let preview_modal_bg = RwSignal::new("checker".to_string());
+    let preview_modal_bg = RwSignal::new(
+        saved_cfg
+            .as_ref()
+            .map(|c| c.preview_bg.clone())
+            .filter(|v| matches!(v.as_str(), "checker" | "light" | "dark"))
+            .unwrap_or_else(|| "checker".to_string()),
+    );
     let downloads_visible = RwSignal::new(false);
     let over = RwSignal::new(false);
     let sample_loading = RwSignal::new(false);
@@ -498,16 +663,32 @@ fn App() -> impl IntoView {
     let preset = RwSignal::new("balanced".to_string());
     let compare_value = RwSignal::new(50u32);
     let zoom = RwSignal::new("1".to_string());
-    let export_scale = RwSignal::new(1u32);
+    let export_scale = RwSignal::new(
+        saved_cfg
+            .as_ref()
+            .map(|c| c.export_scale)
+            .filter(|v| matches!(v, 1 | 2 | 4 | 8))
+            .unwrap_or(1),
+    );
     let history: RwSignal<Vec<HistoryItem>> = RwSignal::new(read_history());
-    let history_limit = RwSignal::new(read_history_limit());
+    let history_limit = RwSignal::new(
+        saved_cfg
+            .as_ref()
+            .map(|c| c.history_limit.clamp(1, 50))
+            .unwrap_or_else(read_history_limit),
+    );
     let history_open = RwSignal::new(false);
     let theme = RwSignal::new(
-        local_storage()
-            .and_then(|storage| {
-                web_sys::Storage::get_item(&storage, "img2svg-theme")
-                    .ok()
-                    .flatten()
+        saved_cfg
+            .as_ref()
+            .map(|c| c.theme.clone())
+            .filter(|value| matches!(value.as_str(), "system" | "light" | "dark"))
+            .or_else(|| {
+                local_storage().and_then(|storage| {
+                    web_sys::Storage::get_item(&storage, "img2svg-theme")
+                        .ok()
+                        .flatten()
+                })
             })
             .filter(|value| matches!(value.as_str(), "system" | "light" | "dark"))
             .unwrap_or_else(|| "system".to_string()),
@@ -515,10 +696,10 @@ fn App() -> impl IntoView {
     let selection_version = RwSignal::new(0u32);
     let base_svg: RwSignal<Option<String>> = RwSignal::new(None);
     let layers: RwSignal<Vec<LayerEdit>> = RwSignal::new(Vec::new());
-    let brightness = RwSignal::new(100i32);
-    let contrast = RwSignal::new(100i32);
-    let saturation = RwSignal::new(100i32);
-    let hue = RwSignal::new(0i32);
+    let brightness = RwSignal::new(saved_cfg.as_ref().map(|c| c.brightness).unwrap_or(100));
+    let contrast = RwSignal::new(saved_cfg.as_ref().map(|c| c.contrast).unwrap_or(100));
+    let saturation = RwSignal::new(saved_cfg.as_ref().map(|c| c.saturation).unwrap_or(100));
+    let hue = RwSignal::new(saved_cfg.as_ref().map(|c| c.hue).unwrap_or(0));
 
     let compare_ref = NodeRef::<html::Div>::new();
     let before_clip_ref = NodeRef::<html::Div>::new();
@@ -604,7 +785,17 @@ fn App() -> impl IntoView {
         pre_contrast.set(settings.pre_contrast);
         pre_brightness.set(settings.pre_brightness);
         pre_threshold.set(settings.pre_threshold);
+        invert.set(settings.invert);
         seam_overlap.set(settings.seam_overlap);
+        alphamax.set(settings.alphamax);
+        turnpolicy.set(settings.turnpolicy);
+        quantizer.set(
+            if settings.quantizer == img2svg_core::settings::Quantizer::Kmeans {
+                "kmeans".to_string()
+            } else {
+                "histogram".to_string()
+            },
+        );
         vivid.set(settings.palette_mode == PaletteMode::Vivid);
         remove_background.set(settings.remove_background);
         monochrome.set(settings.monochrome);
@@ -746,7 +937,15 @@ fn App() -> impl IntoView {
         pre_contrast: pre_contrast.get_untracked(),
         pre_brightness: pre_brightness.get_untracked(),
         pre_threshold: pre_threshold.get_untracked(),
+        invert: invert.get_untracked(),
         seam_overlap: seam_overlap.get_untracked(),
+        alphamax: alphamax.get_untracked(),
+        turnpolicy: turnpolicy.get_untracked(),
+        quantizer: if quantizer.get_untracked() == "kmeans" {
+            img2svg_core::settings::Quantizer::Kmeans
+        } else {
+            img2svg_core::settings::Quantizer::Histogram
+        },
         palette_mode: if vivid.get_untracked() {
             PaletteMode::Vivid
         } else {
@@ -772,7 +971,106 @@ fn App() -> impl IntoView {
         gradient_softness: gradient_softness.get_untracked(),
         gradient_complexity: gradient_complexity.get_untracked(),
         region_gradients: region_gradients.get_untracked(),
-        ..Settings::default()
+    };
+
+    let read_config_tracked = move || AppConfig {
+        version: 1,
+        settings: Settings {
+            quantize_k: colors.get(),
+            resolution: resolution.get(),
+            smoothing: smooth.get(),
+            simplify: simplify.get(),
+            cleanup: cleanup.get(),
+            connect_lines: connect_lines.get(),
+            line_thickness: line_thickness.get(),
+            min_area: min_area.get(),
+            precision: precision.get(),
+            pre_contrast: pre_contrast.get(),
+            pre_brightness: pre_brightness.get(),
+            pre_threshold: pre_threshold.get(),
+            invert: invert.get(),
+            seam_overlap: seam_overlap.get(),
+            alphamax: alphamax.get(),
+            turnpolicy: turnpolicy.get(),
+            quantizer: if quantizer.get() == "kmeans" {
+                img2svg_core::settings::Quantizer::Kmeans
+            } else {
+                img2svg_core::settings::Quantizer::Histogram
+            },
+            palette_mode: if vivid.get() {
+                PaletteMode::Vivid
+            } else {
+                PaletteMode::Balanced
+            },
+            remove_background: remove_background.get(),
+            monochrome: monochrome.get(),
+            tracer: if tracer.get() == "vtracer" {
+                img2svg_core::settings::Tracer::Vtracer
+            } else {
+                img2svg_core::settings::Tracer::Potrace
+            },
+            gradient_mode: match gradient_mode.get().as_str() {
+                "off" => img2svg_core::settings::GradientMode::Off,
+                "linear" => img2svg_core::settings::GradientMode::Linear,
+                "radial" => img2svg_core::settings::GradientMode::Radial,
+                "mesh" => img2svg_core::settings::GradientMode::Mesh,
+                "averaged" => img2svg_core::settings::GradientMode::Averaged,
+                _ => img2svg_core::settings::GradientMode::Auto,
+            },
+            gradient_stops: gradient_stops.get(),
+            gradient_angle: gradient_angle.get(),
+            gradient_softness: gradient_softness.get(),
+            gradient_complexity: gradient_complexity.get(),
+            region_gradients: region_gradients.get(),
+        },
+        post_smooth: post_smooth.get(),
+        post_simplify: post_simplify.get(),
+        minify_export: minify_export.get(),
+        export_scale: export_scale.get(),
+        theme: theme.get(),
+        history_limit: history_limit.get().clamp(1, 50),
+        preview_bg: preview_modal_bg.get(),
+        brightness: brightness.get(),
+        contrast: contrast.get(),
+        saturation: saturation.get(),
+        hue: hue.get(),
+        saved_presets: saved_presets.get(),
+    };
+
+    Effect::new(move |_| {
+        let cfg = read_config_tracked();
+        save_app_config(&cfg);
+    });
+
+    let apply_app_config = move |cfg: AppConfig| {
+        apply_settings(cfg.settings.clamped());
+        post_smooth.set(cfg.post_smooth.min(10));
+        post_simplify.set(cfg.post_simplify.min(10));
+        minify_export.set(cfg.minify_export);
+        if matches!(cfg.export_scale, 1 | 2 | 4 | 8) {
+            export_scale.set(cfg.export_scale);
+        }
+        if matches!(cfg.theme.as_str(), "system" | "light" | "dark") {
+            theme.set(cfg.theme);
+            apply_theme();
+        }
+        let limit = cfg.history_limit.clamp(1, 50);
+        history_limit.set(limit);
+        if let Some(storage) = local_storage() {
+            let _ = web_sys::Storage::set_item(&storage, HISTORY_LIMIT_KEY, &limit.to_string());
+        }
+        if matches!(cfg.preview_bg.as_str(), "checker" | "light" | "dark") {
+            preview_modal_bg.set(cfg.preview_bg);
+        }
+        brightness.set(cfg.brightness.clamp(0, 200));
+        contrast.set(cfg.contrast.clamp(0, 200));
+        saturation.set(cfg.saturation.clamp(0, 200));
+        hue.set(cfg.hue.clamp(-180, 180));
+        if !cfg.saved_presets.is_empty() {
+            save_saved_presets(&cfg.saved_presets);
+            saved_presets.set(cfg.saved_presets);
+        }
+        refresh_edits();
     };
 
     let detect = move |blob: web_sys::Blob| {
@@ -1214,7 +1512,18 @@ fn App() -> impl IntoView {
         pre_contrast.set(0);
         pre_brightness.set(0);
         pre_threshold.set(0);
+        invert.set(false);
         seam_overlap.set(0);
+        alphamax.set(1.0);
+        turnpolicy.set(4);
+        quantizer.set("histogram".to_string());
+        post_smooth.set(0);
+        post_simplify.set(0);
+        minify_export.set(false);
+        brightness.set(100);
+        contrast.set(100);
+        saturation.set(100);
+        hue.set(0);
         gradient_mode.set("auto".to_string());
         gradient_stops.set(0);
         gradient_angle.set(-1);
@@ -1225,6 +1534,7 @@ fn App() -> impl IntoView {
         compare_value.set(50);
         set_zoom(1.0);
         update_compare(50.0);
+        refresh_edits();
     };
 
     // Kick off the initial sample after the first render.
@@ -1350,6 +1660,11 @@ fn App() -> impl IntoView {
                                 <div class="hint">"0 keeps colors; higher values binarize before tracing."</div>
                             </div>
                         </div>
+                        <label class="checkrow" style="margin-top:10px">
+                            <input id="invertColors" type="checkbox" prop:checked=move || invert.get()
+                                on:change=move |event| { if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) { invert.set(web_sys::HtmlInputElement::checked(&input)); } }/>
+                            <span>" Invert colors before tracing (white-on-black art)"</span>
+                        </label>
                     </details>
                     <details class="advanced">
                         <summary>"Color controls"</summary>
@@ -1388,6 +1703,18 @@ fn App() -> impl IntoView {
                                 <option value="vivid">"Vivid · favor distinct colors"</option>
                             </select>
                             <div class="hint">"Vivid mode spends more layers on colors that look different."</div>
+                        </div>
+                        <div class="control" style="margin-top:14px">
+                            <label for="quantizer">"Color quantizer"</label>
+                            <select id="quantizer" class="btn" style="width:100%" prop:value=move || quantizer.get()
+                                on:change=move |event| {
+                                    if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
+                                        quantizer.set(web_sys::HtmlSelectElement::value(&select));
+                                    }
+                                }>
+                                <option value="histogram">"Histogram · matches original converter"</option>
+                                <option value="kmeans">"K-means · iterative clustering"</option>
+                            </select>
                         </div>
                     </details>
                     <details class="advanced">
@@ -1573,6 +1900,35 @@ fn App() -> impl IntoView {
                                 <input id="lineThickness" type="range" min="-3" max="3" prop:value=move || line_thickness.get().to_string()
                                     on:input=move |event| { if let Some(value) = range_input(event) { line_thickness.set(value as i32 as i8); preset.set(String::new()); } }/>
                                 <div class="hint">"Thicken or thin every traced layer."</div>
+                            </div>
+                            <div class="control">
+                                <label for="alphamax">"Corner sharpness " <span id="alphamaxValue">{move || format!("{:.2}", alphamax.get())}</span></label>
+                                <input id="alphamax" type="range" min="0" max="1.33" step="0.05" prop:value=move || format!("{:.2}", alphamax.get())
+                                    on:input=move |event| {
+                                        if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                            if let Ok(value) = web_sys::HtmlInputElement::value(&input).parse::<f64>() {
+                                                alphamax.set(value.clamp(0.0, 1.334));
+                                            }
+                                        }
+                                    }/>
+                                <div class="hint">"Potrace alphamax: 0 sharp corners, 1.33 very smooth curves."</div>
+                            </div>
+                            <div class="control">
+                                <label for="turnpolicy">"Turn policy"</label>
+                                <select id="turnpolicy" class="btn" style="width:100%" prop:value=move || turnpolicy.get().to_string()
+                                    on:change=move |event| {
+                                        if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
+                                            turnpolicy.set(web_sys::HtmlSelectElement::value(&select).parse::<u8>().unwrap_or(4).min(6));
+                                        }
+                                    }>
+                                    <option value="0">"Black"</option>
+                                    <option value="1">"White"</option>
+                                    <option value="2">"Left"</option>
+                                    <option value="3">"Right"</option>
+                                    <option value="4">"Minority (default)"</option>
+                                    <option value="5">"Majority"</option>
+                                    <option value="6">"Random"</option>
+                                </select>
                             </div>
                         </div>
                     </details>
@@ -1822,12 +2178,87 @@ fn App() -> impl IntoView {
                                         history_open.set(false);
                                     }>"Stylized wash"</button>
                                     <button class="preset" type="button" on:click=move |_| {
-                                        if let Ok(json) = serde_json::to_string_pretty(&read_settings()) {
+                                        if let Ok(json) = serde_json::to_string_pretty(&read_config_tracked()) {
                                             if let Ok(blob) = blob_from_text(&json, "application/json") {
-                                                download_blob(&blob, "img2svg-preset.json");
+                                                download_blob(&blob, "img2svg-config.json");
                                             }
                                         }
-                                    }>"Export JSON"</button>
+                                    }>"Export config"</button>
+                                    <label class="preset import-config-label">
+                                        "Import config"
+                                        <input type="file" accept=".json,application/json" style="display:none"
+                                            on:change=move |event| {
+                                                let input = web_sys::Event::target(&event).and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok());
+                                                let Some(file) = input.as_ref().and_then(web_sys::HtmlInputElement::files).and_then(|f| f.get(0)) else {
+                                                    return;
+                                                };
+                                                let blob: web_sys::Blob = file.into();
+                                                if let Some(el) = input {
+                                                    web_sys::HtmlInputElement::set_value(&el, "");
+                                                }
+                                                spawn_local(async move {
+                                                    match JsFuture::from(web_sys::Blob::text(&blob)).await {
+                                                        Ok(text) => {
+                                                            let json = text.as_string().unwrap_or_default();
+                                                            match parse_imported_config(&json) {
+                                                                Ok(cfg) => {
+                                                                    apply_app_config(cfg);
+                                                                    history_open.set(false);
+                                                                    status.set(("Config imported and saved to browser storage.".to_string(), false));
+                                                                }
+                                                                Err(err) => status.set((err, true)),
+                                                            }
+                                                        }
+                                                        Err(_) => status.set(("Could not read config JSON file.".to_string(), true)),
+                                                    }
+                                                });
+                                            }/>
+                                    </label>
+                                </div>
+                                <div class="preset-save-row">
+                                    <input type="text" class="preset-name-input" placeholder="Preset name…"
+                                        prop:value=move || new_preset_name.get()
+                                        on:input=move |event| {
+                                            if let Some(input) = web_sys::Event::target(&event).and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                                new_preset_name.set(web_sys::HtmlInputElement::value(&input));
+                                            }
+                                        }/>
+                                    <button class="preset" type="button" on:click=move |_| {
+                                        let name = new_preset_name.get_untracked().trim().to_string();
+                                        if name.is_empty() {
+                                            return;
+                                        }
+                                        let settings = read_settings();
+                                        let mut list = saved_presets.get_untracked();
+                                        list.retain(|p| p.name != name);
+                                        list.insert(0, SavedPreset { name, settings });
+                                        list.truncate(24);
+                                        save_saved_presets(&list);
+                                        saved_presets.set(list);
+                                        new_preset_name.set(String::new());
+                                    }>"Save"</button>
+                                </div>
+                                <div class="saved-presets-list">
+                                    <For each=move || saved_presets.get() key=|p| p.name.clone() children=move |p| {
+                                        let apply_p = p.settings.clone();
+                                        let del_name = p.name.clone();
+                                        let label = p.name.clone();
+                                        view! {
+                                            <div class="saved-preset-row">
+                                                <button class="preset" type="button" on:click=move |_| {
+                                                    apply_settings(apply_p.clone());
+                                                    history_open.set(false);
+                                                }>{label}</button>
+                                                <button class="history-remove" type="button" aria-label="Delete saved preset"
+                                                    on:click=move |_| {
+                                                        let mut list = saved_presets.get_untracked();
+                                                        list.retain(|item| item.name != del_name);
+                                                        save_saved_presets(&list);
+                                                        saved_presets.set(list);
+                                                    }>"×"</button>
+                                            </div>
+                                        }
+                                    }/>
                                 </div>
                                 <button class="preset" type="button" style="margin-top:6px" on:click=move |_| {
                                     reset_defaults();
@@ -1890,7 +2321,25 @@ fn App() -> impl IntoView {
                                         theme.set(next.to_string());
                                         apply_theme();
                                     }>{move || format!("Theme: {}", theme.get())}</button>
+                                    <button class="preset" type="button" on:click=move |_| {
+                                        let next = match preview_modal_bg.get_untracked().as_str() {
+                                            "checker" => "light",
+                                            "light" => "dark",
+                                            _ => "checker",
+                                        };
+                                        preview_modal_bg.set(next.to_string());
+                                    }>{move || format!("Preview bg: {}", preview_modal_bg.get())}</button>
+                                    <button class="preset" type="button" on:click=move |_| {
+                                        let next = match export_scale.get_untracked() {
+                                            1 => 2,
+                                            2 => 4,
+                                            4 => 8,
+                                            _ => 1,
+                                        };
+                                        export_scale.set(next);
+                                    }>{move || format!("Export scale: {}×", export_scale.get())}</button>
                                 </div>
+                                <p class="hint" style="margin-top:6px">"All options auto-save to browser storage."</p>
                             </details>
                             <button class="preset" type="button" disabled=move || history.get().is_empty() on:click=move |_| clear_history()>"Clear all"</button>
                         </div>
@@ -2011,6 +2460,14 @@ async fn trace_with_potrace(image: RgbaImage, settings: &Settings) -> Result<Str
     set(
         "opttolerance",
         &JsValue::from_f64((settings.smoothing as f64 / 100.0).clamp(0.05, 1.0)),
+    );
+    set(
+        "alphamax",
+        &JsValue::from_f64(settings.alphamax.clamp(0.0, 1.334)),
+    );
+    set(
+        "turnpolicy",
+        &JsValue::from_f64(settings.turnpolicy.min(6) as f64),
     );
     let mut mask = vec![255u8; prepared.width * prepared.height * 4];
     let mut union = vec![255u8; mask.len()];

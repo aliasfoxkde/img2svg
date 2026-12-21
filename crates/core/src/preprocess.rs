@@ -63,12 +63,13 @@ fn blur(image: &mut RgbaImage, sigma: f32) {
     *image = RgbaImage::from_buffer(buffer);
 }
 
-/// Contrast, brightness and optional threshold applied before tracing.
+/// Contrast, brightness, optional invert and threshold applied before tracing.
 fn adjust_input(image: &mut RgbaImage, settings: &Settings) {
     let contrast = settings.pre_contrast as f32;
     let brightness = settings.pre_brightness as f32;
     let threshold = settings.pre_threshold;
-    if contrast == 0.0 && brightness == 0.0 && threshold == 0 {
+    let invert = settings.invert;
+    if contrast == 0.0 && brightness == 0.0 && threshold == 0 && !invert {
         return;
     }
     let factor = (259.0 * (contrast + 255.0)) / (255.0 * (259.0 - contrast));
@@ -78,7 +79,12 @@ fn adjust_input(image: &mut RgbaImage, settings: &Settings) {
         }
         let mut channels = [0f32; 3];
         for channel in 0..3 {
-            let value = pixel[channel] as f32 + brightness;
+            let base = if invert {
+                255.0 - pixel[channel] as f32
+            } else {
+                pixel[channel] as f32
+            };
+            let value = base + brightness;
             channels[channel] = (factor * (value - 128.0) + 128.0).clamp(0.0, 255.0);
         }
         if threshold > 0 {
@@ -879,6 +885,17 @@ mod tests {
         );
         assert!(brighter.data[0] > 100);
         assert_eq!(&brighter.data[8..12], &[50, 50, 50, 0]);
+
+        let mut inverted = image(2, 1, &[[20, 100, 255, 255], [0, 0, 0, 0]]);
+        adjust_input(
+            &mut inverted,
+            &Settings {
+                invert: true,
+                ..Settings::default()
+            },
+        );
+        assert_eq!(&inverted.data[0..4], &[235, 155, 0, 255]);
+        assert_eq!(&inverted.data[4..8], &[0, 0, 0, 0]);
     }
 
     #[test]
