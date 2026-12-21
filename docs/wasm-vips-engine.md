@@ -12,7 +12,7 @@ The engine is opt-in: pick **wasm-vips** under *More color controls → Processi
 
 Sharp itself cannot be compiled to WebAssembly: it is a native N-API addon around libvips. The WebAssembly comparison engine is therefore libvips compiled with Emscripten (wasm-vips), and `site/wasm-vips-engine.mjs` mirrors the Sharp calls this app uses: autorotate, optional grayscale and blur, downsize-only resize, alpha handling, raw pixels, PNG mask encoding, and SVG raster export.
 
-Client-side rendering works: wasm-vips runs in the browser app for decoding, tracing input, and raster exports. It needs `SharedArrayBuffer`, which browsers expose only to cross-origin-isolated pages (`Cross-Origin-Opener-Policy: same-origin` plus `Cross-Origin-Embedder-Policy: require-corp`). GitHub Pages cannot send those headers, so `site/sw.js` adds them to navigation responses; the app reloads once after the service worker installs, then reports `crossOriginIsolated: true`. Without isolation the engine refuses to start with a clear message and the canvas engine keeps working.
+Client-side rendering works: wasm-vips runs in the `site/` PWA for decoding, tracing input, and raster exports (the Rust CSR app in `crates/web` keeps its own pipeline). It needs `SharedArrayBuffer`, which browsers expose only to cross-origin-isolated pages (`Cross-Origin-Opener-Policy: same-origin` plus `Cross-Origin-Embedder-Policy: require-corp`). GitHub Pages cannot send those headers, so `site/sw.js` adds them to navigation responses; the app reloads once after the service worker installs, then reports `crossOriginIsolated: true`. Without isolation the engine refuses to start with a clear message and the canvas engine keeps working.
 
 ## Per-engine options
 
