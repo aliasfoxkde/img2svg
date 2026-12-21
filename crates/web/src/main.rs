@@ -2032,24 +2032,25 @@ fn App() -> impl IntoView {
                                     let Some(svg) = svg_text.get_untracked() else {
                                         return;
                                     };
-                                    let compact = img2svg_core::export::minify_svg(&svg);
+                                    let compact = compact_svg_for_share_link(&svg);
                                     if compact.len() > MAX_SHARE_LINK_BYTES {
                                         let kb = compact.len() / 1024;
-                                        status.set((format!("SVG is {kb} KB (over 500 KB link limit) — use Open in FireCraft or Download SVG."), true));
+                                        status.set((format!("SVG is {kb} KB even after compaction (over 500 KB link limit) — use Open in FireCraft or Download SVG."), true));
                                         return;
                                     }
                                     let name = output_svg_name(&source_name.get_untracked());
                                     let b64 = base64url_encode(compact.as_bytes());
                                     let encoded_name = js_sys::encode_uri_component(&name).as_string().unwrap_or_default();
                                     let url = format!("https://aliasfoxkde.github.io/FireCraft/app/#import-svg-b64={b64}&import-name={encoded_name}");
-                                    copy_to_clipboard(url, status, "FireCraft share link copied to clipboard.");
+                                    let kb = compact.len() / 1024;
+                                    copy_to_clipboard(url, status, &format!("FireCraft link copied ({kb} KB)."));
                                 }>
                                     <svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
                                     "Copy FireCraft Link"
                                 </button>
                                 <button class="preset" type="button" on:click=move |_| {
                                     let name = output_svg_name(&source_name.get_untracked());
-                                    let compact = svg_text.get_untracked().map(|s| img2svg_core::export::minify_svg(&s)).unwrap_or_default();
+                                    let compact = svg_text.get_untracked().map(|s| compact_svg_for_share_link(&s)).unwrap_or_default();
                                     let share_url = if !compact.is_empty() && compact.len() <= MAX_SHARE_LINK_BYTES {
                                         let b64 = base64url_encode(compact.as_bytes());
                                         let encoded_name = js_sys::encode_uri_component(&name).as_string().unwrap_or_default();
@@ -2691,7 +2692,20 @@ fn base64url_encode(input: &[u8]) -> String {
     out
 }
 
-fn copy_to_clipboard(text: String, status: RwSignal<(String, bool)>, ok_msg: &'static str) {
+fn compact_svg_for_share_link(svg: &str) -> String {
+    let min = img2svg_core::export::minify_svg(svg);
+    if min.len() <= MAX_SHARE_LINK_BYTES {
+        return min;
+    }
+    let tenth = img2svg_core::svg::clean_paths(&min, 0.0, 1);
+    if tenth.len() <= MAX_SHARE_LINK_BYTES {
+        return tenth;
+    }
+    img2svg_core::svg::clean_paths(&tenth, 0.5, 2)
+}
+
+fn copy_to_clipboard(text: String, status: RwSignal<(String, bool)>, ok_msg: &str) {
+    let ok_msg = ok_msg.to_string();
     let nav = window().navigator();
     let Ok(clip) = js_sys::Reflect::get(&nav, &JsValue::from_str("clipboard")) else {
         status.set(("Clipboard unavailable in this browser.".to_string(), true));
@@ -2712,7 +2726,7 @@ fn copy_to_clipboard(text: String, status: RwSignal<(String, bool)>, ok_msg: &'s
     };
     spawn_local(async move {
         match JsFuture::from(promise).await {
-            Ok(_) => status.set((ok_msg.to_string(), false)),
+            Ok(_) => status.set((ok_msg, false)),
             Err(_) => status.set(("Could not copy to clipboard.".to_string(), true)),
         }
     });
