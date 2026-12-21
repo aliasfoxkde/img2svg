@@ -1,4 +1,10 @@
 mod editor;
+mod share;
+
+use share::{
+    compact_svg_for_share_link, copy_svg_css, copy_svg_html, firecraft_direct_url, output_svg_name,
+    qr_png_data_url, qr_svg_for_url, svg_data_uri, MAX_SHARE_LINK_BYTES,
+};
 
 use img2svg_core::auto::suggest_settings;
 use img2svg_core::edit::{apply_edits, unique_fills, Adjustments, LayerEdit};
@@ -648,6 +654,7 @@ fn App() -> impl IntoView {
     let status: RwSignal<(String, bool)> = RwSignal::new((String::new(), false));
     let qr_svg: RwSignal<Option<String>> = RwSignal::new(None);
     let qr_url: RwSignal<Option<String>> = RwSignal::new(None);
+    let vector_polish_enabled = RwSignal::new(false);
     let tracing = RwSignal::new(false);
     let svg_text: RwSignal<Option<String>> = RwSignal::new(None);
     let simple_gradient_available = Memo::new(move |_| {
@@ -849,8 +856,19 @@ fn App() -> impl IntoView {
             saturation: saturation.get_untracked(),
             hue: hue.get_untracked(),
         };
-        let cleaned = img2svg_core::svg::clean_paths(
+        let polish_profile = if vector_polish_enabled.get_untracked() {
+            img2svg_core::vector_polish::PolishProfile::Conservative
+        } else {
+            img2svg_core::vector_polish::PolishProfile::Off
+        };
+        let (polished, _) = img2svg_core::vector_polish::polish_svg(
             &base,
+            img2svg_core::vector_polish::PolishOptions {
+                profile: polish_profile,
+            },
+        );
+        let cleaned = img2svg_core::svg::clean_paths(
+            &polished,
             min_area.get_untracked() as f64,
             precision.get_untracked(),
         );
@@ -2087,7 +2105,7 @@ fn App() -> impl IntoView {
                                     let name = output_svg_name(&source_name.get_untracked());
                                     match firecraft_direct_url(&svg, &name) {
                                         Ok((url, bytes)) => copy_to_clipboard(url, status, &format!("FireCraft link copied ({} KB).", bytes / 1024)),
-                                        Err(error) => status.set((error, true)),
+                                        Err(error) => status.set((error.to_string(), true)),
                                     }
                                 }>
                                     <svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
@@ -2097,14 +2115,14 @@ fn App() -> impl IntoView {
                                 <button id="qrTrigger" class="preset" type="button"
                                     disabled=move || svg_text.get().as_ref().map(|svg| {
                                         let name = output_svg_name(&source_name.get());
-                                        firecraft_direct_url(svg, &name).and_then(|(url, _)| qr_svg_for_url(&url)).is_err()
+                                        firecraft_direct_url(svg, &name).map_err(|error| error.to_string()).and_then(|(url, _)| qr_svg_for_url(&url)).is_err()
                                     }).unwrap_or(true)
                                     aria-label="QR Code. Requires a FireCraft link that fits one QR symbol."
                                     title="QR requires a direct FireCraft link that fits one QR symbol."
                                     on:click=move |_| {
                                     let Some(svg) = svg_text.get_untracked() else { return; };
                                     let name = output_svg_name(&source_name.get_untracked());
-                                    match firecraft_direct_url(&svg, &name).and_then(|(url, _)| qr_svg_for_url(&url).map(|image| (url, image))) {
+                                    match firecraft_direct_url(&svg, &name).map_err(|error| error.to_string()).and_then(|(url, _)| qr_svg_for_url(&url).map(|image| (url, image))) {
                                         Ok((url, image)) => { qr_url.set(Some(url)); qr_svg.set(Some(image)); status.set(("QR code ready. Scanning opens this artwork in FireCraft Web.".to_string(), false)); if let Some(dialog) = document().get_element_by_id("qrDialog").and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok()) { let _ = dialog.focus(); } },
                                         Err(error) => status.set((error, true)),
                                     }
@@ -2117,7 +2135,7 @@ fn App() -> impl IntoView {
                                     let name = output_svg_name(&source_name.get_untracked());
                                     match firecraft_direct_url(&svg, &name) {
                                         Ok((url, _)) => share_link(&name, &url, status),
-                                        Err(error) => status.set((error, true)),
+                                        Err(error) => status.set((error.to_string(), true)),
                                     }
                                 }>
                                     <svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
@@ -2185,6 +2203,16 @@ fn App() -> impl IntoView {
                     </div>
                     <details class="advanced">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/></svg>"Line polish"</span></summary>
+                        <div class="control vector-polish-control">
+                            <label for="vectorPolish"><input id="vectorPolish" type="checkbox" prop:checked=move || vector_polish_enabled.get()
+                                on:change=move |event| {
+                                    if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                        vector_polish_enabled.set(web_sys::HtmlInputElement::checked(&input));
+                                        refresh_edits();
+                                    }
+                                }/> "Remove exactly redundant path segments"</label>
+                            <div class="hint">"Reversible, exact-only cleanup. Curves, corners, fills and holes are retained."</div>
+                        </div>
                         <p class="hint">"Morphological cleanup of each traced layer (Potrace)."</p>
                         <div class="controls">
                             <div class="control">
@@ -2756,98 +2784,6 @@ fn App() -> impl IntoView {
     }
 }
 
-fn output_svg_name(raw: &str) -> String {
-    let candidate = raw.split('·').next().unwrap_or(raw).trim();
-    let basename = candidate.rsplit(['/', '\\']).next().unwrap_or(candidate);
-    let mut safe: String = basename
-        .chars()
-        .filter(|ch| !ch.is_control())
-        .take(160)
-        .collect();
-    safe = safe.trim().trim_end_matches(".svg").trim().to_string();
-    if safe.is_empty() {
-        "img2svg-output.svg".to_string()
-    } else {
-        format!("{safe}.svg")
-    }
-}
-
-fn base64url_encode(input: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
-    for chunk in input.chunks(3) {
-        let b0 = chunk[0] as usize;
-        let b1 = chunk.get(1).copied().unwrap_or(0) as usize;
-        let b2 = chunk.get(2).copied().unwrap_or(0) as usize;
-        out.push(TABLE[b0 >> 2] as char);
-        out.push(TABLE[((b0 & 0x03) << 4) | (b1 >> 4)] as char);
-        if chunk.len() > 1 {
-            out.push(TABLE[((b1 & 0x0f) << 2) | (b2 >> 6)] as char);
-        }
-        if chunk.len() > 2 {
-            out.push(TABLE[b2 & 0x3f] as char);
-        }
-    }
-    out
-}
-
-fn compact_svg_for_share_link(svg: &str) -> String {
-    img2svg_core::export::minify_svg(svg)
-}
-
-fn firecraft_direct_url(svg: &str, name: &str) -> Result<(String, usize), String> {
-    let compact = compact_svg_for_share_link(svg);
-    let bytes = compact.len();
-    if bytes > MAX_SHARE_LINK_BYTES {
-        return Err(format!("SVG is {} KB (over the 500 KB direct-link limit). Use Open in FireCraft or Download SVG.", bytes / 1024));
-    }
-    let encoded_name: String = js_sys::encode_uri_component(name).into();
-    let url = format!(
-        "https://aliasfoxkde.github.io/FireCraft/app/#import-svg-b64={}&import-name={encoded_name}",
-        base64url_encode(compact.as_bytes())
-    );
-    Ok((url, bytes))
-}
-
-fn svg_data_uri(svg: &str) -> String {
-    let encoded = base64url_encode(svg.as_bytes())
-        .replace('-', "+")
-        .replace('_', "/");
-    let padded = format!("{encoded}{}", "=".repeat((4 - encoded.len() % 4) % 4));
-    format!("data:image/svg+xml;base64,{padded}")
-}
-
-fn copy_svg_css(svg: &str) -> String {
-    format!("img.img2svg-artwork {{ content: url(\"{}\"); display: block; max-width: 100%; height: auto; }}", svg_data_uri(svg))
-}
-
-fn copy_svg_html(svg: &str, name: &str) -> String {
-    let alt: String = name.chars().take(160).collect();
-    let alt = alt
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;");
-    format!("<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{alt}</title><body><img src=\"{}\" alt=\"{alt}\" style=\"display:block;max-width:100%;height:auto\"></body></html>", svg_data_uri(svg))
-}
-
-fn qr_svg_for_url(url: &str) -> Result<String, String> {
-    let qr = qrcodegen::QrCode::encode_text(url, qrcodegen::QrCodeEcc::Medium)
-        .map_err(|_| "This artwork's FireCraft link is too large for one QR code.".to_string())?;
-    let size = qr.size();
-    let extent = size + 8;
-    let mut paths = String::new();
-    for y in 0..size {
-        for x in 0..size {
-            if qr.get_module(x, y) {
-                paths.push_str(&format!("M{} {}h1v1h-1z", x + 4, y + 4));
-            }
-        }
-    }
-    Ok(format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {extent} {extent}\" shape-rendering=\"crispEdges\"><path fill=\"#fff\" d=\"M0 0h{extent}v{extent}H0z\"/><path fill=\"#000\" d=\"{paths}\"/></svg>"))
-}
-
 fn download_data_url(data: &str, filename: &str) {
     if let Ok(element) = document().create_element("a") {
         if let Ok(anchor) = element.dyn_into::<web_sys::HtmlAnchorElement>() {
@@ -2919,44 +2855,6 @@ fn restore_share_focus() {
     {
         let _ = trigger.focus();
     }
-}
-
-fn qr_png_data_url(url: &str) -> Result<String, String> {
-    let qr = qrcodegen::QrCode::encode_text(url, qrcodegen::QrCodeEcc::Medium)
-        .map_err(|_| "This artwork's FireCraft link is too large for one QR code.".to_string())?;
-    let scale = 8;
-    let extent = (qr.size() + 8) * scale;
-    let canvas = document()
-        .create_element("canvas")
-        .map_err(|_| "Could not create QR image canvas.".to_string())?
-        .dyn_into::<web_sys::HtmlCanvasElement>()
-        .map_err(|_| "Could not create QR image canvas.".to_string())?;
-    canvas.set_width(extent as u32);
-    canvas.set_height(extent as u32);
-    let ctx = canvas
-        .get_context("2d")
-        .map_err(|_| "Could not render QR image.".to_string())?
-        .ok_or("Could not render QR image.")?
-        .dyn_into::<web_sys::CanvasRenderingContext2d>()
-        .map_err(|_| "Could not render QR image.".to_string())?;
-    ctx.set_fill_style_str("#ffffff");
-    ctx.fill_rect(0.0, 0.0, extent as f64, extent as f64);
-    ctx.set_fill_style_str("#000000");
-    for y in 0..qr.size() {
-        for x in 0..qr.size() {
-            if qr.get_module(x, y) {
-                ctx.fill_rect(
-                    ((x + 4) * scale) as f64,
-                    ((y + 4) * scale) as f64,
-                    scale as f64,
-                    scale as f64,
-                );
-            }
-        }
-    }
-    canvas
-        .to_data_url_with_type("image/png")
-        .map_err(|_| "Could not encode QR PNG.".to_string())
 }
 
 fn copy_to_clipboard(text: String, status: RwSignal<(String, bool)>, ok_msg: &str) {
@@ -3045,7 +2943,6 @@ fn share_link(title: &str, url: &str, status: RwSignal<(String, bool)>) {
     copy_to_clipboard(url.to_string(), status, "Share link copied to clipboard.");
 }
 
-const MAX_SHARE_LINK_BYTES: usize = 500_000;
 const MAX_FIRECRAFT_BRIDGE_BYTES: usize = 16 * 1024 * 1024;
 
 /// Open the current SVG output in FireCraft Web.
@@ -3067,7 +2964,7 @@ fn open_in_firecraft(
     let win = window();
     let compact = compact_svg_for_share_link(svg);
     if compact.len() <= MAX_SHARE_LINK_BYTES {
-        let (url, _) = firecraft_direct_url(svg, name)?;
+        let (url, _) = firecraft_direct_url(svg, name).map_err(|error| error.to_string())?;
         let target = win.open_with_url_and_target(&url, "_blank").ok().flatten();
         if target.is_none() {
             return Err(
@@ -3412,38 +3309,4 @@ pub async fn trace_image(
         svg
     };
     Ok(svg)
-}
-
-#[cfg(test)]
-mod sharing_tests {
-    use super::*;
-
-    #[test]
-    fn output_names_are_basename_only_and_have_one_svg_extension() {
-        assert_eq!(output_svg_name("../art/猫.svg · original"), "猫.svg");
-        assert_eq!(output_svg_name("  \u{0007}  "), "img2svg-output.svg");
-        assert_eq!(output_svg_name("icon"), "icon.svg");
-    }
-
-    #[test]
-    fn copy_css_and_html_embed_the_full_svg_as_base64() {
-        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 0L1 1\"/></svg>";
-        let css = copy_svg_css(svg);
-        let html = copy_svg_html(svg, "<icon&\".svg");
-        let uri = svg_data_uri(svg);
-        assert!(css.contains(&uri));
-        assert!(html.contains(&uri));
-        assert!(html.contains("&lt;icon&amp;&quot;.svg"));
-        assert!(!html.contains("<svg"));
-    }
-
-    #[test]
-    fn qr_svg_contains_quiet_zone_and_is_deterministic() {
-        let url = "https://example.test/FireCraft/#import-svg-b64=abc";
-        let a = qr_svg_for_url(url).unwrap();
-        assert_eq!(a, qr_svg_for_url(url).unwrap());
-        assert!(a.contains("shape-rendering=\"crispEdges\""));
-        assert!(a.contains("viewBox=\"0 0 "));
-        assert!(a.contains("M4 4h1v1h-1z"));
-    }
 }
