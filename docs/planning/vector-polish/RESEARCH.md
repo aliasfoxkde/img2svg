@@ -163,3 +163,83 @@ A vector-specific learned model would need paired examples of raster inputs and 
 | Symmetry correction | Optional later | Risk of changing intentional asymmetric artwork |
 | VAE / learned model | No, not initial scope | No demonstrated need; does not solve geometry invariants by itself |
 
+
+
+## 10. QR Code standards and practical capacity
+
+QR Code Model 2 is standardized as ISO/IEC 18004. DENSO WAVE documents 40 symbol versions, from 21 × 21 through 177 × 177 modules. Capacity depends on the QR version, encoding mode and error-correction level; therefore a URL is not safely bounded by one universal character count.
+
+Primary references:
+- QR Code outline and standard capacity: https://www.qrcode.com/en/about/standards.html
+- Version and capacity tables: https://www.qrcode.com/en/about/version.html
+- Error correction levels: https://www.qrcode.com/en/about/error_correction.html
+- Quiet-zone / four-module margin: https://www.qrcode.com/en/howto/code.html
+
+DENSO lists a maximum of 2,953 bytes in byte mode at level L for the largest Model 2 symbol; higher error correction reduces capacity. DENSO describes level M as approximately 15% codeword restoration and notes it is the most commonly selected level. The QR renderer must still account for the complete UTF-8 URL, including the FireCraft origin, hash/import keys, filename and base64url payload. The direct SVG link policy of 500,000 bytes is not a QR capacity guarantee.
+
+**Decision:** use level M for normal screen/print sharing and rely on the encoder's real fit result. Do not silently downgrade to L or split the payload into multiple symbols. Use a four-module quiet zone, dark modules on a uniform light background, and no center logo in the initial implementation. A QR that technically encodes but cannot be scanned consistently is not a successful feature.
+
+## 11. QR encoder options
+
+### Nayuki qrcodegen (preferred initial candidate)
+
+- Project: https://www.nayuki.io/page/qr-code-generator-library
+- Rust crate: https://docs.rs/qrcodegen/latest/qrcodegen/
+- Source: https://github.com/nayuki/QR-Code-generator
+- License: MIT, as documented by the upstream project.
+
+The project documents all 40 Model 2 versions and four error-correction levels, text/byte encoding, automatic smallest-fitting version selection, and raw module access. The Rust implementation is documented as pure Rust with no third-party crate dependencies. This makes it a strong fit for the existing Rust/WASM app and custom self-contained SVG/PNG rendering.
+
+Limitations/verification:
+- Pin a version only after inspecting its current crate API and license metadata.
+- Build the actual `wasm32-unknown-unknown` target; do not infer browser compatibility from a native test alone.
+- Confirm the library's too-long input error maps to a user-facing capacity failure.
+- Keep rendering code in img2svg and maintain an explicit quiet-zone border.
+
+### Alternatives to compare, not accumulate
+
+- `qrcode` Rust crate: https://docs.rs/qrcode/latest/qrcode/ — encoder with rendering modules; inspect target features and optional image dependencies before adopting.
+- `qrcode-generator` Rust crate: https://docs.rs/qrcode-generator/latest/qrcode_generator/ — documents Model 2, Micro QR and rMQR, matrix export, PNG/SVG rendering; may be broader than this feature requires.
+
+Select one library. Prefer a small, auditable pure-Rust dependency that builds to WASM and exposes the module matrix. Avoid introducing a JS QR package if a Rust encoder already fits the app architecture, unless actual build/UX testing demonstrates a reason.
+
+## 12. Native device sharing and fallback semantics
+
+MDN references:
+- Web Share API: https://developer.mozilla.org/en-US/docs/Web/API/Web_Share_API
+- `Navigator.share()`: https://developer.mozilla.org/en-US/docs/Web/API/Navigator/share
+
+The Web Share API opens the OS/browser sharing mechanism for supported data. It is not Baseline across all widely used browsers, requires a secure context in supporting environments, and requires transient user activation. Share targets are chosen by the browser/OS, not by the app.
+
+**Decision:** expose `Share via Device` as a progressive enhancement. Invoke `navigator.share()` synchronously from the user's click path with the canonical FireCraft link. Unsupported API → copy the same URL and announce the fallback. Successful resolution → report share handoff success. `AbortError` → report cancellation, not success and not a failure. Other rejections → report the failure clearly; do not silently swallow them or share a different URL. Validate iOS Safari and Android Chrome where available, plus desktop unsupported paths.
+
+## 13. Existing share-path defects to resolve
+
+The current source snapshot reveals:
+- The generic Share handler can share the img2svg landing page when the payload exceeds the direct-link cutoff. That is not a share of the current artwork.
+- The Web Share promise only updates success when fulfilled; rejection/cancellation is not surfaced.
+- The link builder is duplicated across Share and Copy FireCraft Link.
+- The current share compaction calls path smoothing and non-zero simplification after minification. That can alter geometry even though the operation is presented as sharing the output.
+
+**Decision:** implement one tested lossless direct-link builder. If the exact final SVG cannot fit, return an explicit typed error. Do not silently replace content or geometry. Native Share and QR must both consume the exact same URL as Copy FireCraft Link.
+
+## 14. Data URI copy formats and safety
+
+The proposed CSS/HTML copy actions embed the final SVG in a base64 `data:image/svg+xml` URI. This avoids quote-escaping raw XML in attributes and makes the snippet self-contained. It also expands payload size and can create very large clipboard values; benchmark/test realistically sized outputs and surface clipboard errors.
+
+- Derive CSS class names from a fixed safe identifier, not user filenames.
+- Derive alt text from a sanitized basename and HTML-escape it.
+- Validate aspect ratio from a positive, finite viewBox width/height pair or a safe positive width/height fallback; omit dimensions rather than emit `NaN`, `Infinity` or malformed CSS.
+- Do not add remote resources or hidden network fetches.
+- The current application traces raster inputs; nevertheless, treat filenames as untrusted and keep serialization/escaping tests.
+
+## 15. Further geometry implementation cautions
+
+The first roadmap is ambitious. Keep the curve fitter and topology engine independently testable and avoid implementing every candidate algorithm at once.
+
+- Make parser normalization a documented subset contract. Unknown commands/elements or unsupported fill/rendering semantics must be preserved unchanged or cause the affected path to be skipped.
+- Compare Schneider fitting against the existing Potrace and VTracer spline outputs before adding a second smoothing pass.
+- Do not assume that Douglas–Peucker, Visvalingam–Whyatt, primitive fitting and cubic fitting can be safely composed in one pass. Benchmark candidates separately against the same corpus.
+- Shared-boundary reconstruction is substantially harder than per-path simplification. Start by detecting/diagnosing coincident boundaries; only enable canonical shared-edge replacement after seam/topology tests can prove correctness.
+- Ship conservative opt-in profiles first. Promote defaults only with before/after fixtures and documented per-class evidence.
+
