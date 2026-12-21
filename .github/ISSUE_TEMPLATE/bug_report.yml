@@ -1,0 +1,81 @@
+name: Bug report
+description: Something crashed, traced incorrectly, exported wrong, or looked broken.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. A sample image plus the settings used is the fastest way to reproduce a tracing problem.
+  - type: dropdown
+    id: app
+    attributes:
+      label: Where did it happen?
+      options:
+        - Browser app (crates/web, Rust/WASM)
+        - Legacy browser app (site/ PWA)
+        - Local dashboard (server.mjs)
+        - Build or scripts
+        - Documentation
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Engine
+      options:
+        - Default / not sure
+        - Canvas (browser)
+        - Sharp (native libvips)
+        - wasm-vips (WebAssembly libvips)
+        - Rust/WASM core
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Demo URL, release tag, or `git rev-parse --short HEAD`.
+      placeholder: e.g. 6920baa or https://img2svg-aliasfoxkde.pages.dev/
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you expected versus what you got. Screenshots are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Load ...
+        3. Set ...
+        4. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Sample image and settings
+      description: Attach or link the image, and list the preset plus any changed controls (colors, resolution, smoothing, cleanup, engine, and so on).
+    validations:
+      required: false
+  - type: input
+    id: environment
+    attributes:
+      label: Browser or runtime
+      placeholder: e.g. Firefox 133 on Linux, Safari on iOS 18, Node 24.4
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console output or error
+      description: Paste relevant logs. Remove secrets first.
+      render: shell
+    validations:
+      required: false

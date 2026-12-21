@@ -1,0 +1,53 @@
+# Getting started
+
+## Use the hosted app
+
+Open [img2svg-aliasfoxkde.pages.dev](https://img2svg-aliasfoxkde.pages.dev/),
+drop in an image or load a sample, pick a preset, and trace. Conversion happens
+in the browser; nothing is uploaded.
+
+## Run the local dashboard
+
+Requirements: Node.js 20 or newer.
+
+```sh
+npm ci
+npm start
+```
+
+Open <http://localhost:3000>. The dashboard serves the full-quality converter
+(Sharp by default) plus exports in every supported format, with an optional
+wasm-vips engine for comparison.
+
+## Build the browser apps
+
+### Rust CSR app (`crates/web`)
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli wasm-opt   # versions matching Cargo.lock / Binaryen
+scripts/build-web.sh                     # trunk build --release
+# or, offline:
+cargo build -p img2svg-web --target wasm32-unknown-unknown --release
+scripts/assemble-web-dist.sh
+```
+
+The output lands in `crates/web/dist`. Serve it over HTTP (a service worker and
+ES modules do not work from `file://`), for example with
+`npx wrangler@4.176.0 pages dev crates/web/dist`.
+
+### Legacy PWA (`site/`)
+
+```sh
+npx wrangler@4.176.0 pages dev site
+```
+
+## First trace
+
+1. Load an image with **Choose image** or **Load random sample**.
+2. Leave the **Balanced** preset selected.
+3. Press **Trace image**.
+4. Compare the preview, then download SVG or a raster export.
+
+If a trace looks wrong, try a higher trace resolution, fewer colors, or less
+cleanup. See [Usage](Usage) for what each control does.

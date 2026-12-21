@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions, ideas, and show-and-tell
+    url: https://github.com/aliasfoxkde/img2svg/discussions
+    about: Ask a question or share a result instead of opening an issue.
+  - name: Security vulnerability
+    url: https://github.com/aliasfoxkde/img2svg/security/advisories/new
+    about: Report vulnerabilities privately, never in a public issue.
+  - name: Support and documentation
+    url: https://github.com/aliasfoxkde/img2svg/blob/main/.github/SUPPORT.md
+    about: Where to find docs and how to get help.
