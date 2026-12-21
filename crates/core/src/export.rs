@@ -71,6 +71,62 @@ impl ExportFormat {
     }
 }
 
+/// Strip internal `data-*` metadata attributes and collapse inter-tag
+/// whitespace for smaller SVG/SVGZ downloads.
+pub fn minify_svg(svg: &str) -> String {
+    let mut out = String::with_capacity(svg.len());
+    let mut rest = svg;
+    while let Some(open) = rest.find('<') {
+        let between = &rest[..open];
+        if between.bytes().any(|b| !b.is_ascii_whitespace()) {
+            out.push_str(between.trim());
+        }
+        rest = &rest[open..];
+        let Some(close) = rest.find('>') else {
+            out.push_str(rest);
+            return out;
+        };
+        let tag = &rest[..=close];
+        if tag.starts_with("<svg") {
+            out.push_str(&strip_data_attributes(tag));
+        } else {
+            out.push_str(tag);
+        }
+        rest = &rest[close + 1..];
+    }
+    if rest.bytes().any(|b| !b.is_ascii_whitespace()) {
+        out.push_str(rest.trim());
+    }
+    out
+}
+
+fn strip_data_attributes(tag: &str) -> String {
+    let mut result = String::with_capacity(tag.len());
+    let mut rest = tag;
+    while let Some(start) = rest.find(" data-") {
+        result.push_str(&rest[..start]);
+        let after_name = &rest[start + 1..];
+        let Some(eq) = after_name.find('=') else {
+            rest = &rest[start + 1..];
+            continue;
+        };
+        let after_eq = &after_name[eq + 1..];
+        let Some(quote_char) = after_eq.chars().next().filter(|c| *c == '"' || *c == '\'') else {
+            rest = &rest[start + 1..];
+            continue;
+        };
+        let body = &after_eq[1..];
+        if let Some(end_quote) = body.find(quote_char) {
+            rest = &body[end_quote + 1..];
+        } else {
+            result.push_str(&rest[start..]);
+            return result;
+        }
+    }
+    result.push_str(rest);
+    result
+}
+
 fn write_zip(svg: &str) -> Result<Vec<u8>> {
     let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default()
@@ -88,10 +144,32 @@ fn write_svgz(svg: &str) -> Result<Vec<u8>> {
     Ok(encoder.finish()?)
 }
 
+fn strip_hidden_paths(svg: &str) -> String {
+    let mut out = String::with_capacity(svg.len());
+    let mut rest = svg;
+    while let Some(start) = rest.find("<path") {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let end = rest.find('>').map(|at| at + 1).unwrap_or(rest.len());
+        let tag = &rest[..end];
+        let hidden = crate::svg::attributes(tag).iter().any(|(key, value)| {
+            (*key == "display" && value.eq_ignore_ascii_case("none"))
+                || (*key == "visibility" && value.eq_ignore_ascii_case("hidden"))
+        });
+        if !hidden {
+            out.push_str(tag);
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 fn write_pdf(svg: &str) -> Result<Vec<u8>> {
     let (width, height) = dimensions(svg);
+    let visible = strip_hidden_paths(svg);
     let mut content = String::from("q\n");
-    for path in collect_paths(svg) {
+    for path in collect_paths(&visible) {
         let [red, green, blue] = path.fill;
         content.push_str(&format!(
             "{} {} {} rg\n",
@@ -188,7 +266,8 @@ fn write_eps(svg: &str) -> Result<Vec<u8>> {
         ),
         "1 setlinejoin 1 setlinecap".to_string(),
     ];
-    for path in collect_paths(svg) {
+    let visible = strip_hidden_paths(svg);
+    for path in collect_paths(&visible) {
         let [red, green, blue] = path.fill;
         lines.push(format!(
             "{} {} {} setrgbcolor",
@@ -275,7 +354,8 @@ fn write_dxf(svg: &str) -> Result<Vec<u8>> {
             lines.push(format_number(height - y));
         }
     };
-    for path in collect_paths(svg) {
+    let visible = strip_hidden_paths(svg);
+    for path in collect_paths(&visible) {
         let mut points: Vec<[f64; 2]> = Vec::new();
         let mut current = [0.0, 0.0];
         let mut start = [0.0, 0.0];
@@ -465,5 +545,32 @@ mod tests {
         assert_eq!(&webp[..4], b"RIFF");
         let tiff = export(SVG, ExportFormat::Tiff, 1).unwrap();
         assert_eq!(&tiff[..4], b"II*\0");
+    }
+
+    #[test]
+    fn minify_svg_strips_metadata_and_inter_tag_whitespace() {
+        let raw = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10" data-resolution="900" data-palette="3" data-layers="10,20,30">
+  <path d="M0 0 L10 10 Z" fill="#ff0000"/>
+</svg>"##;
+        let minified = minify_svg(raw);
+        assert!(!minified.contains("data-resolution="));
+        assert!(!minified.contains("data-palette="));
+        assert!(!minified.contains("data-layers="));
+        assert!(!minified.contains('\n'));
+        assert!(minified.contains(r##"fill="#ff0000"/>"##));
+    }
+
+    #[test]
+    fn vector_exports_omit_hidden_layers() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10" viewBox="0 0 20 10">
+<path d="M2 2 L10 2 L10 8 Z" fill="#ff0000"/>
+<path d="M12 2 L18 2 L18 8 Z" fill="#00ff00" display="none"/>
+</svg>"##;
+        let pdf = String::from_utf8(write_pdf(svg).unwrap()).unwrap();
+        assert!(pdf.contains("1 0 0 rg"));
+        assert!(!pdf.contains("0 1 0 rg"));
+        let eps = String::from_utf8(write_eps(svg).unwrap()).unwrap();
+        assert!(eps.contains("1 0 0 setrgbcolor"));
+        assert!(!eps.contains("0 1 0 setrgbcolor"));
     }
 }

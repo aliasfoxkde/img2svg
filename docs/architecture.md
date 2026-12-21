@@ -35,9 +35,12 @@ lifecycle on the main thread.
   uses browser codecs with Rust fallbacks and premultiplied-alpha resizing.
 - **Potrace is the default** because it reproduces the original converter's per-layer masks;
   VTracer is offered for smoother color regions.
-- **The palette is weighted k-means** seeded by weight and color distance, refined with Lloyd
-  iterations, and merged within 12 RGB units. This replaced raw histogram top-N, which
-  produced duplicate near-black and near-white layers.
-- **Layer overlap is confined to the traced silhouette.** Neighboring Potrace contours are
-  smoothed independently and can leave hairline gaps; overlapping only inside the silhouette
-  closes them without growing the outer shape.
+- **New `Settings` fields** (defaulting to classic NPM converter behavior): `seam_overlap`
+  (`0`–`2` px, default `0` so thin strokes stay crisp), `alphamax` (`0.0`–`1.334`, default `1.0`),
+  `turnpolicy` (`0`–`6`, default `4`), `quantizer` (`histogram` or `kmeans`, default `histogram`),
+  and `invert` (`bool`, default `false`).
+- **Layer overlap is optional and confined to the traced silhouette.** Neighboring Potrace contours
+  are smoothed independently and can leave hairline gaps; setting `seam_overlap > 0` overlaps only
+  inside the silhouette to close them without growing the outer shape.
+- **Exports:** `minify_svg` strips internal `data-*` attributes and inter-tag whitespace for smaller
+  SVG/SVGZ downloads. Vector exports (`PDF`, `EPS`, `DXF`) omit paths marked `display="none"`.

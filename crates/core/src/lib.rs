@@ -16,7 +16,7 @@ pub use error::{Error, Result};
 pub use export::{export, ExportFormat};
 pub use native::decode;
 pub use preprocess::{prepare, RgbaImage};
-pub use settings::{PaletteMode, Settings};
+pub use settings::{PaletteMode, Quantizer, Settings};
 pub use trace::{trace, vectorize, Traced};
 
 /// Decode image bytes and trace them in one step (native hosts).

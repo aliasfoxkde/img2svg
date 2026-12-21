@@ -16,6 +16,14 @@ pub enum PaletteMode {
     Vivid,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Quantizer {
+    #[default]
+    Histogram,
+    Kmeans,
+}
+
 fn d_quantize_k() -> u16 {
     8
 }
@@ -27,6 +35,12 @@ fn d_smoothing() -> u8 {
 }
 fn d_simplify() -> u8 {
     2
+}
+fn d_alphamax() -> f64 {
+    1.0
+}
+fn d_turnpolicy() -> u8 {
+    4
 }
 
 /// Tracing controls shared by the browser app and the local API.
@@ -72,6 +86,22 @@ pub struct Settings {
     /// Binarize the input at this luminance before tracing; 0 disables it.
     #[serde(default)]
     pub pre_threshold: u32,
+    /// Grow neighboring Potrace masks into each other inside the silhouette (0–2 px).
+    /// Default 0 keeps thin strokes sharp like the original NPM converter.
+    #[serde(default)]
+    pub seam_overlap: u8,
+    /// Potrace corner sharpness threshold (0.0 sharp – 1.334 smooth).
+    #[serde(default = "d_alphamax")]
+    pub alphamax: f64,
+    /// Potrace turn policy (0 black, 1 white, 2 left, 3 right, 4 minority, 5 majority, 6 random).
+    #[serde(default = "d_turnpolicy")]
+    pub turnpolicy: u8,
+    /// Color quantization algorithm (`histogram` matches the original NPM converter).
+    #[serde(default)]
+    pub quantizer: Quantizer,
+    /// Invert input luminance before tracing (useful for white-on-black artwork).
+    #[serde(default)]
+    pub invert: bool,
 }
 
 impl Default for Settings {
@@ -93,6 +123,11 @@ impl Default for Settings {
             pre_contrast: 0,
             pre_brightness: 0,
             pre_threshold: 0,
+            seam_overlap: 0,
+            alphamax: d_alphamax(),
+            turnpolicy: d_turnpolicy(),
+            quantizer: Quantizer::default(),
+            invert: false,
         }
     }
 }
@@ -117,6 +152,62 @@ impl Settings {
             pre_contrast: self.pre_contrast.clamp(-100, 100),
             pre_brightness: self.pre_brightness.clamp(-100, 100),
             pre_threshold: self.pre_threshold.min(254),
+            seam_overlap: self.seam_overlap.min(2),
+            alphamax: if self.alphamax.is_finite() {
+                self.alphamax.clamp(0.0, 1.334)
+            } else {
+                d_alphamax()
+            },
+            turnpolicy: self.turnpolicy.min(6),
+            quantizer: self.quantizer,
+            invert: self.invert,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_match_sharp_classic_potrace_behavior() {
+        let settings = Settings::default();
+        assert_eq!(settings.seam_overlap, 0);
+        assert_eq!(settings.alphamax, 1.0);
+        assert_eq!(settings.turnpolicy, 4);
+        assert_eq!(settings.quantizer, Quantizer::Histogram);
+        assert!(!settings.invert);
+    }
+
+    #[test]
+    fn clamped_bounds_new_fields_and_sanitizes_nan() {
+        let settings = Settings {
+            seam_overlap: 9,
+            alphamax: f64::NAN,
+            turnpolicy: 99,
+            ..Settings::default()
+        }
+        .clamped();
+        assert_eq!(settings.seam_overlap, 2);
+        assert_eq!(settings.alphamax, 1.0);
+        assert_eq!(settings.turnpolicy, 6);
+
+        let high = Settings {
+            alphamax: 5.0,
+            ..Settings::default()
+        }
+        .clamped();
+        assert_eq!(high.alphamax, 1.334);
+    }
+
+    #[test]
+    fn deserializes_legacy_json_without_new_fields() {
+        let parsed: Settings = serde_json::from_str(r#"{"quantize_k":6,"smoothing":12}"#).unwrap();
+        assert_eq!(parsed.quantize_k, 6);
+        assert_eq!(parsed.seam_overlap, 0);
+        assert_eq!(parsed.alphamax, 1.0);
+        assert_eq!(parsed.turnpolicy, 4);
+        assert_eq!(parsed.quantizer, Quantizer::Histogram);
+        assert!(!parsed.invert);
     }
 }
