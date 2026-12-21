@@ -1485,6 +1485,262 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #a8a29e; backgroun
   color: #fbbf24;
 }
 
+/* Prominent grid, preview toolbar, accordion icons, bubbly buttons & interactive glow */
+.card {
+  transition: border-color .22s ease, box-shadow .22s ease;
+}
+
+.card:hover {
+  border-color: #8b5cf640;
+  box-shadow: 0 0 0 1px #8b5cf624 inset, 0 0 32px #7c3aed18, 0 18px 44px #00000066;
+}
+
+.card-head-split {
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.card-head-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.preview-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.icon-btn,
+.toolbar-select {
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid #ffffff1f;
+  background: #1a1f33;
+  color: #e2e4f0;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 1px 0 #ffffff1a, 0 2px 8px #00000033;
+  transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease, background .16s ease;
+}
+
+.icon-btn {
+  width: 32px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.toolbar-select {
+  padding: 0 10px;
+  cursor: pointer;
+}
+
+.icon-btn:hover:not(:disabled),
+.toolbar-select:hover {
+  transform: translateY(-1px);
+  border-color: #f59e0b99;
+  color: #fde68a;
+  background: #232944;
+  box-shadow: inset 0 1px 0 #ffffff26, 0 0 14px #f9731633;
+}
+
+.result {
+  background-color: #cbd5e1;
+  background-image:
+    linear-gradient(45deg, #94a3b8 25%, transparent 25%),
+    linear-gradient(-45deg, #94a3b8 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #94a3b8 75%),
+    linear-gradient(-45deg, transparent 75%, #94a3b8 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+  border: 1px solid #ffffff26;
+  box-shadow: inset 0 0 0 1px #00000020, 0 8px 24px #00000044;
+}
+
+.result .empty {
+  background: #0b0d17cc;
+  color: #e2e4f0;
+  border-radius: 12px;
+  padding: 12px 18px;
+  backdrop-filter: blur(6px);
+}
+
+.summary-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.summary-icon {
+  color: #fbbf24;
+  flex: none;
+  transition: transform .18s ease, filter .18s ease;
+}
+
+.advanced {
+  transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
+}
+
+.advanced:hover {
+  background: #121626cc;
+  border-color: #f59e0b55;
+  box-shadow: 0 0 16px #f9731618;
+}
+
+.advanced:hover .summary-icon {
+  transform: scale(1.08);
+  filter: drop-shadow(0 0 6px #f59e0b80);
+}
+
+/* Bubbly, tactile buttons with interactive hover glow */
+.btn,
+.preset,
+.export-tile {
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 #ffffff1a, 0 2px 8px #00000033;
+  transition: transform .16s ease, background .16s ease, border-color .16s ease, box-shadow .16s ease, color .16s ease;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 15px;
+  font-weight: 600;
+}
+
+.btn-icon {
+  flex: none;
+}
+
+.btn:hover:not(:disabled),
+.preset:hover:not(:disabled),
+.export-tile:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+  box-shadow: inset 0 1px 0 #ffffff2a, 0 0 18px #8b5cf638, 0 6px 14px #00000044;
+}
+
+.primary {
+  border-radius: 13px;
+  background: linear-gradient(135deg, #f97316 0%, #fb923c 50%, #f59e0b 100%);
+  border: 1px solid #fde68a99;
+  box-shadow: inset 0 1px 0 #ffffff59, 0 6px 22px #f9731655;
+}
+
+.primary:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+  box-shadow: inset 0 1px 0 #ffffff77, 0 0 26px #f9731680, 0 10px 24px #f9731644;
+}
+
+.export-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding-top: 16px;
+}
+
+.export-section h3 {
+  margin: 0;
+}
+
+.export-scale {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 4px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #141828;
+  border: 1px solid #ffffff16;
+  font-size: 12.5px;
+  color: #c4c7d6;
+}
+
+.export-scale select {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 999px;
+  background: #1f253c;
+  border: 1px solid #ffffff1f;
+  box-shadow: none;
+}
+
+.export-tile:hover:not(:disabled) {
+  border-color: #f59e0baa;
+  box-shadow: inset 0 1px 0 #ffffff2a, 0 0 16px #f9731633, 0 6px 14px #00000044;
+}
+
+/* Status pill with bold emerald check or red X */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.status-ok {
+  color: #4ade80;
+}
+
+.status-err {
+  color: #f87171;
+}
+
+.status-info {
+  color: #fbbf24;
+  font-weight: 600;
+}
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 900;
+  flex: none;
+}
+
+.status-ok .status-badge {
+  background: #22c55e;
+  color: #052e16;
+  box-shadow: 0 0 12px #22c55e66;
+}
+
+.status-err .status-badge {
+  background: #ef4444;
+  color: #450a0a;
+  box-shadow: 0 0 12px #ef444466;
+}
+
+html:not(.dark) .icon-btn,
+html:not(.dark) .toolbar-select { background: #f4f3f7; border-color: #0000001a; color: #18181b; box-shadow: 0 1px 3px #00000010; }
+html:not(.dark) .result {
+  background-color: #f1f5f9;
+  background-image:
+    linear-gradient(45deg, #cbd5e1 25%, transparent 25%),
+    linear-gradient(-45deg, #cbd5e1 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #cbd5e1 75%),
+    linear-gradient(-45deg, transparent 75%, #cbd5e1 75%);
+}
+html:not(.dark) .export-scale { background: #f4f3f7; border-color: #00000014; color: #3f3f46; }
+html:not(.dark) .export-scale select { background: #fff; border-color: #0000001a; color: #18181b; }
+html:not(.dark) .status-ok { color: #15803d; }
+html:not(.dark) .status-err { color: #b91c1c; }
+html:not(.dark) .status-info { color: #92400e; }
+
 /* Light theme overrides for refreshed chrome */
 html:not(.dark) body {
   background:

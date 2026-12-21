@@ -1667,7 +1667,7 @@ fn App() -> impl IntoView {
                         </div>
                     </div>
                     <details class="advanced">
-                        <summary>"Pre-processing"</summary>
+                        <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>"Pre-processing"</span></summary>
                         <p class="hint">"Adjust the image before it is quantized and traced."</p>
                         <div class="controls">
                             <div class="control">
@@ -1694,7 +1694,7 @@ fn App() -> impl IntoView {
                         </label>
                     </details>
                     <details class="advanced">
-                        <summary>"Color controls"</summary>
+                        <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2Z"/></svg>"Color controls"</span></summary>
                         <label class="checkrow">
                             <input id="monochrome" type="checkbox" prop:checked=move || monochrome.get()
                                 on:change=move |event| { if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) { monochrome.set(web_sys::HtmlInputElement::checked(&input)); } }/>
@@ -1745,7 +1745,7 @@ fn App() -> impl IntoView {
                         </div>
                     </details>
                     <details class="advanced">
-                        <summary>"Gradient controls"</summary>
+                        <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0Z"/></svg>"Gradient controls"</span></summary>
                         <div class="control" style="margin-top:10px">
                             <label for="gradientMode">"Gradient mode"</label>
                             <select id="gradientMode" class="btn" style="width:100%" prop:value=move || gradient_mode.get()
@@ -1797,30 +1797,88 @@ fn App() -> impl IntoView {
                     </details>
                     <div id="estimate" class="estimate">{move || format!("{} color layers · {} px tracing · more layers and pixels take longer", colors.get(), resolution.get())}</div>
                     <div class="actions">
-                        <button id="trace" class="btn primary" disabled=move || selected_file.get().is_none() || tracing.get() on:click=move |_| trace()>"Trace image"</button>
-                        <button id="sample" class="btn" disabled=move || sample_loading.get() on:click=move |_| load_sample()>"Load random sample"</button>
+                        <button id="trace" class="btn primary" disabled=move || selected_file.get().is_none() || tracing.get() on:click=move |_| trace()>
+                            <svg class="btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M6 4l14 8-14 8V4Z"/></svg>
+                            "Trace Image"
+                        </button>
+                        <button id="sample" class="btn" disabled=move || sample_loading.get() on:click=move |_| load_sample()>"Load Random Sample"</button>
                         <button id="detect" class="btn" disabled=move || selected_file.get().is_none() || tracing.get()
-                            on:click=move |_| { if let Some(blob) = selected_file.get_untracked() { detect(blob); } }>"Detect settings"</button>
+                            on:click=move |_| { if let Some(blob) = selected_file.get_untracked() { detect(blob); } }>"Detect Settings"</button>
                     </div>
                     <div id="status" class="status" role="status" aria-live="polite"
-                        style=move || format!("color:{}", if status.get().1 { "#f87171" } else { "#fbbf24" })>
-                        {move || status.get().0}
+                        class:is-error=move || status.get().1
+                        class:is-success=move || {
+                            let (msg, err) = status.get();
+                            !err && !msg.is_empty() && (msg.contains("complete") || msg.contains("imported") || msg.contains("saved") || msg.contains("Detected"))
+                        }>
+                        {move || {
+                            let (msg, err) = status.get();
+                            if msg.is_empty() {
+                                view! { <span></span> }.into_any()
+                            } else if err {
+                                view! { <span class="status-pill status-err"><span class="status-badge" aria-hidden="true">"✕"</span>{msg}</span> }.into_any()
+                            } else if msg.contains("complete") || msg.contains("imported") || msg.contains("saved") || msg.contains("Detected") {
+                                view! { <span class="status-pill status-ok"><span class="status-badge" aria-hidden="true">"✓"</span>{msg}</span> }.into_any()
+                            } else {
+                                view! { <span class="status-pill status-info">{msg}</span> }.into_any()
+                            }
+                        }}
                     </div>
                     <div class="progress" class:hidden=move || !tracing.get() role="progressbar" aria-label="Conversion in progress">
                         <div class="progress-bar"></div>
                     </div>
                 </section>
                 <section class="card">
-                    <div class="card-head">
-                        <span class="card-icon card-icon-preview" aria-hidden="true">
-                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
-                                <circle cx="12" cy="12" r="3"/>
-                            </svg>
-                        </span>
-                        <div>
-                            <h2>"Vector Preview"</h2>
-                            <p class="card-sub">"View and download your SVG"</p>
+                    <div class="card-head card-head-split">
+                        <div class="card-head-main">
+                            <span class="card-icon card-icon-preview" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+                                    <circle cx="12" cy="12" r="3"/>
+                                </svg>
+                            </span>
+                            <div>
+                                <h2>"Vector Preview"</h2>
+                                <p class="card-sub">"View and download your SVG"</p>
+                            </div>
+                        </div>
+                        <div class="preview-toolbar" aria-label="Preview controls">
+                            <button class="icon-btn" type="button" title="Zoom in" aria-label="Zoom in"
+                                on:click=move |_| {
+                                    let next = match zoom.get_untracked().as_str() {
+                                        "1" => ("1.5", 1.5),
+                                        "1.5" => ("2", 2.0),
+                                        "2" => ("3", 3.0),
+                                        _ => ("1", 1.0),
+                                    };
+                                    zoom.set(next.0.to_string());
+                                    set_zoom(next.1);
+                                }>
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <circle cx="11" cy="11" r="7"/>
+                                    <path d="m21 21-4.3-4.3M11 8v6M8 11h6"/>
+                                </svg>
+                            </button>
+                            <select class="toolbar-select" aria-label="Preview scale" prop:value=move || zoom.get()
+                                on:change=move |event| {
+                                    if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
+                                        let value = web_sys::HtmlSelectElement::value(&select);
+                                        zoom.set(value.clone());
+                                        set_zoom(value.parse::<f64>().unwrap_or(1.0));
+                                    }
+                                }>
+                                <option value="1">"100%"</option>
+                                <option value="1.5">"150%"</option>
+                                <option value="2">"200%"</option>
+                                <option value="3">"300%"</option>
+                            </select>
+                            <button class="icon-btn" type="button" title="Full-screen SVG preview" aria-label="Full-screen SVG preview"
+                                disabled=move || preview_url.get().is_none()
+                                on:click=move |_| if preview_url.get_untracked().is_some() { preview_modal_open.set(true); }>
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+                                </svg>
+                            </button>
                         </div>
                     </div>
                     <div class="preview-shell">
@@ -1884,8 +1942,14 @@ fn App() -> impl IntoView {
                             <button id="previewSvg" class="btn" type="button"
                                 on:click=move |_| if preview_url.get_untracked().is_some() {
                                     preview_modal_open.set(true);
-                                }>"Preview SVG"</button>
-                            <button class="btn primary" on:click=move |_| download("svg")>"Download SVG"</button>
+                                }>
+                                <svg class="btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                                "Preview SVG"
+                            </button>
+                            <button class="btn primary" on:click=move |_| download("svg")>
+                                <svg class="btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                                "Download SVG"
+                            </button>
                             <button class="btn" on:click=move |_| download("svgz")>"SVGZ"</button>
                             <button class="btn" on:click=move |_| download("zip")>"ZIP"</button>
                         </div>
@@ -1918,7 +1982,7 @@ fn App() -> impl IntoView {
                         </section>
                     </div>
                     <details class="advanced">
-                        <summary>"Line polish"</summary>
+                        <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/></svg>"Line polish"</span></summary>
                         <p class="hint">"Morphological cleanup of each traced layer (Potrace)."</p>
                         <div class="controls">
                             <div class="control">
@@ -1971,7 +2035,7 @@ fn App() -> impl IntoView {
                         </div>
                     </details>
                     <details class="advanced">
-                        <summary>"Post-processing"</summary>
+                        <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="8" cy="6" r="2" fill="#0d101b"/><circle cx="16" cy="12" r="2" fill="#0d101b"/><circle cx="10" cy="18" r="2" fill="#0d101b"/></svg>"Post-processing"</span></summary>
                         <p class="hint">"Clean the traced paths and adjust colors. Edits are included in every export."</p>
                         <div class="controls">
                             <div class="control">
@@ -2035,7 +2099,7 @@ fn App() -> impl IntoView {
                         </div>
                     </details>
                     <details class="advanced">
-                        <summary>{move || { let n = layers.get().len(); if n == 0 { "Color layers".to_string() } else { format!("Color layers ({n})") } }}</summary>
+                        <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>{move || { let n = layers.get().len(); if n == 0 { "Color layers".to_string() } else { format!("Color layers ({n})") } }}</span></summary>
                         <p class="hint">"One row per flat fill or gradient stop. Recolor, hide, merge, or remove any layer — edits apply live to gradients too."</p>
                         <div class="history-list layer-list">
                             <For each=move || layers.get() key=|layer| layer.original children=move |layer| {
