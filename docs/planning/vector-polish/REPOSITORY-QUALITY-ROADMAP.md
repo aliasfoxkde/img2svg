@@ -4,7 +4,8 @@ This is the broader quality plan requested alongside Vector Polish and sharing. 
 
 ## Current audit snapshot
 
-- The working branch is `feat/vector-polish-and-share-workflow`. The share/contrast and source-image clipboard/700 px normalization work is committed and pushed through `ce8243d`; PR #12 remains a draft.
+- The working branch is `feat/vector-polish-and-share-workflow`. The share/contrast, source-image clipboard/700 px normalization and 10-default tiny-detail changes are pushed through `bcb64b0`; PR #12 remains a draft.
+- The latest app is published at https://aliasfoxkde.github.io/img2svg/ from commit `bcb64b0`. Pages deployment `50992927032` passed, and a production Chromium right-click opened the Source Image menu with all four actions. The feature ref was temporarily allowlisted for deployment and then removed; future Pages runs remain restricted to `main`.
 - Current user-facing app is the Rust/Leptos CSR app under `crates/web`; `site/` remains a legacy Node surface. Keep the initiative scoped to the Rust app unless a supported-surface audit proves parity is required.
 - Core SVG arc parsing now converts elliptical arcs to cubic Béziers. An exact-only `vector_polish` pass is implemented; it does not yet meet the requested curve fitting, region adjacency, topology measurement, or profile-specific quality criteria.
 - Sharing now has a canonical lossless direct URL builder, typed direct-link size errors, SVG/CSS/HTML copy helpers, local QR generation, responsive disclosure/grid work, and native-share error handling. Hosted Chromium E2E verifies the QR PNG by decoding its content; physical camera scanning and live FireCraft import still need separate evidence.
