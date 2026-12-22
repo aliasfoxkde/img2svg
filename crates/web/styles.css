@@ -1473,7 +1473,6 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #a8a29e; backgroun
 
 @media (max-width: 560px) {
   .export-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .share-row { width: min(76vw, 300px); }
 }
 
 .export-tile:hover:not(:disabled) {
@@ -2288,3 +2287,7 @@ html:not(.dark) small{color:#57534e}
 html:not(.dark) .status{color:#92400e}
 html:not(.dark) .note{color:#57534e}
 html.dark .note{color:#94a3b8}
+
+@media (max-width: 560px) {
+  .share-row { width: min(76vw, 300px); }
+}
