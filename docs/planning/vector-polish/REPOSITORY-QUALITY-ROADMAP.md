@@ -18,8 +18,8 @@ This is the broader quality plan requested alongside Vector Polish and sharing. 
 - The shared harness has no Aegis profile/path allowance for `/nas/Temp/repos/img2svg`. The direct Aegis gate scanned the harness repository rather than this project and is not project evidence. Do not suppress its fixture findings as img2svg findings.
 - The hosted browser suite is green on `ce8243d` (`50944720371`), including the AAA axe scan and 390 px bounds check. Cross-browser/device review and physical QR scans remain open.
 - The updated CI still triggers only on `main` pushes and pull requests, so a feature PR is required to obtain hosted CI evidence. It now tests the web package, builds release WASM and Trunk, runs Playwright+axe, fails on npm audit errors, and uses pinned Action SHAs. Release packaging now attaches a ZIP and SHA-256 file, but no tag/release has been created.
-- GitHub inspection found no `main` branch protection or repository rulesets. Draft PR #12 now triggers hosted Actions; CI run `50944720371` passes all configured checks. Required checks and the `Safeguards` ruleset remain repository administration follow-up.
-- Fresh native workspace coverage from `cargo llvm-cov --locked -p img2svg-core -p img2svg-server -p img2svg-web --all-targets --lcov --output-path target/coverage/lcov.info` is 4,889/9,652 executable lines (50.65%). `vector_polish.rs` is 220/221 (99.55%), `svg.rs` 1,194/1,287 (92.77%), `share.rs` 166/202 (82.18%), `auto.rs` 306/314 (97.45%), and `preprocess.rs` 726/746 (97.32%). WASM-only UI paths are not included in native execution; server and most web UI lines are unexercised by this native report. The workspace 99% gate remains open.
+- GitHub inspection found no `main` branch protection or repository rulesets. Draft PR #12 now triggers hosted Actions; CI run `50946169194` passes all configured checks on `c8aca50`. Required checks and the `Safeguards` ruleset remain repository administration follow-up.
+- Fresh native workspace coverage from `cargo llvm-cov --locked -p img2svg-core -p img2svg-server -p img2svg-web --all-targets --lcov --output-path target/coverage/lcov.info` is 4,893/9,664 executable lines (50.63%). `vector_polish.rs` is 220/221 (99.55%), `svg.rs` 1,194/1,287 (92.77%), `share.rs` 170/206 (82.52%), `auto.rs` 306/314 (97.45%), and `preprocess.rs` 726/746 (97.32%). WASM-only UI paths are not included in native execution; server and most web UI lines are unexercised by this native report. The workspace 99% gate remains open.
 - Input normalization is being tightened to a 700 px trace maximum, source-image clipboard actions, and a more conservative automatic-background decision. The core also gets a 700 px default/clamp; this intentionally changes old saved values above 700 through the existing settings clamp.
 - `Settings.simplify` now defaults to 10, with the Remove tiny details control in collapsed Optional parameters. Auto profiles and Fast/Balanced presets also use 10; Detailed stays at 1. A core regression test checks that isolated dots are filtered while the primary shape remains, with corpus/performance comparison still open.
 
@@ -62,7 +62,7 @@ This is the broader quality plan requested alongside Vector Polish and sharing. 
 
 | ID | Atomic task | Acceptance evidence | State |
 |---|---|---|---|
-| D-01 | Measure current workspace coverage with `cargo llvm-cov`; report per-crate and changed-line coverage. | Reproducible lcov/HTML artifact and baseline table. | Open |
+| D-01 | Measure current workspace coverage with `cargo llvm-cov`; report per-crate and changed-line coverage. | Reproducible lcov/HTML artifact and baseline table. | In progress: fresh LCOV and line summary measured; 99% gate open |
 | D-02 | Raise core/web/server test coverage to at least 99% only with meaningful behavior tests. | Coverage report reaches 99% with no excluded product logic or weakened checks. | Open |
 | D-03 | Audit `cargo clippy` default and pedantic groups; enable strict lints incrementally by module. | `-D warnings` passes on all targets; any allow is narrow, documented and tested. | Open |
 | D-04 | Run `cargo machete`, `cargo deny`, `cargo audit`, `npm audit`, and actionlint; remove dead dependencies and fix findings. | Zero unexplained findings; dependency policy and license report recorded. | Open |
@@ -88,7 +88,7 @@ This is the broader quality plan requested alongside Vector Polish and sharing. 
 |---|---|---|---|
 | F-01 | Run complete Rust, JS, WASM release, security, browser, QR and integration suites. | Exact commands, output, CI URLs and environment versions in `VALIDATION.md`. | Open |
 | F-02 | Re-run AAA accessibility and visual corpus reviews; close all severe findings. | No critical regressions; signed-off matrix for theme, scale and viewport. | Open |
-| F-03 | Reconcile branch with `main`, commit the final evidence and push. | Clean branch and final commit SHA recorded. | Open |
+| F-03 | Reconcile branch with `main`, commit the final evidence and push. | Clean branch and final commit SHA recorded. | In progress: branch is up to date with main; further initiative gates remain |
 | F-04 | Open PR against `main`; do not merge. | PR includes evidence, risks, artifacts and known limitations. | Done: draft PR #12 is open; not merged |
 | F-05 | Create the GitHub release and deploy only after the release candidate is accepted and deployment is authorized by the repository lifecycle. | Release asset checksums and Pages URL recorded; no unmerged feature build is represented as production. | Deferred until F-01–F-04 |
 
@@ -100,7 +100,7 @@ This is the broader quality plan requested alongside Vector Polish and sharing. 
 | G-02 | Paste image MIME data from the system clipboard from a direct user action; enforce current size/type rules and report denied/empty/non-image errors. | Chromium E2E with real PNG clipboard write/read plus empty and denied clipboard cases. | In progress |
 | G-03 | Copy source as PNG at a 700 px maximum longest edge and keep “Download original” byte-for-byte unchanged. | Clipboard image decode/dimension assertion and original-file hash equality. | In progress |
 | G-04 | Cap raster tracing and profile decode output to 700 px while preserving aspect ratio, alpha and the original input blob. | Small source remains unchanged; large source becomes exactly <=700 px on its longest edge in every trace path. | In progress |
-| G-05 | Auto-enable background removal only for opaque images with a near-uniform border and >=98% matching border pixels; leave user manual override intact. | Clean-background positive fixture and textured-border/transparent-alpha negative fixtures. | In progress |
+| G-05 | Auto-enable background removal only for opaque images with a near-uniform border and >=98% matching border pixels; leave user manual override intact. | Clean-background positive fixture and textured-border/transparent-alpha negative fixtures. | Done |
 | G-06 | Audit all decode fallback paths (browser formats, Rust formats, SVG and JPEG XL) for dimension bombs and peak memory before full buffers are allocated. | Preflight bounds and adversarial tests demonstrate deterministic errors and bounded memory. | Open |
 | G-07 | Verify clipboard context-menu equivalents and permission feedback on current Chromium, Firefox and Safari plus a touch-friendly path. | Browser/device matrix with permission and failure evidence. | Open |
 
