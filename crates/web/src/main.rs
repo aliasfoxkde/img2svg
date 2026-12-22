@@ -3082,12 +3082,19 @@ fn download_data_url(data: &str, filename: &str) {
 }
 
 fn restore_qr_focus() {
-    if let Some(trigger) = document()
-        .get_element_by_id("qrTrigger")
-        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
-    {
-        let _ = trigger.focus();
-    }
+    let callback = Closure::once_into_js(|| {
+        if let Some(trigger) = document()
+            .get_element_by_id("qrTrigger")
+            .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
+        {
+            let _ = trigger.focus();
+        }
+    });
+    let _ = web_sys::Window::set_timeout_with_callback_and_timeout_and_arguments_0(
+        &window(),
+        callback.unchecked_ref::<js_sys::Function>(),
+        0,
+    );
 }
 
 fn cycle_qr_focus(event: web_sys::KeyboardEvent) {
