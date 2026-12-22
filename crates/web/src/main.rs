@@ -23,7 +23,7 @@ use wasm_bindgen_futures::{spawn_local, JsFuture};
 
 const PLACEHOLDER: &str = "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=";
 const MAX_FILE_SIZE: f64 = 10.0 * 1024.0 * 1024.0;
-const MAX_TRACE_RESOLUTION: u32 = 700;
+const MAX_TRACE_RESOLUTION: u32 = 1500;
 
 fn window() -> web_sys::Window {
     web_sys::window().expect("a browser window")
@@ -947,8 +947,6 @@ fn App() -> impl IntoView {
                 web_sys::HtmlElement::style(element.unchecked_ref::<web_sys::HtmlElement>());
             let _ =
                 web_sys::CssStyleDeclaration::set_property(&style, "--zoom", &value.to_string());
-            let classes = web_sys::Element::class_list(element.unchecked_ref::<web_sys::Element>());
-            let _ = web_sys::DomTokenList::toggle_with_force(&classes, "zoomed", value > 1.0);
         }
     };
 
@@ -1271,7 +1269,9 @@ fn App() -> impl IntoView {
             if let Ok((width, height, data)) = decode_source(&blob, MAX_TRACE_RESOLUTION).await {
                 if let Ok(image) = RgbaImage::new(width as usize, height as usize, data) {
                     if selection_version.get_untracked() == version && read_settings() == snapshot {
-                        let suggested = suggest_settings(&image);
+                        let mut suggested = suggest_settings(&image);
+                        // Auto-detected defaults stay at or below 900 px; the slider goes to 1500.
+                        suggested.resolution = suggested.resolution.min(900);
                         let summary = match suggested.gradient_mode {
                             img2svg_core::settings::GradientMode::Linear => {
                                 format!(
@@ -1728,6 +1728,16 @@ fn App() -> impl IntoView {
         let stage_width = web_sys::DomRectReadOnly::width(stage_rect).max(1.0);
         let stage_height = web_sys::DomRectReadOnly::height(stage_rect).max(1.0);
 
+        // Near the compare handle the slider wins: hide the lens so the
+        // divider stays visible and grabbable.
+        let line_x = stage_width * (compare_value.get_untracked() as f64 / 100.0);
+        if (x - line_x).abs() < 32.0 && (y - stage_height / 2.0).abs() < 32.0 {
+            let style =
+                web_sys::HtmlElement::style(lens_el.unchecked_ref::<web_sys::HtmlElement>());
+            let _ = web_sys::CssStyleDeclaration::set_property(&style, "display", "none");
+            return;
+        }
+
         let lens = lens_el.unchecked_ref::<web_sys::HtmlElement>();
         let style = web_sys::HtmlElement::style(lens);
         // Make sure lens is visible before reading its layout width/height.
@@ -1825,7 +1835,7 @@ fn App() -> impl IntoView {
         monochrome.set(false);
         connect_lines.set(0);
         line_thickness.set(0);
-        min_area.set(0);
+        min_area.set(10);
         precision.set(0);
         pre_contrast.set(0);
         pre_brightness.set(0);
@@ -2001,7 +2011,7 @@ fn App() -> impl IntoView {
                         </div>
                         <div class="control">
                             <label for="resolution">"Trace resolution " <span id="resolutionValue">{move || format!("{} px", resolution.get())}</span></label>
-                            <input id="resolution" type="range" min="500" max="700" step="100" prop:value=move || resolution.get().to_string()
+                            <input id="resolution" type="range" min="500" max="1500" step="100" prop:value=move || resolution.get().to_string()
                                 on:input=move |event| { if let Some(value) = range_input(event) { resolution.set(value); preset.set(String::new()); } }/>
                         </div>
                         <div class="control">
@@ -2017,12 +2027,18 @@ fn App() -> impl IntoView {
                         </div>
                     </div>
                     <details class="advanced">
-                        <summary>"Optional parameters"</summary>
+                        <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>"Performance"</span></summary>
                         <div class="control">
                             <label for="simplify">"Remove tiny details " <span id="simplifyValue">{move || simplify.get()}</span></label>
                             <input id="simplify" type="range" min="1" max="12" prop:value=move || simplify.get().to_string()
                                 on:input=move |event| { if let Some(value) = range_input(event) { simplify.set(value as u8); preset.set(String::new()); } }/>
                             <div class="hint">"Higher values skip more small specks and can improve tracing speed; lower values preserve fine detail."</div>
+                        </div>
+                        <div class="control">
+                            <label for="minArea">"Remove specks " <span id="minAreaValue">{move || if min_area.get() == 0 { "off".to_string() } else { format!("< {} px²", min_area.get()) }}</span></label>
+                            <input id="minArea" type="range" min="0" max="50" prop:value=move || min_area.get().to_string()
+                                on:input=move |event| { if let Some(value) = range_input(event) { min_area.set(value); refresh_edits(); } }/>
+                            <div class="hint">"Drops traced shapes smaller than this area."</div>
                         </div>
                     </details>
                     <details class="advanced">
@@ -2340,27 +2356,6 @@ fn App() -> impl IntoView {
                             </button>
                             <div id="shareActions" class="export-row share-row" class:hidden=move || !share_open.get()
                                 on:click=move |_| { share_open.set(false); restore_share_focus(); }>
-                                <button id="openFireCraft" class="btn firecraft-btn" type="button"
-                                    on:click=move |_| {
-                                        let Some(svg) = svg_text.get_untracked() else {
-                                            return;
-                                        };
-                                        let name = output_svg_name(&source_name.get_untracked());
-                                        match open_in_firecraft(&svg, &name, status) {
-                                            Ok(used_direct_link) => {
-                                                let msg = if used_direct_link {
-                                                    "Opened in FireCraft."
-                                                } else {
-                                                    "Opening in FireCraft… (waiting for FireCraft to finish loading)"
-                                                };
-                                                status.set((msg.to_string(), false));
-                                            }
-                                            Err(msg) => status.set((msg, true)),
-                                        }
-                                    }>
-                                    <img class="firecraft-logo-icon" src="./firecraft-logo.svg" alt="" width="16" height="16"/>
-                                    "Open in FireCraft"
-                                </button>
                                 <span class="share-group-heading share-copy-heading">"Copy"</span>
                                 <button class="preset" type="button" on:click=move |_| {
                                     let Some(svg) = svg_text.get_untracked() else {
@@ -2469,6 +2464,27 @@ fn App() -> impl IntoView {
                                     <option value="4">"4×"</option>
                                     <option value="8">"8×"</option>
                                 </select>
+                                <button id="openFireCraft" class="btn firecraft-btn" type="button"
+                                    on:click=move |_| {
+                                        let Some(svg) = svg_text.get_untracked() else {
+                                            return;
+                                        };
+                                        let name = output_svg_name(&source_name.get_untracked());
+                                        match open_in_firecraft(&svg, &name, status) {
+                                            Ok(used_direct_link) => {
+                                                let msg = if used_direct_link {
+                                                    "Opened in FireCraft."
+                                                } else {
+                                                    "Opening in FireCraft… (waiting for FireCraft to finish loading)"
+                                                };
+                                                status.set((msg.to_string(), false));
+                                            }
+                                            Err(msg) => status.set((msg, true)),
+                                        }
+                                    }>
+                                    <img class="firecraft-logo-icon" src="./firecraft-logo.svg" alt="" width="16" height="16"/>
+                                    "Open in FireCraft"
+                                </button>
                             </div>
                             <div class="export-row export-grid">
                                 <button class="btn export-tile" on:click=move |_| download("png")><span>"PNG"</span></button>
@@ -2562,12 +2578,6 @@ fn App() -> impl IntoView {
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="8" cy="6" r="2" fill="#0d101b"/><circle cx="16" cy="12" r="2" fill="#0d101b"/><circle cx="10" cy="18" r="2" fill="#0d101b"/></svg>"Post-processing"</span></summary>
                         <p class="hint">"Clean the traced paths and adjust colors. Edits are included in every export."</p>
                         <div class="controls">
-                            <div class="control">
-                                <label for="minArea">"Remove specks " <span id="minAreaValue">{move || if min_area.get() == 0 { "off".to_string() } else { format!("< {} px²", min_area.get()) }}</span></label>
-                                <input id="minArea" type="range" min="0" max="50" prop:value=move || min_area.get().to_string()
-                                    on:input=move |event| { if let Some(value) = range_input(event) { min_area.set(value); refresh_edits(); } }/>
-                                <div class="hint">"Drops traced shapes smaller than this area."</div>
-                            </div>
                             <div class="control">
                                 <label for="precision">"Coordinate precision"</label>
                                 <select id="precision" class="btn" prop:value=move || precision.get().to_string()

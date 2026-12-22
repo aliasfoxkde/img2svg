@@ -156,7 +156,7 @@ impl Default for Settings {
             tracer: Tracer::default(),
             connect_lines: 0,
             line_thickness: 0,
-            min_area: 0,
+            min_area: 10,
             precision: 0,
             pre_contrast: 0,
             pre_brightness: 0,
@@ -181,7 +181,7 @@ impl Settings {
     pub fn clamped(&self) -> Self {
         Self {
             quantize_k: self.quantize_k.clamp(2, 256),
-            resolution: self.resolution.clamp(400, 700),
+            resolution: self.resolution.clamp(400, 1500),
             smoothing: self.smoothing.clamp(1, 100),
             simplify: self.simplify.clamp(1, 12),
             cleanup: self.cleanup.clamp(0, 10),
@@ -260,14 +260,20 @@ mod tests {
     }
 
     #[test]
-    fn resolution_defaults_and_clamps_to_700_pixels() {
+    fn resolution_defaults_and_clamps_to_1500_pixels() {
         assert_eq!(Settings::default().resolution, 700);
         let high = Settings {
+            resolution: 2000,
+            ..Settings::default()
+        }
+        .clamped();
+        assert_eq!(high.resolution, 1500);
+        let kept = Settings {
             resolution: 1500,
             ..Settings::default()
         }
         .clamped();
-        assert_eq!(high.resolution, 700);
+        assert_eq!(kept.resolution, 1500);
     }
 
     #[test]

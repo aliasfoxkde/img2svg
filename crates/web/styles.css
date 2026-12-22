@@ -503,18 +503,16 @@ input[type=range]:disabled {
 
 .compare img {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  left: 50%;
+  top: 50%;
+  width: calc(100% * var(--zoom, 1));
+  height: calc(100% * var(--zoom, 1));
+  transform: translate(-50%, -50%);
   max-width: none;
   max-height: none;
   object-fit: contain;
   user-select: none;
   -webkit-user-drag: none;
-}
-
-.compare.zoomed img {
-  transform: scale(var(--zoom, 1));
 }
 
 .before-clip {
@@ -525,8 +523,8 @@ input[type=range]:disabled {
 }
 
 .before-clip img {
-  width: 100% !important;
-  height: 100%;
+  width: calc(100% * var(--zoom, 1)) !important;
+  height: calc(100% * var(--zoom, 1)) !important;
   object-fit: contain;
 }
 
@@ -1463,10 +1461,6 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #a8a29e; backgroun
   border-radius: 10px;
 }
 
-@media (min-width: 1200px) {
-  .export-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-}
-
 @media (max-width: 900px) {
   .export-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
@@ -1602,7 +1596,6 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #a8a29e; backgroun
 #qrTrigger { order: 4; }
 #shareDevice { order: 5; }
 #copyFireCraftLink { order: 7; }
-#openFireCraft { order: 8; }
 .qr-overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: #000b; }
 .qr-dialog { position: relative; width: min(100%, 420px); max-height: 90vh; overflow: auto; padding: 22px; border: 1px solid #ffffff25; border-radius: 16px; background: #101522; color: #f8fafc; text-align: center; box-shadow: 0 24px 80px #0008; }
 .qr-dialog h2 { margin: 8px 0 16px; font-size: 18px; }
@@ -1610,15 +1603,6 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #a8a29e; backgroun
 .qr-destination { max-height: 5em; overflow: auto; overflow-wrap: anywhere; font: 11px/1.4 ui-monospace, monospace; color: #cbd5e1; }
 .qr-close { position: absolute; top: 10px; right: 10px; }
 
-@container (min-width: 860px) {
-  .export-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-}
-@container (max-width: 700px) {
-  .export-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-@container (max-width: 420px) {
-  .export-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 
 .compare {
   cursor: ew-resize;
@@ -1826,6 +1810,19 @@ html:not(.dark) .toolbar-fit-btn {
   background: #1f253c;
   border: 1px solid #ffffff1f;
   box-shadow: none;
+}
+
+.export-scale .firecraft-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 999px;
+  gap: 6px;
+  height: 34px;
+}
+
+.export-scale .firecraft-logo-icon {
+  width: 14px;
+  height: 14px;
 }
 
 .export-tile:hover:not(:disabled) {
