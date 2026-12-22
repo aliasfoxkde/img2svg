@@ -1473,6 +1473,7 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #a8a29e; backgroun
 
 @media (max-width: 560px) {
   .export-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .share-row { width: min(76vw, 300px); }
 }
 
 .export-tile:hover:not(:disabled) {
