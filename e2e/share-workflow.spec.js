@@ -69,6 +69,8 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   expect(createHash("sha256").update(downloadedSource).digest("hex")).toBe(
     createHash("sha256").update(originalSource).digest("hex"),
   );
+  await page.locator("#resolution").press("Home");
+  await page.locator("#colors").press("Home");
   await page.locator("#trace").click();
   await expect(page.locator("#downloads")).toBeVisible({ timeout: 120_000 });
 
@@ -117,7 +119,9 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   expect(directURL).toMatch(/^https:\/\/aliasfoxkde\.github\.io\/FireCraft\/app\/#import-svg-b64=/);
 
   await trigger.click();
-  await page.getByRole("button", { name: "QR Code" }).click();
+  const qrButton = page.getByRole("button", { name: "QR Code" });
+  await expect(qrButton).toBeEnabled();
+  await qrButton.click();
   const dialog = page.getByRole("dialog", { name: "Scan to open in FireCraft Web" });
   await expect(dialog).toBeVisible();
   const qrDestination = await page.locator("#qrDestination").innerText();
