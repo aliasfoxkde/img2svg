@@ -2,8 +2,8 @@ mod editor;
 mod share;
 
 use share::{
-    copy_svg_css, copy_svg_html, firecraft_direct_url, output_svg_name, qr_png_data_url,
-    qr_svg_for_url, svg_data_uri,
+    copy_svg_css, copy_svg_html, firecraft_bridge_limit_error, firecraft_direct_url,
+    output_svg_name, qr_png_data_url, qr_svg_for_url, svg_data_uri,
 };
 
 use img2svg_core::auto::suggest_settings;
@@ -3242,8 +3242,6 @@ fn share_link(title: &str, url: &str, status: RwSignal<(String, bool)>) {
     copy_to_clipboard(url.to_string(), status, "Share link copied to clipboard.");
 }
 
-const MAX_FIRECRAFT_BRIDGE_BYTES: usize = 16 * 1024 * 1024;
-
 /// Open the current SVG output in FireCraft Web.
 ///
 /// For SVGs that fit within `MAX_SHARE_LINK_BYTES` after compaction, opens directly
@@ -3271,11 +3269,8 @@ fn open_in_firecraft(
         }
         return Ok(true);
     }
-    if svg.len() > MAX_FIRECRAFT_BRIDGE_BYTES {
-        return Err(format!(
-            "SVG is {} MiB, above FireCraft's 16 MiB import limit. Download SVG to continue.",
-            svg.len() / (1024 * 1024)
-        ));
+    if let Some(message) = firecraft_bridge_limit_error(svg.len()) {
+        return Err(message);
     }
 
     type MessageListenerSlot = Rc<RefCell<Option<Closure<dyn Fn(web_sys::MessageEvent)>>>>;

@@ -3,7 +3,17 @@ use std::fmt;
 use wasm_bindgen::JsCast;
 
 pub const MAX_SHARE_LINK_BYTES: usize = 500_000;
+pub const MAX_FIRECRAFT_BRIDGE_BYTES: usize = 16 * 1024 * 1024;
 const FIRECRAFT_BASE_URL: &str = "https://aliasfoxkde.github.io/FireCraft/app/";
+
+pub fn firecraft_bridge_limit_error(svg_bytes: usize) -> Option<String> {
+    (svg_bytes > MAX_FIRECRAFT_BRIDGE_BYTES).then(|| {
+        format!(
+            "SVG is {} MiB, above FireCraft's 16 MiB import limit. Download SVG to continue.",
+            svg_bytes / (1024 * 1024)
+        )
+    })
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FireCraftUrlError {
@@ -239,6 +249,16 @@ mod tests {
             }
             .to_string(),
             "SVG is 488 KB (over the 488 KB direct-link limit). Use Open in FireCraft or Download SVG."
+        );
+    }
+
+    #[test]
+    fn firecraft_bridge_limit_is_distinct_and_inclusive_at_16_mib() {
+        assert!(firecraft_bridge_limit_error(MAX_FIRECRAFT_BRIDGE_BYTES - 1).is_none());
+        assert!(firecraft_bridge_limit_error(MAX_FIRECRAFT_BRIDGE_BYTES).is_none());
+        assert_eq!(
+            firecraft_bridge_limit_error(MAX_FIRECRAFT_BRIDGE_BYTES + 1).as_deref(),
+            Some("SVG is 16 MiB, above FireCraft's 16 MiB import limit. Download SVG to continue.")
         );
     }
 
