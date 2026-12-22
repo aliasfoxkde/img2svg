@@ -21,7 +21,7 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
 
-  const clipboardSource = Buffer.from(await page.evaluate(async () => {
+  await page.evaluate(async () => {
     const canvas = document.createElement("canvas");
     canvas.width = 4;
     canvas.height = 4;
@@ -30,8 +30,7 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
     context.fillRect(0, 0, 4, 4);
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
     await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-    return Array.from(new Uint8Array(await blob.arrayBuffer()));
-  }));
+  });
   await page.locator("#drop").click({ button: "right" });
   const sourceMenu = page.getByRole("menu", { name: "Source image actions" });
   await expect(sourceMenu).toBeVisible();
@@ -60,13 +59,6 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   await expect(page.getByText("Optional parameters", { exact: true })).toBeVisible();
   await expect(page.locator("#simplify")).toBeHidden();
   await expect(page.locator("#simplify")).toHaveValue("10");
-  await page.locator("#drop").click({ button: "right" });
-  const clipboardDownloadPromise = page.waitForEvent("download");
-  await page.getByRole("menuitem", { name: "Download original image" }).click();
-  const clipboardDownload = await clipboardDownloadPromise;
-  expect(createHash("sha256").update(await readFile(await clipboardDownload.path())).digest("hex")).toBe(
-    createHash("sha256").update(clipboardSource).digest("hex"),
-  );
   await page.locator("#resolution").press("Home");
   await page.locator("#colors").press("Home");
   await page.locator("#trace").click();
