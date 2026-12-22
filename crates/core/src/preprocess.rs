@@ -141,6 +141,12 @@ fn resize(image: &mut RgbaImage, resolution: u32) {
     *image = RgbaImage::from_buffer(resized);
 }
 
+/// Resize a decoded image to a maximum longest edge, preserving its aspect ratio
+/// and using premultiplied-alpha interpolation for transparent edges.
+pub fn resize_to_resolution(image: &mut RgbaImage, resolution: u32) {
+    resize(image, resolution.max(1));
+}
+
 /// Flood-fill the border color away and return the average border color,
 /// mirroring the browser implementation.
 pub fn remove_edge_background(image: &mut RgbaImage) -> [u8; 3] {
@@ -800,6 +806,13 @@ mod tests {
         assert_eq!((img.width, img.height), (2, 2));
         assert!(img.data[0] > 150);
         assert!(img.data[3] > 0);
+    }
+
+    #[test]
+    fn public_resize_keeps_large_source_aspect_ratio() {
+        let mut img = RgbaImage::new(1400, 900, vec![255; 1400 * 900 * 4]).unwrap();
+        resize_to_resolution(&mut img, 700);
+        assert_eq!((img.width, img.height), (700, 450));
     }
 
     #[test]

@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { createHash } from "node:crypto";
 import jsQR from "jsqr";
 import { readFile } from "node:fs/promises";
 import { PNG } from "pngjs";
@@ -19,7 +20,55 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   });
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
+
+  await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 4;
+    canvas.height = 4;
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#2784d0";
+    context.fillRect(0, 0, 4, 4);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+  });
+  await page.locator("#drop").click({ button: "right" });
+  const sourceMenu = page.getByRole("menu", { name: "Source image actions" });
+  await expect(sourceMenu).toBeVisible();
+  const sourceAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag2aaa", "wcag21aa", "wcag21aaa"])
+    .analyze();
+  expect(sourceAccessibility.violations).toEqual([]);
+  await page.getByRole("menuitem", { name: "Paste image from clipboard" }).click();
+  await expect(page.locator("#drop .thumb")).toBeVisible();
+  await page.locator("#drop").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Copy source image as PNG" }).click();
+  await expect(page.getByRole("status")).toContainText("Source image copied as PNG");
+  const copiedImageSize = await page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read();
+    const image = await item.getType("image/png");
+    const bitmap = await createImageBitmap(image);
+    return [bitmap.width, bitmap.height];
+  });
+  expect(copiedImageSize).toEqual([4, 4]);
+  await page.locator("#drop").focus();
+  await page.keyboard.press("Shift+F10");
+  await expect(sourceMenu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sourceMenu).toBeHidden();
+
   await page.locator("#file").setInputFiles(sample);
+  await expect(page.getByText("Optional parameters", { exact: true })).toBeVisible();
+  await expect(page.locator("#simplify")).toBeHidden();
+  await expect(page.locator("#simplify")).toHaveValue("10");
+  await page.locator("#drop").click({ button: "right" });
+  const sourceDownloadPromise = page.waitForEvent("download");
+  await page.getByRole("menuitem", { name: "Download original image" }).click();
+  const sourceDownload = await sourceDownloadPromise;
+  const originalSource = await readFile(sample);
+  const downloadedSource = await readFile(await sourceDownload.path());
+  expect(createHash("sha256").update(downloadedSource).digest("hex")).toBe(
+    createHash("sha256").update(originalSource).digest("hex"),
+  );
   await page.locator("#trace").click();
   await expect(page.locator("#downloads")).toBeVisible({ timeout: 120_000 });
 
@@ -93,5 +142,31 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   expect(shareBox).not.toBeNull();
   expect(shareBox.x).toBeGreaterThanOrEqual(0);
   expect(shareBox.x + shareBox.width).toBeLessThanOrEqual(390);
+
+  const largeImage = new PNG({ width: 1400, height: 900 });
+  for (let y = 0; y < largeImage.height; y += 1) {
+    for (let x = 0; x < largeImage.width; x += 1) {
+      const offset = (y * largeImage.width + x) * 4;
+      const foreground = x >= 500 && x < 900 && y >= 250 && y < 650;
+      largeImage.data[offset] = foreground ? 220 : 255;
+      largeImage.data[offset + 1] = foreground ? 35 : 255;
+      largeImage.data[offset + 2] = foreground ? 45 : 255;
+      largeImage.data[offset + 3] = 255;
+    }
+  }
+  await page.locator("#file").setInputFiles({
+    name: "high-resolution.png",
+    mimeType: "image/png",
+    buffer: PNG.sync.write(largeImage),
+  });
+  await expect(page.locator("#resolution")).toHaveAttribute("max", "700");
+  await expect(page.locator("#resolutionValue")).toHaveText("700 px");
+  await page.locator("#trace").click();
+  await expect(page.locator("#downloads")).toBeVisible({ timeout: 120_000 });
+  const tracedDownloadPromise = page.waitForEvent("download");
+  await page.locator("#downloads").getByRole("button", { name: "Download", exact: true }).click();
+  const tracedDownload = await tracedDownloadPromise;
+  const tracedSvg = await readFile(await tracedDownload.path(), "utf8");
+  expect(tracedSvg).toMatch(/viewBox="0 0 700 450"/);
   expect(externalRequests).toEqual([]);
 });

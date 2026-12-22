@@ -27,6 +27,7 @@ Vector Polish is a deterministic Rust core stage. It does not replace tracing an
 Repository: `aliasfoxkde/img2svg`, branch base `main`, planning snapshot 2026-12-21.
 
 - `crates/core/src/preprocess.rs`: grayscale, input adjustments, Gaussian blur, resize, palette generation, pixel assignment and prepared layers.
+- Web tracing and auto-profiling cap normalized input pixels to a 700 px longest edge, preserving the uploaded blob for lossless original download. Settings auto-remove an edge background only when the source is opaque and the border is nearly uniform with at least 98% matching samples; users retain a manual override.
 - `crates/core/src/trace.rs`: VTracer integration. Current configuration uses `FitMode::Spline`, color clustering and cutout hierarchy.
 - `crates/web/src/main.rs::trace_with_potrace()`: Potrace invoked through the browser WASM bridge for one mask per color.
 - `crates/core/src/svg.rs`: SVG path tokenization/parsing, transforms, cleanup, fill mapping and path post-processing.
@@ -61,7 +62,7 @@ Small-subpath cleanup estimates area from segment endpoints. Cubic control geome
 
 ### 3.5 Existing settings ambiguity
 
-- `Settings.simplify` controls tracer speck filtering/turdsize; it is not the UI post-trace RDP tolerance.
+- `Settings.simplify` controls tracer speck filtering/turdsize (default 10 and exposed under collapsed Optional parameters); it is not the UI post-trace RDP tolerance. Compare 10 against lower values on a visual corpus before asserting that the speed gain is quality-neutral.
 - UI post-simplification currently uses a numeric slider mapped to a fixed multiplier (`0.35`); make units/tolerance scale-aware and clear.
 - The `Quantizer` enum is present in settings/UI state, but the observed palette generation call chain did not pass it to `palette_for()`. Verify current code and either implement the selected algorithm or make the unavailable option truthful.
 

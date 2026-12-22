@@ -27,8 +27,8 @@ Do not merge based on unit tests alone.
 
 ### Implementation checks
 
-- `cargo test --locked -p img2svg-core -p img2svg-server`: **124 passed**, 1 ignored benchmark, 0 failed on 2026-12-21. This includes arc parsing, a 1,001-sample unit-circle radial-error test (<0.00028 units), and the exact-only Vector Polish tests.
-- `cargo test --locked -p img2svg-web --bin img2svg-web`: **6 passed**, 0 failed on 2026-12-21. Tests cover lossless URL construction/Unicode filename encoding, exact 500,000-byte direct-link boundary and typed over-limit failure, CSS/HTML embedding, safe filenames, deterministic QR SVG with a four-module quiet zone, and QR capacity errors.
+- `cargo test --locked -p img2svg-core -p img2svg-server`: **128 passed**, 1 ignored benchmark, 0 failed on 2026-12-21. This includes arc parsing, a 1,001-sample unit-circle radial-error test (<0.00028 units), and the exact-only Vector Polish tests.
+- `cargo test --locked -p img2svg-web --bin img2svg-web`: **6 passed**, 0 failed on 2026-12-21. Tests cover lossless URL construction/Unicode filename encoding, exact 500,000-byte direct-link boundary and typed over-limit failure, CSS/HTML embedding, safe filenames, deterministic QR SVG with a four-module quiet zone, and QR capacity errors. Web package unit count remains 6; current clipboard/source-menu code is checked by wasm build and browser E2E.
 - `cargo check --locked -p img2svg-web --target wasm32-unknown-unknown`: passed on 2026-12-21 after the share-module extraction and secure-context fallback.
 - `cargo build --locked -p img2svg-web --target wasm32-unknown-unknown --release`: passed on 2026-12-21.
 - `cargo check -p img2svg-web --target wasm32-unknown-unknown`: passed with `qrcodegen 1.8.0` and the first share/QR integration.
@@ -37,8 +37,9 @@ Do not merge based on unit tests alone.
 - `actionlint` passed for `ci.yml`, `deploy-pages.yml` and `release.yml`.
 - `cargo fmt --all` and `git diff --check` passed after the latest edits.
 - The first web native test rerun found that the extracted QR canvas module needed `wasm_bindgen::JsCast`; the import was fixed and all five web tests now pass.
-- Fresh `cargo llvm-cov --locked -p img2svg-core -p img2svg-server -p img2svg-web --all-targets --lcov --output-path target/coverage/lcov.info`: workspace 4,728/8,759 executable lines (53.98%); `vector_polish.rs` 219/220 (99.55%), `svg.rs` 1,176/1,265 (92.96%), `share.rs` 165/200 (82.50%). Native coverage excludes browser-only execution paths; the repository-wide 99% goal is not met.
-- Clippy native and wasm checks passed in the earlier checkpoint. Current hosted run is validating Trunk/browser after the contrast fix. QR scanner checks, FireCraft import integration, visual corpus review and performance profiling remain unrun. Vector Polish curve fitting, topology analysis, corpus and metrics remain incomplete.
+- The 4a0b2e1 hosted run passed the AAA contrast scan but failed the Share trigger state assertion: `aria-expanded` stayed empty after opening. The binding now serializes explicit `true`/`false`; the next browser run includes clipboard/source menu and 700 px input checks.
+- Fresh `cargo llvm-cov --locked -p img2svg-core -p img2svg-server -p img2svg-web --all-targets --lcov --output-path target/coverage/lcov.info`: workspace 4,771/9,032 executable lines (52.82%); `vector_polish.rs` 219/220 (99.55%), `svg.rs` 1,176/1,265 (92.96%), `share.rs` 165/200 (82.50%), `auto.rs` 292/300 (97.33%) and `preprocess.rs` 716/736 (97.28%). Native coverage excludes browser-only execution paths; the repository-wide 99% goal is not met.
+- Clippy native and wasm checks passed in the earlier checkpoint. Current source changes pass `cargo check --locked -p img2svg-web --target wasm32-unknown-unknown`; source-menu browser and current AAA evidence are pending. QR scanner checks, FireCraft import integration, visual corpus review and performance profiling remain unrun. Vector Polish curve fitting, topology analysis, corpus and metrics remain incomplete.
 - Hosted Playwright ran the real upload-to-share path and correctly failed the initial full-page AAA scan on contrast findings in preset/trace/status/estimate/share-heading UI. The second run confirmed the earlier estimate/share-heading/hover fixes and found two remaining light-theme contrast values: primary button white on #b45309 (5.02:1) and preset label #854d0e on white (6.85:1). The preset was corrected, but the next run exposed the Trace Image control at 6.85:1 through an equal-specificity `.btn.primary` override. Both primary overrides are now darkened further; another run is pending. QR PNG decode, no external requests and 390 px bounds are asserted by the same suite. A local Trunk attempt was stopped because the Cargo admission wrapper saw its own Trunk parent as an active build and waited on itself; the guard was not bypassed. A direct release WASM Cargo build is queued, and the hosted CI job uses Trunk outside that local harness restriction.
 
 Record:
@@ -237,6 +238,22 @@ The final PR should include:
 - Test all actions using keyboard, screen reader and touch.
 - Verify status announcements for clipboard, native share, QR generation, popup blocking, timeout and capacity errors.
 - Confirm the Share disclosure and QR dialog remain within viewport at narrow width and 200% zoom.
+
+### Source image clipboard and resolution
+
+- Open the source context menu with pointer and keyboard; verify viewport clamping, keyboard focus entry/return, Escape and outside close.
+- Write a real `image/png` clipboard item, paste it into Source Image, copy it back as PNG, decode the copied item and compare dimensions/pixels. Exercise empty clipboard and denied permission paths.
+- Download the original fixture from Source Image and compare its SHA-256 to the uploaded bytes; this must remain lossless even when tracing is capped.
+- Upload a 1400×900 raster, verify the trace control is capped at 700 px, trace it, and verify the result viewBox is 700×450 with aspect ratio preserved.
+- Check flat/opaque uniform-border fixtures may enable auto removal; textured borders and any existing alpha must leave it off. Manual removal remains testable as an explicit user choice.
+- Confirm `Settings::default().simplify == 10`, auto-profile suggestions retain 10, the Optional parameters disclosure is collapsed by default, and the speck-heavy regression removes isolated dots while keeping the primary shape. Compare speed and appearance on a real corpus before calling the quality impact negligible.
+
+### Large inputs, performance and SIMD
+
+- Measure decode/profile/resize/preprocess/trace/export separately on a versioned format and dimension corpus. Record median/p95, peak RSS/JS heap, allocations, worker stalls and binary size before proposing optimization.
+- Cover oversized SVG dimensions, decompression-heavy rasters and JPEG XL fallback. Add preflight limits before large decoded allocations; confirm failures are informative and do not freeze the UI.
+- Compare scalar/auto-vectorized and SIMD candidates on native and wasm builds. Keep the stable Rust toolchain and scalar compatibility path; accept SIMD only with a repeatable end-to-end improvement and output equivalence.
+- Repeat large-image traces and cancellations on desktop and low-memory mobile; assert no stale jobs overwrite the current source and decoded buffers are released.
 
 ### Privacy and network
 - Inspect browser network requests during link creation, QR generation, CSS/HTML copy and QR downloads.

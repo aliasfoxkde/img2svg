@@ -139,7 +139,7 @@ pub fn profile(image: &RgbaImage) -> ImageProfile {
     border_variance /= (border_count.max(1) * 3) as f64;
 
     let resolution =
-        ((width.max(height).clamp(500, 1500) as f64 / 100.0).round() as u32 * 100).clamp(500, 1500);
+        ((width.max(height).clamp(500, 700) as f64 / 100.0).round() as u32 * 100).clamp(500, 700);
     ImageProfile {
         resolution,
         color_buckets,
@@ -166,7 +166,7 @@ pub fn suggest_settings(image: &RgbaImage) -> Settings {
     if profile.edge_density < 0.018 && profile.transparent_share < 0.02 {
         if let Some(gradient) = detect(image) {
             settings.cleanup = 0;
-            settings.simplify = 1;
+            settings.simplify = 10;
             settings.smoothing = 10;
             settings.remove_background = false;
             match gradient.kind {
@@ -204,7 +204,7 @@ pub fn suggest_settings(image: &RgbaImage) -> Settings {
         settings.seam_overlap = 0;
         settings.quantize_k = (profile.color_buckets as u16).clamp(2, 6);
         settings.smoothing = 8;
-        settings.simplify = 1;
+        settings.simplify = 10;
         settings.cleanup = 0;
     } else if rich {
         // 3. Rich color illustrations / photos / shaded metallic art.
@@ -213,7 +213,7 @@ pub fn suggest_settings(image: &RgbaImage) -> Settings {
         settings.seam_overlap = 0;
         settings.quantize_k = if profile.color_buckets > 600 { 24 } else { 16 };
         settings.smoothing = 18;
-        settings.simplify = 2;
+        settings.simplify = 10;
         settings.cleanup = 1;
         settings.palette_mode = PaletteMode::Vivid;
         settings.region_gradients = profile.edge_density > 0.02 && profile.edge_density < 0.14;
@@ -224,7 +224,7 @@ pub fn suggest_settings(image: &RgbaImage) -> Settings {
         settings.seam_overlap = 0;
         settings.quantize_k = (profile.color_buckets as u16).clamp(3, 12);
         settings.smoothing = 8;
-        settings.simplify = 1;
+        settings.simplify = 10;
         settings.cleanup = 1;
         settings.palette_mode = if profile.color_buckets >= 3 {
             PaletteMode::Vivid
@@ -238,12 +238,16 @@ pub fn suggest_settings(image: &RgbaImage) -> Settings {
         settings.seam_overlap = 1;
         settings.quantize_k = 10;
         settings.smoothing = 15;
-        settings.simplify = 2;
+        settings.simplify = 10;
     }
 
     // Only suggest dropping a background that is uniform and actually dominant;
     // busy photo borders should stay.
-    if !rich && profile.uniform_border && profile.border_share > 0.7 && profile.dominant_share > 0.2
+    if !rich
+        && profile.transparent_share == 0.0
+        && profile.uniform_border
+        && profile.border_share >= 0.98
+        && profile.dominant_share > 0.2
     {
         settings.remove_background = true;
     }
@@ -280,7 +284,7 @@ mod tests {
         let settings = suggest_settings(&img);
         assert!(settings.monochrome);
         assert!(settings.quantize_k <= 6);
-        assert_eq!(settings.simplify, 1);
+        assert_eq!(settings.simplify, 10);
     }
 
     #[test]
@@ -297,6 +301,10 @@ mod tests {
         assert!(
             !settings.monochrome,
             "colored logo on white background must not auto-enable grayscale"
+        );
+        assert!(
+            settings.remove_background,
+            "a fully opaque logo with a clean, dominant border background may enable removal"
         );
     }
 
@@ -374,6 +382,33 @@ mod tests {
         let small = suggest_settings(&image(300, 200, |_, _| [1, 2, 3, 255]));
         let large = suggest_settings(&image(1600, 900, |_, _| [1, 2, 3, 255]));
         assert_eq!(small.resolution, 500);
-        assert_eq!(large.resolution, 1500);
+        assert_eq!(large.resolution, 700);
+    }
+
+    #[test]
+    fn background_removal_stays_off_for_nonuniform_or_transparent_borders() {
+        let nonuniform = image(100, 100, |x, y| {
+            if x == 0 || y == 0 || x == 99 || y == 99 {
+                if (x + y) % 2 == 0 {
+                    [245, 245, 245, 255]
+                } else {
+                    [180, 180, 180, 255]
+                }
+            } else {
+                [40, 80, 180, 255]
+            }
+        });
+        assert!(!suggest_settings(&nonuniform).remove_background);
+
+        let transparent = image(100, 100, |x, y| {
+            if x == 0 || y == 0 || x == 99 || y == 99 {
+                [255, 255, 255, 0]
+            } else if (25..75).contains(&x) && (25..75).contains(&y) {
+                [230, 30, 30, 255]
+            } else {
+                [255, 255, 255, 255]
+            }
+        });
+        assert!(!suggest_settings(&transparent).remove_background);
     }
 }

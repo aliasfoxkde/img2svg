@@ -23,6 +23,7 @@ use wasm_bindgen_futures::{spawn_local, JsFuture};
 
 const PLACEHOLDER: &str = "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=";
 const MAX_FILE_SIZE: f64 = 10.0 * 1024.0 * 1024.0;
+const MAX_TRACE_RESOLUTION: u32 = 700;
 
 fn window() -> web_sys::Window {
     web_sys::window().expect("a browser window")
@@ -77,6 +78,38 @@ fn download_blob(blob: &web_sys::Blob, filename: &str) {
         &window(),
         revoke.unchecked_ref::<js_sys::Function>(),
         1000,
+    );
+}
+
+fn focus_source_context_menu() {
+    let callback = Closure::once_into_js(|| {
+        if let Ok(Some(element)) =
+            web_sys::Document::query_selector(&document(), "#sourceContextMenu button")
+        {
+            if let Ok(button) = element.dyn_into::<web_sys::HtmlElement>() {
+                let _ = web_sys::HtmlElement::focus(&button);
+            }
+        }
+    });
+    let _ = web_sys::Window::set_timeout_with_callback_and_timeout_and_arguments_0(
+        &window(),
+        callback.unchecked_ref::<js_sys::Function>(),
+        0,
+    );
+}
+
+fn focus_source_drop() {
+    let callback = Closure::once_into_js(|| {
+        if let Some(element) = web_sys::Document::get_element_by_id(&document(), "drop") {
+            if let Ok(drop) = element.dyn_into::<web_sys::HtmlElement>() {
+                let _ = web_sys::HtmlElement::focus(&drop);
+            }
+        }
+    });
+    let _ = web_sys::Window::set_timeout_with_callback_and_timeout_and_arguments_0(
+        &window(),
+        callback.unchecked_ref::<js_sys::Function>(),
+        0,
     );
 }
 
@@ -204,11 +237,128 @@ async fn decode_jxl_via_js(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> 
     Ok((width, height, data))
 }
 
+fn normalize_source_pixels(
+    width: u32,
+    height: u32,
+    data: Vec<u8>,
+    resolution: u32,
+) -> Result<(u32, u32, Vec<u8>), String> {
+    let mut image =
+        RgbaImage::new(width as usize, height as usize, data).map_err(|error| error.to_string())?;
+    img2svg_core::preprocess::resize_to_resolution(&mut image, resolution);
+    Ok((image.width as u32, image.height as u32, image.data))
+}
+
 async fn read_blob(blob: &web_sys::Blob) -> Result<Vec<u8>, String> {
     let buffer = JsFuture::from(web_sys::Blob::array_buffer(blob))
         .await
         .map_err(|_| "The source image could not be read.".to_string())?;
     Ok(js_sys::Uint8Array::new(&buffer).to_vec())
+}
+
+async fn clipboard_image() -> Result<(web_sys::Blob, String), String> {
+    let clipboard = web_sys::Navigator::clipboard(&window().navigator());
+    let value = JsFuture::from(web_sys::Clipboard::read(&clipboard))
+        .await
+        .map_err(|_| "Clipboard access was denied or is unavailable.".to_string())?;
+    let items = js_sys::Array::from(&value);
+    for item in items.iter() {
+        let Ok(item) = item.dyn_into::<web_sys::ClipboardItem>() else {
+            continue;
+        };
+        let types = web_sys::ClipboardItem::types(&item);
+        for index in 0..types.length() {
+            let mime = types.get(index).as_string().unwrap_or_default();
+            if !mime.starts_with("image/") {
+                continue;
+            }
+            let value = JsFuture::from(web_sys::ClipboardItem::get_type(&item, &mime))
+                .await
+                .map_err(|_| "The clipboard image could not be read.".to_string())?;
+            if let Ok(blob) = value.dyn_into::<web_sys::Blob>() {
+                return Ok((blob, mime));
+            }
+        }
+    }
+    Err("The clipboard does not contain an image.".to_string())
+}
+
+async fn png_for_clipboard(blob: &web_sys::Blob) -> Result<web_sys::Blob, String> {
+    let url = web_sys::Url::create_object_url_with_blob(blob)
+        .map_err(|_| "The source image could not be opened.".to_string())?;
+    let result = async {
+        let image = web_sys::HtmlImageElement::new()
+            .map_err(|_| "The source image could not be opened.".to_string())?;
+        web_sys::HtmlImageElement::set_src(&image, &url);
+        JsFuture::from(web_sys::HtmlImageElement::decode(&image))
+            .await
+            .map_err(|_| "The source image could not be decoded.".to_string())?;
+        let source_width = web_sys::HtmlImageElement::natural_width(&image).max(1);
+        let source_height = web_sys::HtmlImageElement::natural_height(&image).max(1);
+        let scale = (700.0 / source_width.max(source_height) as f64).min(1.0);
+        let width = ((source_width as f64 * scale).round() as u32).max(1);
+        let height = ((source_height as f64 * scale).round() as u32).max(1);
+        let canvas = web_sys::Document::create_element(&document(), "canvas")
+            .map_err(|_| "A canvas could not be created.".to_string())?
+            .dyn_into::<web_sys::HtmlCanvasElement>()
+            .map_err(|_| "A canvas could not be created.".to_string())?;
+        web_sys::HtmlCanvasElement::set_width(&canvas, width);
+        web_sys::HtmlCanvasElement::set_height(&canvas, height);
+        let context = web_sys::HtmlCanvasElement::get_context(&canvas, "2d")
+            .map_err(|_| "A canvas context could not be created.".to_string())?
+            .ok_or_else(|| "A canvas context could not be created.".to_string())?
+            .dyn_into::<web_sys::CanvasRenderingContext2d>()
+            .map_err(|_| "A canvas context could not be created.".to_string())?;
+        web_sys::CanvasRenderingContext2d::draw_image_with_html_image_element_and_dw_and_dh(
+            &context,
+            &image,
+            0.0,
+            0.0,
+            width as f64,
+            height as f64,
+        )
+        .map_err(|_| "The source image could not be drawn.".to_string())?;
+        let data_url = web_sys::HtmlCanvasElement::to_data_url_with_type(&canvas, "image/png")
+            .map_err(|_| "The source image could not be converted to PNG.".to_string())?;
+        let encoded = data_url
+            .split_once(',')
+            .map(|(_, data)| data)
+            .ok_or_else(|| "The source image could not be converted to PNG.".to_string())?;
+        let decoded = web_sys::Window::atob(&window(), encoded)
+            .map_err(|_| "The source image could not be converted to PNG.".to_string())?;
+        let bytes: Vec<u8> = decoded.chars().map(|byte| byte as u8).collect();
+        blob_from_bytes(&bytes, "image/png")
+            .map_err(|_| "The source image could not be converted to PNG.".to_string())
+    }
+    .await;
+    let _ = web_sys::Url::revoke_object_url(&url);
+    result
+}
+
+fn start_source_clipboard_write(blob: web_sys::Blob) -> Result<js_sys::Promise, String> {
+    let source = blob.clone();
+    let png = js_sys::Promise::new(&mut |resolve, reject| {
+        let blob = source.clone();
+        spawn_local(async move {
+            match png_for_clipboard(&blob).await {
+                Ok(blob) => {
+                    let _ = resolve.call1(&JsValue::UNDEFINED, blob.as_ref());
+                }
+                Err(message) => {
+                    let _ = reject.call1(&JsValue::UNDEFINED, &JsValue::from_str(&message));
+                }
+            }
+        });
+    });
+    let values = js_sys::Object::new();
+    js_sys::Reflect::set(&values, &JsValue::from_str("image/png"), &png)
+        .map_err(|_| "Clipboard image data could not be prepared.".to_string())?;
+    let item = web_sys::ClipboardItem::new_with_record_from_str_to_blob_promise(&values)
+        .map_err(|_| "Image copying is not supported by this browser.".to_string())?;
+    let items = js_sys::Array::new();
+    items.push(item.as_ref());
+    let clipboard = web_sys::Navigator::clipboard(&window().navigator());
+    Ok(web_sys::Clipboard::write(&clipboard, items.as_ref()))
 }
 
 /// Decode in Rust when possible (PNG, JPEG, GIF, WebP, TIFF, SVG, JPEG XL),
@@ -219,14 +369,20 @@ async fn decode_source(
 ) -> Result<(u32, u32, Vec<u8>), String> {
     let bytes = read_blob(blob).await?;
     if img2svg_core::codecs::looks_like_jxl(&bytes) {
-        return decode_jxl_via_js(&bytes).await;
+        let (width, height, data) = decode_jxl_via_js(&bytes).await?;
+        return normalize_source_pixels(width, height, data, resolution);
     }
     // The browser applies EXIF orientation and ICC color conversion like
     // Sharp does; the Rust decoder is the fallback for formats it cannot show.
     match decode_with_browser(blob, resolution).await {
-        Ok(decoded) => Ok(decoded),
+        Ok((width, height, data)) => normalize_source_pixels(width, height, data, resolution),
         Err(browser_error) => match img2svg_core::decode(&bytes) {
-            Ok(image) => Ok((image.width as u32, image.height as u32, image.data)),
+            Ok(image) => normalize_source_pixels(
+                image.width as u32,
+                image.height as u32,
+                image.data,
+                resolution,
+            ),
             Err(_) => Err(browser_error),
         },
     }
@@ -594,7 +750,7 @@ fn App() -> impl IntoView {
         .unwrap_or_default();
 
     let colors = RwSignal::new(initial_settings.quantize_k);
-    let resolution = RwSignal::new(initial_settings.resolution);
+    let resolution = RwSignal::new(initial_settings.resolution.min(MAX_TRACE_RESOLUTION));
     let smooth = RwSignal::new(initial_settings.smoothing);
     let simplify = RwSignal::new(initial_settings.simplify);
     let cleanup = RwSignal::new(initial_settings.cleanup);
@@ -677,6 +833,8 @@ fn App() -> impl IntoView {
     );
     let downloads_visible = RwSignal::new(false);
     let over = RwSignal::new(false);
+    let source_menu_open = RwSignal::new(false);
+    let source_menu_position = RwSignal::new((0.0f64, 0.0f64));
     let sample_loading = RwSignal::new(false);
     let previous_sample_id: RwSignal<Option<String>> = RwSignal::new(None);
     let sample_manifest: RwSignal<Vec<SampleEntry>> = RwSignal::new(Vec::new());
@@ -796,7 +954,7 @@ fn App() -> impl IntoView {
 
     let apply_settings = move |settings: Settings| {
         colors.set(settings.quantize_k);
-        resolution.set(settings.resolution);
+        resolution.set(settings.resolution.min(MAX_TRACE_RESOLUTION));
         smooth.set(settings.smoothing);
         simplify.set(settings.simplify);
         cleanup.set(settings.cleanup);
@@ -959,7 +1117,7 @@ fn App() -> impl IntoView {
 
     let read_settings = move || Settings {
         quantize_k: colors.get_untracked(),
-        resolution: resolution.get_untracked(),
+        resolution: resolution.get_untracked().min(MAX_TRACE_RESOLUTION),
         smoothing: smooth.get_untracked(),
         simplify: simplify.get_untracked(),
         cleanup: cleanup.get_untracked(),
@@ -1010,7 +1168,7 @@ fn App() -> impl IntoView {
         version: 1,
         settings: Settings {
             quantize_k: colors.get(),
-            resolution: resolution.get(),
+            resolution: resolution.get().min(MAX_TRACE_RESOLUTION),
             smoothing: smooth.get(),
             simplify: simplify.get(),
             cleanup: cleanup.get(),
@@ -1110,7 +1268,7 @@ fn App() -> impl IntoView {
         let version = selection_version.get_untracked();
         let snapshot = read_settings();
         spawn_local(async move {
-            if let Ok((width, height, data)) = decode_source(&blob, 1500).await {
+            if let Ok((width, height, data)) = decode_source(&blob, MAX_TRACE_RESOLUTION).await {
                 if let Ok(image) = RgbaImage::new(width as usize, height as usize, data) {
                     if selection_version.get_untracked() == version && read_settings() == snapshot {
                         let suggested = suggest_settings(&image);
@@ -1438,6 +1596,95 @@ fn App() -> impl IntoView {
         }
     };
 
+    let on_source_context_menu = move |event: web_sys::MouseEvent| {
+        web_sys::Event::prevent_default(&event);
+        let viewport_width = web_sys::Window::inner_width(&window())
+            .ok()
+            .and_then(|value| value.as_f64())
+            .unwrap_or(800.0);
+        let viewport_height = web_sys::Window::inner_height(&window())
+            .ok()
+            .and_then(|value| value.as_f64())
+            .unwrap_or(600.0);
+        source_menu_position.set((
+            (event.client_x() as f64).clamp(8.0, (viewport_width - 244.0).max(8.0)),
+            (event.client_y() as f64).clamp(8.0, (viewport_height - 190.0).max(8.0)),
+        ));
+        source_menu_open.set(true);
+        focus_source_context_menu();
+    };
+
+    let on_paste_source = move |_| {
+        source_menu_open.set(false);
+        focus_source_drop();
+        let choose = choose;
+        let detect = detect;
+        spawn_local(async move {
+            match clipboard_image().await {
+                Ok((blob, mime)) => {
+                    let size = web_sys::Blob::size(&blob);
+                    choose(blob.clone(), format!("Pasted image ({mime})"), size);
+                    detect(blob);
+                }
+                Err(message) => status.set((message, true)),
+            }
+        });
+    };
+
+    let on_copy_source = move |_| {
+        source_menu_open.set(false);
+        focus_source_drop();
+        if let Some(blob) = selected_file.get_untracked() {
+            match start_source_clipboard_write(blob) {
+                Ok(write) => spawn_local(async move {
+                    match JsFuture::from(write).await {
+                        Ok(_) => status.set((
+                            "Source image copied as PNG (maximum 700 px).".to_string(),
+                            false,
+                        )),
+                        Err(_) => status.set((
+                            "Clipboard access was denied; try Download source instead.".to_string(),
+                            true,
+                        )),
+                    }
+                }),
+                Err(message) => status.set((message, true)),
+            }
+        }
+    };
+
+    let on_download_source = move |_| {
+        source_menu_open.set(false);
+        focus_source_drop();
+        if let Some(blob) = selected_file.get_untracked() {
+            let name = source_name
+                .get_untracked()
+                .split(" · ")
+                .next()
+                .unwrap_or("source-image")
+                .to_string();
+            let safe_name = if name.is_empty() {
+                "source-image"
+            } else {
+                &name
+            };
+            download_blob(&blob, safe_name);
+        }
+    };
+
+    let on_clear_source = move |_| {
+        source_menu_open.set(false);
+        focus_source_drop();
+        if let Some(url) = original_url.get_untracked() {
+            let _ = web_sys::Url::revoke_object_url(&url);
+        }
+        original_url.set(None);
+        selected_file.set(None);
+        source_name.set(String::new());
+        downloads_visible.set(false);
+        status.set(("Source image cleared.".to_string(), false));
+    };
+
     let on_compare_move = move |event: web_sys::PointerEvent| {
         if web_sys::PointerEvent::pointer_type(&event) == "touch" {
             return;
@@ -1559,12 +1806,12 @@ fn App() -> impl IntoView {
 
     let set_preset = move |name: &str| {
         let settings = match name {
-            "fast" => (5u16, 600u32, 40u8, 5u8, 0u8),
-            "detailed" => (18u16, 1400u32, 10u8, 1u8, 1u8),
-            _ => (8u16, 900u32, 20u8, 2u8, 0u8),
+            "fast" => (5u16, 600u32, 40u8, 10u8, 0u8),
+            "detailed" => (18u16, 700u32, 10u8, 1u8, 1u8),
+            _ => (8u16, 700u32, 20u8, 10u8, 0u8),
         };
         colors.set(settings.0);
-        resolution.set(settings.1);
+        resolution.set(settings.1.min(MAX_TRACE_RESOLUTION));
         smooth.set(settings.2);
         simplify.set(settings.3);
         cleanup.set(settings.4);
@@ -1683,8 +1930,21 @@ fn App() -> impl IntoView {
                         </button>
                     </div>
                     <label id="drop" class="drop" class:over=move || over.get()
+                        tabindex="0"
                         on:dragover=move |event: web_sys::DragEvent| { web_sys::Event::prevent_default(&event); over.set(true); }
                         on:dragleave=move |_event: web_sys::DragEvent| { over.set(false); }
+                        on:contextmenu=on_source_context_menu
+                        on:keydown=move |event: web_sys::KeyboardEvent| {
+                            if event.key() == "ContextMenu" || (event.key() == "F10" && event.shift_key()) {
+                                web_sys::Event::prevent_default(&event);
+                                source_menu_position.set((16.0, 16.0));
+                                source_menu_open.set(true);
+                                focus_source_context_menu();
+                            } else if event.key() == "Escape" && source_menu_open.get_untracked() {
+                                web_sys::Event::prevent_default(&event);
+                                source_menu_open.set(false);
+                            }
+                        }
                         on:drop=on_drop>
                         <span>
                             {move || {
@@ -1709,6 +1969,20 @@ fn App() -> impl IntoView {
                             <input id="file" type="file" accept="image/*,.avif,.jxl,.webp,.gif,.tif,.tiff,.svg" on:change=on_file_change/>
                         </span>
                     </label>
+                    {move || source_menu_open.get().then(|| view! {
+                        <div class="source-context-backdrop" on:click=move |_| { source_menu_open.set(false); focus_source_drop(); }>
+                            <div id="sourceContextMenu" class="source-context-menu" role="menu" aria-label="Source image actions" tabindex="-1"
+                                style:left=move || format!("{}px", source_menu_position.get().0)
+                                style:top=move || format!("{}px", source_menu_position.get().1)
+                                on:keydown=move |event: web_sys::KeyboardEvent| if event.key() == "Escape" { event.prevent_default(); source_menu_open.set(false); focus_source_drop(); }
+                                on:click=|event: web_sys::MouseEvent| event.stop_propagation()>
+                                <button type="button" role="menuitem" on:click=on_paste_source>"Paste image from clipboard"</button>
+                                <button type="button" role="menuitem" disabled=move || selected_file.get().is_none() on:click=on_copy_source>"Copy source image as PNG"</button>
+                                <button type="button" role="menuitem" disabled=move || selected_file.get().is_none() on:click=on_download_source>"Download original image"</button>
+                                <button type="button" role="menuitem" disabled=move || selected_file.get().is_none() on:click=on_clear_source>"Clear source image"</button>
+                            </div>
+                        </div>
+                    })}
                     <div class="preset-label">
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8Z"/></svg>
                         "Quick Presets"
@@ -1727,7 +2001,7 @@ fn App() -> impl IntoView {
                         </div>
                         <div class="control">
                             <label for="resolution">"Trace resolution " <span id="resolutionValue">{move || format!("{} px", resolution.get())}</span></label>
-                            <input id="resolution" type="range" min="500" max="1500" step="100" prop:value=move || resolution.get().to_string()
+                            <input id="resolution" type="range" min="500" max="700" step="100" prop:value=move || resolution.get().to_string()
                                 on:input=move |event| { if let Some(value) = range_input(event) { resolution.set(value); preset.set(String::new()); } }/>
                         </div>
                         <div class="control">
@@ -1736,17 +2010,21 @@ fn App() -> impl IntoView {
                                 on:input=move |event| { if let Some(value) = range_input(event) { smooth.set(value as u8); preset.set(String::new()); } }/>
                         </div>
                         <div class="control">
-                            <label for="simplify">"Remove tiny details " <span id="simplifyValue">{move || simplify.get()}</span></label>
-                            <input id="simplify" type="range" min="1" max="12" prop:value=move || simplify.get().to_string()
-                                on:input=move |event| { if let Some(value) = range_input(event) { simplify.set(value as u8); preset.set(String::new()); } }/>
-                        </div>
-                        <div class="control">
                             <label for="cleanup">"Line cleanup " <span id="cleanupValue">{move || cleanup.get()}</span></label>
                             <input id="cleanup" type="range" min="0" max="10" prop:value=move || cleanup.get().to_string()
                                 on:input=move |event| { if let Some(value) = range_input(event) { cleanup.set(value as u8); preset.set(String::new()); } }/>
                             <div class="hint">"Soften noisy edges before tracing."</div>
                         </div>
                     </div>
+                    <details class="advanced">
+                        <summary>"Optional parameters"</summary>
+                        <div class="control">
+                            <label for="simplify">"Remove tiny details " <span id="simplifyValue">{move || simplify.get()}</span></label>
+                            <input id="simplify" type="range" min="1" max="12" prop:value=move || simplify.get().to_string()
+                                on:input=move |event| { if let Some(value) = range_input(event) { simplify.set(value as u8); preset.set(String::new()); } }/>
+                            <div class="hint">"Higher values skip more small specks and can improve tracing speed; lower values preserve fine detail."</div>
+                        </div>
+                    </details>
                     <details class="advanced">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>"Pre-processing"</span></summary>
                         <p class="hint">"Adjust the image before it is quantized and traced."</p>
@@ -2055,7 +2333,7 @@ fn App() -> impl IntoView {
                             <button class="btn" on:click=move |_| download("zip")>"ZIP"</button>
                         <div id="shareDisclosure" class="share-section share-disclosure">
                             <button id="shareTrigger" class="btn share-trigger" type="button"
-                                aria-expanded=move || share_open.get()
+                                aria-expanded=move || share_open.get().to_string()
                                 aria-controls="shareActions"
                                 on:click=move |_| share_open.update(|open| *open = !*open)>
                                 "Share"
@@ -2494,7 +2772,7 @@ fn App() -> impl IntoView {
                                     <button class="preset" type="button" on:click=move |_| {
                                         apply_settings(Settings {
                                             quantize_k: 4,
-                                            resolution: 1000,
+                                            resolution: 700,
                                             smoothing: 6,
                                             simplify: 1,
                                             cleanup: 0,
@@ -2509,7 +2787,7 @@ fn App() -> impl IntoView {
                                     <button class="preset" type="button" on:click=move |_| {
                                         apply_settings(Settings {
                                             quantize_k: 24,
-                                            resolution: 900,
+                                            resolution: 700,
                                             gradient_mode: img2svg_core::settings::GradientMode::Mesh,
                                             gradient_stops: 24,
                                             gradient_softness: 55,
@@ -2520,7 +2798,7 @@ fn App() -> impl IntoView {
                                     <button class="preset" type="button" on:click=move |_| {
                                         apply_settings(Settings {
                                             quantize_k: 16,
-                                            resolution: 900,
+                                            resolution: 700,
                                             tracer: img2svg_core::settings::Tracer::Vtracer,
                                             gradient_mode: img2svg_core::settings::GradientMode::Off,
                                             region_gradients: true,

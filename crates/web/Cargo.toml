@@ -20,7 +20,7 @@ web-sys = { workspace = true, features = [
   "CanvasRenderingContext2d", "CanvasGradient", "TextMetrics", "ImageData", "Blob", "BlobPropertyBag", "File",
   "FileList", "Url", "Response", "Headers", "DataTransfer", "DragEvent", "Event",
   "EventTarget", "MouseEvent", "UiEvent", "PointerEvent", "KeyboardEvent", "Navigator",
-  "ServiceWorkerContainer", "MediaQueryList", "Worker", "WorkerOptions", "WorkerType", "MessageEvent", "DomRect", "DomRectReadOnly", "DomTokenList", "CssStyleDeclaration", "Storage", "console"
+  "ServiceWorkerContainer", "MediaQueryList", "Worker", "WorkerOptions", "WorkerType", "MessageEvent", "DomRect", "DomRectReadOnly", "DomTokenList", "CssStyleDeclaration", "Storage", "Clipboard", "ClipboardItem", "console"
 ] }
 console_error_panic_hook.workspace = true
 serde.workspace = true
