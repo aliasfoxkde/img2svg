@@ -51,7 +51,7 @@ This is the broader quality plan requested alongside Vector Polish and sharing. 
 | ID | Atomic task | Acceptance evidence | State |
 |---|---|---|---|
 | C-01 | Verify all actions consume the exact post-edited `svg_text` value. | Browser assertions compare Preview/Download/Copy/FireCraft/QR bytes for recolored, hidden and adjusted layers. | In progress |
-| C-02 | Add direct URL builder boundary tests at 499,999, 500,000 and 500,001 UTF-8 bytes, including Unicode and unsafe filenames. | Canonical URL byte identity, base64url round-trip and typed capacity failures. | Open |
+| C-02 | Add direct URL builder boundary tests at 499,999, 500,000 and 500,001 UTF-8 bytes, including Unicode and unsafe filenames. | Canonical URL byte identity, base64url round-trip and typed capacity failures. | Done |
 | C-03 | Add FireCraft bridge boundary checks at 16 MiB minus one, exact limit and plus one; verify direct hash and v1 handshake against current FireCraft. | Real local FireCraft integration run and explicit pre-popup rejection evidence. | Open |
 | C-04 | Add QR matrix decode tests at short, normal, near-capacity and over-capacity payloads. | Decoder round-trip equals the exact canonical URL; ECC M and smallest fitting version asserted. | In progress: E2E decode test added; local run pending |
 | C-05 | Scan generated QR SVG and PNG with iOS and Android cameras where available. | Recorded device/browser, payload, output size and scan result; desktop decoder tests remain supplemental. | Open |
@@ -76,7 +76,7 @@ This is the broader quality plan requested alongside Vector Polish and sharing. 
 | E-01 | Make CI run on `main` and pull requests with `--locked` Cargo commands; add web tests and release WASM build. | Required CI jobs pass on the feature PR and `main`. | Open |
 | E-02 | Remove `npm audit ... || true`; keep dependency audit failures visible. | Current audit is green; future advisory fails CI with actionable output. | Open |
 | E-03 | Pin third-party Actions to reviewed immutable SHAs, retain readable version comments, and enable Dependabot updates. | `actionlint` and a reviewed SHA/version inventory pass. | Open |
-| E-04 | Add browser E2E, accessibility, screenshot and network/privacy checks for the CSR app. | Reproducible browser command works in CI without external artwork services. | In progress: suite and CI wiring added; first run pending |
+| E-04 | Add browser E2E, accessibility, screenshot and network/privacy checks for the CSR app. | Reproducible browser command works in CI without external artwork services. | Done: hosted run 50944720371 passed |
 | E-05 | Add release artifact build, checksums, provenance/attestation if supported, and release notes tied to the exact tag commit. | Draft test release has expected artifacts and verifies tag/commit identity. | Open |
 | E-06 | Inspect Pages deployment settings, environments, branch protections/rulesets, artifact retention and least-privilege permissions. | GitHub API/UI evidence; `Safeguards` ruleset applied where supported without enabling paid features without approval. | Open |
 | E-07 | Configure GitForge local repository/pipeline integration or document the platform prerequisite. | Actual GitForge run receipt for img2svg; health-only probes do not count. | Blocked: repo unregistered; current CLI init is a stub |
@@ -89,7 +89,7 @@ This is the broader quality plan requested alongside Vector Polish and sharing. 
 | F-01 | Run complete Rust, JS, WASM release, security, browser, QR and integration suites. | Exact commands, output, CI URLs and environment versions in `VALIDATION.md`. | Open |
 | F-02 | Re-run AAA accessibility and visual corpus reviews; close all severe findings. | No critical regressions; signed-off matrix for theme, scale and viewport. | Open |
 | F-03 | Reconcile branch with `main`, commit the final evidence and push. | Clean branch and final commit SHA recorded. | Open |
-| F-04 | Open PR against `main`; do not merge. | PR includes evidence, risks, artifacts and known limitations. | Open |
+| F-04 | Open PR against `main`; do not merge. | PR includes evidence, risks, artifacts and known limitations. | Done: draft PR #12 is open; not merged |
 | F-05 | Create the GitHub release and deploy only after the release candidate is accepted and deployment is authorized by the repository lifecycle. | Release asset checksums and Pages URL recorded; no unmerged feature build is represented as production. | Deferred until F-01–F-04 |
 
 ## Phase G — Source image and safe input handling

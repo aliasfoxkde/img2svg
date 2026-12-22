@@ -214,6 +214,11 @@ mod tests {
     #[test]
     fn direct_link_limit_uses_exact_utf8_bytes_and_has_a_typed_error() {
         let wrapper = "<svg></svg>";
+        let below_body = "x".repeat(MAX_SHARE_LINK_BYTES - wrapper.len() - 1);
+        let below_limit = format!("<svg>{below_body}</svg>");
+        assert_eq!(below_limit.len(), MAX_SHARE_LINK_BYTES - 1);
+        assert!(firecraft_direct_url(&below_limit, "icon.svg").is_ok());
+
         let max_body = "x".repeat(MAX_SHARE_LINK_BYTES - wrapper.len());
         let at_limit = format!("<svg>{max_body}</svg>");
         assert_eq!(at_limit.len(), MAX_SHARE_LINK_BYTES);
