@@ -419,7 +419,10 @@ mod tests {
             let value = (255.0 - distance * 4.0).clamp(0.0, 255.0) as u8;
             [value, value / 2, 255 - value, 255]
         });
-        assert_eq!(suggest_settings(&radial).gradient_mode, GradientMode::Radial);
+        assert_eq!(
+            suggest_settings(&radial).gradient_mode,
+            GradientMode::Radial
+        );
 
         let mesh = image(64, 64, |x, y| {
             let u = x as f64 / 63.0;

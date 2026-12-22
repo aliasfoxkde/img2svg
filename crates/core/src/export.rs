@@ -764,10 +764,19 @@ mod tests {
 
     #[test]
     fn strip_data_attributes_handles_malformed_quotes() {
-        assert_eq!(strip_data_attributes(r#"<svg data-x="a" data-y='b'/>"#), r#"<svg/>"#);
-        assert_eq!(strip_data_attributes(r#"<svg data-x="a/>"#), r#"<svg data-x="a/>"#);
+        assert_eq!(
+            strip_data_attributes(r#"<svg data-x="a" data-y='b'/>"#),
+            r#"<svg/>"#
+        );
+        assert_eq!(
+            strip_data_attributes(r#"<svg data-x="a/>"#),
+            r#"<svg data-x="a/>"#
+        );
         assert_eq!(strip_data_attributes(r#"<svg data-x/>"#), r#"<svgdata-x/>"#);
-        assert_eq!(strip_data_attributes(r#"<svg data-x=5/>"#), r#"<svgdata-x=5/>"#);
+        assert_eq!(
+            strip_data_attributes(r#"<svg data-x=5/>"#),
+            r#"<svgdata-x=5/>"#
+        );
     }
 
     #[test]

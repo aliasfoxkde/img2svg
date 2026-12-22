@@ -1783,7 +1783,10 @@ mod tests {
 
     #[test]
     fn dimensions_falls_back_when_viewbox_is_invalid() {
-        assert_eq!(dimensions(r#"<svg viewBox="0 0 0 0" width="12" height="34"></svg>"#), (12.0, 34.0));
+        assert_eq!(
+            dimensions(r#"<svg viewBox="0 0 0 0" width="12" height="34"></svg>"#),
+            (12.0, 34.0)
+        );
     }
 
     #[test]
