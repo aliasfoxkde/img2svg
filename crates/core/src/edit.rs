@@ -333,4 +333,25 @@ mod tests {
         assert_eq!(edited.matches("fill=\"#0000ff\"").count(), 2);
         assert_eq!(edited.matches("display=\"none\"").count(), 1);
     }
+
+    #[test]
+    fn hidden_gradient_stops_get_zero_opacity() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"><stop offset="0" stop-color="#ff0000"/><stop offset="1" stop-color="#00ff00"/></linearGradient></defs><rect width="10" height="10" fill="url(#g)"/></svg>"##;
+        let layers = vec![LayerEdit {
+            original: [255, 0, 0],
+            color: [255, 0, 0],
+            visible: false,
+        }];
+        let edited = apply_edits(svg, &layers, &Adjustments::default());
+        assert!(edited.contains("stop-opacity=\"0\""));
+    }
+
+    #[test]
+    fn gray_colors_ignore_hue_rotation() {
+        let adjustments = Adjustments {
+            hue: 90,
+            ..Adjustments::default()
+        };
+        assert_eq!(adjustments.apply([128, 128, 128]), [128, 128, 128]);
+    }
 }

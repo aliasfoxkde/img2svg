@@ -761,4 +761,48 @@ mod tests {
         assert!(eps.contains("1 0 0 setrgbcolor"));
         assert!(!eps.contains("0 1 0 setrgbcolor"));
     }
+
+    #[test]
+    fn strip_data_attributes_handles_malformed_quotes() {
+        assert_eq!(strip_data_attributes(r#"<svg data-x="a" data-y='b'/>"#), r#"<svg/>"#);
+        assert_eq!(strip_data_attributes(r#"<svg data-x="a/>"#), r#"<svg data-x="a/>"#);
+        assert_eq!(strip_data_attributes(r#"<svg data-x/>"#), r#"<svgdata-x/>"#);
+        assert_eq!(strip_data_attributes(r#"<svg data-x=5/>"#), r#"<svgdata-x=5/>"#);
+    }
+
+    #[test]
+    fn minify_svg_handles_unclosed_tags_and_trailing_text() {
+        assert_eq!(minify_svg("<svg width=\"1\""), "<svg width=\"1\"");
+        assert_eq!(minify_svg("<svg>  text  </svg>"), "<svg>text</svg>");
+    }
+
+    #[test]
+    fn simple_gradient_rejects_degenerate_gradients() {
+        let zero_len = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><defs><linearGradient id="g" x1="5" y1="5" x2="5" y2="5"><stop offset="0" stop-color="#000000"/><stop offset="1" stop-color="#ffffff"/></linearGradient></defs></svg>"##;
+        assert!(simple_gradient(zero_len).is_none());
+        let one_stop = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><defs><linearGradient id="g"><stop offset="0" stop-color="#000000"/></linearGradient></defs></svg>"##;
+        assert!(simple_gradient(one_stop).is_none());
+        let zero_r = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><defs><radialGradient id="g" r="0"><stop offset="0" stop-color="#000000"/><stop offset="1" stop-color="#ffffff"/></radialGradient></defs></svg>"##;
+        assert!(simple_gradient(zero_r).is_none());
+        let no_dims = r##"<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"><stop offset="0" stop-color="#000000"/><stop offset="1" stop-color="#ffffff"/></linearGradient></defs></svg>"##;
+        assert!(simple_gradient(no_dims).is_some());
+        let percent = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><defs><linearGradient id="g" x1="0%" y1="0" x2="100%" y2="0"><stop offset="50%" stop-color="#000000"/><stop offset="100%" stop-color="#ffffff"/></linearGradient></defs></svg>"##;
+        assert!(simple_gradient(percent).is_some());
+    }
+
+    #[test]
+    fn tag_helpers_read_and_default() {
+        assert_eq!(tag_attr(r#"<g x="1"/>"#, "x").as_deref(), Some("1"));
+        assert_eq!(tag_attr(r#"<g/>"#, "x"), None);
+        assert_eq!(tag_num(r#"<g x="2.5"/>"#, "x", 9.0), 2.5);
+        assert_eq!(tag_num(r#"<g x="50%"/>"#, "x", 9.0), 50.0);
+        assert_eq!(tag_num(r#"<g/>"#, "x", 9.0), 9.0);
+    }
+
+    #[test]
+    fn dxf_skips_single_point_polylines() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10" viewBox="0 0 20 10"><path d="M5 5" fill="#ff0000"/></svg>"##;
+        let dxf = String::from_utf8(write_dxf(svg).unwrap()).unwrap();
+        assert!(!dxf.contains("LWPOLYLINE"));
+    }
 }

@@ -1650,4 +1650,144 @@ mod tests {
         assert!(smoothed.contains('C'));
         assert!(smoothed.contains(r##"fill="#111111""##));
     }
+
+    #[test]
+    fn smooth_rounds_open_and_short_runs_and_passes_cubics_through() {
+        let open = post_process_paths(
+            r##"<svg><path d="M0 0 L10 0 L10 10 L0 10" fill="#111111"/></svg>"##,
+            0.0,
+            5,
+        );
+        assert!(open.contains('C'));
+        assert!(!open.contains('Z'));
+        let short = post_process_paths(
+            r##"<svg><path d="M0 0 L5 5" fill="#111111"/></svg>"##,
+            0.0,
+            5,
+        );
+        assert!(short.contains("M0 0"));
+        let tiny_closed = post_process_paths(
+            r##"<svg><path d="M0 0 L5 5 Z" fill="#111111"/></svg>"##,
+            0.0,
+            5,
+        );
+        assert!(tiny_closed.contains('Z'));
+        let cubic = post_process_paths(
+            r##"<svg><path d="M0 0 C1 1 2 2 3 3" fill="#111111"/></svg>"##,
+            0.0,
+            5,
+        );
+        assert!(cubic.contains('C'));
+    }
+
+    #[test]
+    fn simplify_keeps_cubics_and_leading_lines() {
+        let cubic = post_process_paths(
+            r##"<svg><path d="M0 0 C1 1 2 2 3 3 L4 4" fill="#111111"/></svg>"##,
+            0.5,
+            0,
+        );
+        assert!(cubic.contains('C'));
+        let leading = post_process_paths(
+            r##"<svg><path d="L1 1 L2 2 L3 0" fill="#111111"/></svg>"##,
+            0.5,
+            0,
+        );
+        assert!(leading.contains('L'));
+    }
+
+    #[test]
+    fn post_process_short_circuits_and_skips_unusable_paths() {
+        let svg = r##"<svg><path d="M0 0 L5 5" fill="#111111"/></svg>"##;
+        assert_eq!(post_process_paths(svg, 0.0, 0), svg);
+        let no_d = r##"<svg><path fill="#ff0000"/></svg>"##;
+        assert_eq!(post_process_paths(no_d, 1.0, 1), no_d);
+        let bad = r##"<svg><path d="M" fill="#ff0000"/></svg>"##;
+        assert_eq!(post_process_paths(bad, 1.0, 1), bad);
+    }
+
+    #[test]
+    fn rdp_handles_degenerate_endpoints() {
+        let svg = r##"<svg><path d="M0 0 L5 5 L0 0" fill="#111111"/></svg>"##;
+        assert!(post_process_paths(svg, 0.5, 0).contains("M0 0"));
+    }
+
+    #[test]
+    fn named_colors_and_open_tags_are_handled() {
+        assert_eq!(parse_color("black"), Some([0, 0, 0]));
+        assert_eq!(parse_color("white"), Some([255, 255, 255]));
+        assert_eq!(parse_color("green"), Some([0, 128, 0]));
+        assert_eq!(parse_color("blue"), Some([0, 0, 255]));
+        let open = r##"<svg><path d="M0 0 L5 5" fill="#ff0000"></svg>"##;
+        let _ = clean_paths(open, 0.0, 1);
+        let _ = limit_fills(open, 1);
+        let _ = map_path_fills(open, Some);
+        let no_d = r##"<svg><path fill="#ff0000"/></svg>"##;
+        assert_eq!(map_path_data(no_d, |_| Some("M0 0".into())), no_d);
+        let bare = r##"<svg><path/></svg>"##;
+        assert_eq!(map_path_data(bare, |_| Some("M0 0".into())), bare);
+    }
+
+    #[test]
+    fn collect_paths_skips_unparsable_fills() {
+        let svg =
+            r##"<svg><path d="M0 0" fill="notacolor"/><path d="M1 1" fill="#00ff00"/></svg>"##;
+        let paths = collect_paths(svg);
+        assert_eq!(paths.len(), 1);
+        assert_eq!(paths[0].fill, [0, 255, 0]);
+    }
+
+    #[test]
+    fn tokenizer_reads_scientific_notation() {
+        let segs = parse_path("M1e2 2E-1 L3.5e+1 0").unwrap();
+        assert!(matches!(segs[1], Segment::Line { x, .. } if (x - 35.0).abs() < 1e-9));
+    }
+
+    #[test]
+    fn arc_with_tiny_chord_uses_zero_factor() {
+        let _ = parse_path("M0 0 A1 1 0 0 1 0.000000000001 0");
+    }
+
+    #[test]
+    fn tokenizer_skips_bare_exponent_and_sign() {
+        assert!(parse_path("M1e 2").is_err());
+        assert!(parse_path("M+ 2").is_err());
+    }
+
+    #[test]
+    fn format_number_trims_and_normalizes_zero() {
+        assert_eq!(format_number(1.234), "1.234");
+        assert_eq!(format_number(1.5), "1.5");
+        assert_eq!(format_number(2.0), "2");
+        assert_eq!(format_number(0.0001), "0");
+        assert_eq!(format_number(-0.0001), "0");
+    }
+
+    #[test]
+    fn path_data_reads_every_d_attribute() {
+        let svg = r##"<svg><path d="M0 0"/><path d="M1 1"/></svg>"##;
+        assert_eq!(path_data(svg), vec!["M0 0".to_string(), "M1 1".to_string()]);
+    }
+
+    #[test]
+    fn attributes_skip_whitespace_before_value() {
+        let svg = r##"<svg><path d = "M0 0" fill = "#ff0000"/></svg>"##;
+        assert_eq!(collect_paths(svg).len(), 1);
+    }
+
+    #[test]
+    fn collect_paths_skips_empty_and_transparent() {
+        let svg = r##"<svg><path d="  " fill="#ff0000"/><path d="M1 1" fill="#ff0000" opacity="0"/></svg>"##;
+        assert_eq!(collect_paths(svg).len(), 0);
+    }
+
+    #[test]
+    fn dimensions_falls_back_when_viewbox_is_invalid() {
+        assert_eq!(dimensions(r#"<svg viewBox="0 0 0 0" width="12" height="34"></svg>"#), (12.0, 34.0));
+    }
+
+    #[test]
+    fn parse_path_rejects_unsupported_command() {
+        assert!(parse_path("M0 0 X1 1").is_err());
+    }
 }

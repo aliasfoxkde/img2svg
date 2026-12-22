@@ -280,4 +280,14 @@ mod tests {
         assert_eq!(parsed.quantizer, Quantizer::Histogram);
         assert!(!parsed.invert);
     }
+
+    #[test]
+    fn gradient_angle_wraps_into_range() {
+        let settings = Settings {
+            gradient_angle: 400,
+            ..Settings::default()
+        }
+        .clamped();
+        assert_eq!(settings.gradient_angle, 40);
+    }
 }

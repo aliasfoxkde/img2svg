@@ -1020,4 +1020,73 @@ mod tests {
             "small embedded shape should prevent whole-image gradient collapse"
         );
     }
+
+    #[test]
+    fn options_from_settings_and_score_edge_cases() {
+        let settings = Settings::default();
+        let options = GradientOptions::from_settings(&settings);
+        assert!(options.stops >= 2);
+        let samples: Vec<Sample> = (0..64)
+            .map(|i| {
+                let v = (i % 8) as u8;
+                Sample {
+                    x: (i % 8) as f64,
+                    y: (i / 8) as f64,
+                    color: [v, v, v],
+                }
+            })
+            .collect();
+        let (explained, stops) = score(&samples, |s| s.x + s.y, 4).expect("ramp scores");
+        assert!(explained > 0.0);
+        assert!(!stops.is_empty());
+    }
+
+    #[test]
+    fn forced_radial_and_auto_modes() {
+        let img = image(80, 80, |x, y| {
+            let distance = ((x as f64 - 40.0).powi(2) + (y as f64 - 40.0).powi(2)).sqrt();
+            let value = (255.0 - distance * 4.0).clamp(0.0, 255.0) as u8;
+            [value, value / 2, 255 - value, 255]
+        });
+        let radial = detect_with_options(
+            &img,
+            GradientOptions {
+                mode: GradientMode::Radial,
+                stops: 6,
+                angle_deg: None,
+                softness: 55,
+                complexity: 0,
+            },
+        );
+        assert!(radial.is_some());
+        let auto = detect_with_options(
+            &img,
+            GradientOptions {
+                mode: GradientMode::Auto,
+                stops: 6,
+                angle_deg: None,
+                softness: 55,
+                complexity: 0,
+            },
+        );
+        assert!(auto.is_some());
+    }
+
+    #[test]
+    fn region_gradients_skip_unusable_and_tiny_paths() {
+        let img = image(64, 32, |x, _| {
+            let v = (x * 255 / 31) as u8;
+            [v, 40, 255 - v, 255]
+        });
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32" viewBox="0 0 64 32"><path d="M0 0 L4 0 L4 4 Z" fill="#802880"/><path d="M0 0" fill="none"/><path d="M0 0" fill="url(#x)"/></svg>"##;
+        let out = apply_region_gradients(svg, &img);
+        assert!(!out.contains("<defs>"));
+        assert!(out.contains("fill=\"none\""));
+    }
+
+    #[test]
+    fn path_bbox_returns_none_for_empty_path() {
+        assert!(path_bbox("").is_none());
+        assert!(path_bbox("M0 0 L10 10").is_some());
+    }
 }

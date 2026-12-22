@@ -29,11 +29,11 @@ jobs:
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy (native crates)
-        run: cargo clippy --locked -p img2svg-core -p img2svg-server --all-targets -- -D warnings
+        run: cargo clippy --locked -p img2svg-core -p img2svg-server -p img2svg-cli -p img2svg-mcp --all-targets -- -D warnings
       - name: Clippy (web)
         run: cargo clippy --locked -p img2svg-web --target wasm32-unknown-unknown -- -D warnings
       - name: Tests
-        run: cargo test --locked -p img2svg-core -p img2svg-server
+        run: cargo test --locked -p img2svg-core -p img2svg-server -p img2svg-cli -p img2svg-mcp
       - name: Web unit tests
         run: cargo test --locked -p img2svg-web --bin img2svg-web
       - name: Release WASM build

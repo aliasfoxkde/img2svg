@@ -1,0 +1,59 @@
+# API and automation interfaces
+
+All interfaces call `img2svg-core`, so image decoding, tracing, settings and exports use the same Rust implementation as the CSR app. The static GitHub Pages and Cloudflare Pages app does not host this API; run `img2svg-server` on a machine you control to enable HTTP requests.
+
+## HTTP API
+
+```sh
+cargo run --locked -p img2svg-server
+curl -F file=@input.png -F resolution=700 http://127.0.0.1:3000/api/v1/vectorize
+```
+
+The server binds to `127.0.0.1:3000` by default. Set `HOST=0.0.0.0` to expose it on the network, `PORT` to change the port, `IMG2SVG_ROOT` to set the repository root for samples and static files, and `IMG2SVG_SITE` to select a static web directory. Images are limited to 10 MB and 40 megapixels. Jobs are held in memory for up to one hour; a restart clears them. The service does not persist uploaded images.
+
+### Routes
+
+| Method | Path | Description |
+| --- | --- | --- |
+| GET | `/api/v1/health` | Service version and health status. |
+| POST | `/api/v1/vectorize` | Multipart image upload; returns a `jobId`. |
+| GET | `/api/v1/vectorize?job=ID&preview=svg` | Get the job SVG. `preview=1` returns a PNG preview. With no preview option, returns ZIP. |
+| POST | `/api/v1/convert` | Export a completed job in another format. JSON: `{"jobId":"…","format":"pdf"}`. |
+| GET | `/api/samples` | Sample manifest. |
+| GET | `/api/sample` | Pick a sample. |
+| GET | `/api/samples/{id}/image` | Fetch the sample image. |
+
+Existing `/api/...` paths remain supported as aliases. Upload fields use any `Settings` field name described in [`settings.rs`](../crates/core/src/settings.rs), for example `resolution=700`, `palette_mode=vivid`, `remove_background=true`, or `gradient_mode=radial`. Booleans must be `true` or `false`; enum values use lowercase names. Values are clamped to core-supported ranges, while unknown field names and invalid types return `400`. The `file` multipart field is required. Export formats: SVG, SVGZ, ZIP, PDF, EPS, DXF, PNG, JPG, WebP, TIFF and AVIF. CSS and HTML are also supported by the core exporter.
+
+Errors use JSON `{ "error": "message", "detail": "message" }` with an HTTP status code. `413` means upload/dimensions exceed limits, `415` means unsupported image data, `422` means decoding or tracing failed, and `404` means the job is missing or expired.
+
+## CLI
+
+```sh
+cargo install --path crates/cli
+img2svg --input input.png --output output.svg
+img2svg -i input.png -o output.pdf --format pdf --settings settings.json
+```
+
+`--format` is optional and defaults to the output file extension (or SVG when there is no extension). `--settings` reads a JSON object using the same field names and defaults as the Rust `Settings` type. `--help` lists supported formats.
+
+## MCP server
+
+Build `img2svg-mcp` and configure it as a local stdio MCP server in the MCP client. It exposes one tool, `convert_image`, accepting a standard base64 string in `image_base64` and an optional `settings` object. The result is SVG text. The 10 MB input and 40 megapixel limits also apply. The server reads only image data passed in the tool call and does not access filesystem paths.
+
+Example client command:
+
+```json
+{
+  "mcpServers": {
+    "img2svg": {
+      "command": "cargo",
+      "args": ["run", "--locked", "-p", "img2svg-mcp", "--release"]
+    }
+  }
+}
+```
+
+## API stability
+
+`/api/v1` is the documented HTTP contract. The existing unversioned routes are retained for compatibility. New HTTP changes should be additive within v1; incompatible changes require a new version prefix. CLI options and MCP tool names are user-facing interfaces and should retain compatibility or be deprecated explicitly.

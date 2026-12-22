@@ -966,4 +966,37 @@ mod tests {
         assert!(palette.contains(&[0, 0, 0]));
         assert!(palette.contains(&[255, 255, 255]));
     }
+
+    #[test]
+    fn blur_with_sigma_smooths() {
+        let mut img = image(
+            4,
+            1,
+            &[[0, 0, 0, 255], [255, 255, 255, 255], [255, 255, 255, 255], [0, 0, 0, 255]],
+        );
+        blur(&mut img, 1.0);
+        assert!(img.data[0] > 0);
+    }
+
+    #[test]
+    fn fully_transparent_border_returns_white() {
+        let mut img = image(4, 4, &[[0, 0, 0, 0]; 16]);
+        assert_eq!(remove_edge_background(&mut img), [255, 255, 255]);
+    }
+
+    #[test]
+    fn monochrome_prepare_layers_grayscales() {
+        let prepared = prepare_layers(
+            image(4, 4, &[[255u8, 0, 0, 255]; 16]),
+            &Settings {
+                monochrome: true,
+                ..Settings::default()
+            },
+        )
+        .unwrap();
+        assert!(prepared
+            .palette
+            .iter()
+            .all(|color| color[0] == color[1] && color[1] == color[2]));
+    }
 }

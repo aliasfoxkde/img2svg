@@ -411,4 +411,38 @@ mod tests {
         });
         assert!(!suggest_settings(&transparent).remove_background);
     }
+
+    #[test]
+    fn radial_and_mesh_gradients_drive_their_modes() {
+        let radial = image(80, 80, |x, y| {
+            let distance = ((x as f64 - 40.0).powi(2) + (y as f64 - 40.0).powi(2)).sqrt();
+            let value = (255.0 - distance * 4.0).clamp(0.0, 255.0) as u8;
+            [value, value / 2, 255 - value, 255]
+        });
+        assert_eq!(suggest_settings(&radial).gradient_mode, GradientMode::Radial);
+
+        let mesh = image(64, 64, |x, y| {
+            let u = x as f64 / 63.0;
+            let v = y as f64 / 63.0;
+            let r = ((1.0 - u) * (1.0 - v) * 90.0 + u * (1.0 - v) * 255.0 + u * v * 255.0) as u8;
+            let g = ((1.0 - u) * v * 255.0 + u * v * 220.0) as u8;
+            let b = ((1.0 - u) * (1.0 - v) * 255.0 + (1.0 - u) * v * 180.0) as u8;
+            [r, g, b, 255]
+        });
+        assert_eq!(suggest_settings(&mesh).gradient_mode, GradientMode::Mesh);
+    }
+
+    #[test]
+    fn flat_three_color_art_uses_vivid() {
+        let img = image(90, 30, |x, _| {
+            if x < 30 {
+                [220, 30, 30, 255]
+            } else if x < 60 {
+                [30, 220, 30, 255]
+            } else {
+                [30, 30, 220, 255]
+            }
+        });
+        assert_eq!(suggest_settings(&img).palette_mode, PaletteMode::Vivid);
+    }
 }

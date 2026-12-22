@@ -30,6 +30,8 @@ Documentation lives in the [Wiki](https://github.com/aliasfoxkde/img2svg/wiki) (
 | `crates/core` | The tracing engine: decode fallbacks, preprocessing, quantization, Potrace/VTracer, SVG editing, rasterization, export. |
 | `crates/web` | The Leptos CSR app (the deployed demo). |
 | `crates/server` | Axum HTTP API around the engine. |
+| `crates/cli` | Native `img2svg` command-line converter. |
+| `crates/mcp` | MCP stdio server with a `convert_image` tool. |
 | `crates/jxl-decode` | JPEG XL decoder built as a separate on-demand wasm module. |
 | `site/`, `server.mjs`, `engine/` | The legacy Node dashboard and static JS app, kept for Sharp comparison and the opt-in wasm-vips engine. |
 | `samples/` | Sample artwork and recommended settings (`manifest.json`). |
@@ -54,10 +56,27 @@ npm start
 
 Open [http://localhost:3000](http://localhost:3000). Node.js 20 or newer is required. It uses Sharp for conversion and supports the full export set.
 
+## API, CLI and MCP
+
+The Rust API server, CLI and MCP server all call the same `img2svg-core` conversion engine. The Pages demo remains a static, browser-side app; it does not host the HTTP API.
+
+```sh
+# HTTP API at http://127.0.0.1:3000
+cargo run --locked -p img2svg-server
+
+# Native CLI
+cargo run --locked -p img2svg-cli -- --input input.png --output output.svg
+
+# MCP stdio server (configure with your MCP client)
+cargo run --locked -p img2svg-mcp --release
+```
+
+See [docs/api.md](docs/api.md) for routes, limits, CLI settings and MCP tool details.
+
 ## Test
 
 ```sh
-cargo test -p img2svg-core -p img2svg-server   # engine and API tests
+cargo test --locked -p img2svg-core -p img2svg-server -p img2svg-cli -p img2svg-mcp
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all --check
 ```

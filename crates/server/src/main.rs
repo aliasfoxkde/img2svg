@@ -4,7 +4,7 @@ use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
-use img2svg_core::{export, vectorize, ExportFormat, PaletteMode, Settings};
+use img2svg_core::{export, vectorize, ExportFormat, Settings};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -143,38 +143,19 @@ async fn sample_image(State(state): State<AppState>, Path(id): Path<String>) -> 
     }
 }
 
-fn parse_settings(fields: &HashMap<String, String>) -> Settings {
-    let mut settings = Settings::default();
-    let number = |name: &str| fields.get(name).and_then(|value| value.parse::<u8>().ok());
-    if let Some(value) = fields
-        .get("quantize_k")
-        .and_then(|value| value.parse::<u16>().ok())
-    {
-        settings.quantize_k = value;
+fn parse_settings(fields: &HashMap<String, String>) -> Result<Settings, String> {
+    let mut value = serde_json::to_value(Settings::default()).expect("settings serialize");
+    let object = value.as_object_mut().expect("settings object");
+    for (name, raw) in fields {
+        if !object.contains_key(name) {
+            return Err(format!("Unknown setting: {name}"));
+        }
+        let parsed = serde_json::from_str(raw).unwrap_or_else(|_| Value::String(raw.clone()));
+        object.insert(name.clone(), parsed);
     }
-    if let Some(value) = fields
-        .get("resolution")
-        .and_then(|value| value.parse::<u32>().ok())
-    {
-        settings.resolution = value;
-    }
-    if let Some(value) = number("smoothing") {
-        settings.smoothing = value;
-    }
-    if let Some(value) = number("simplify") {
-        settings.simplify = value;
-    }
-    if let Some(value) = number("cleanup") {
-        settings.cleanup = value;
-    }
-    settings.palette_mode = match fields.get("palette_mode").map(String::as_str) {
-        Some("vivid") => PaletteMode::Vivid,
-        _ => PaletteMode::Balanced,
-    };
-    settings.remove_background =
-        fields.get("remove_background").map(String::as_str) == Some("true");
-    settings.monochrome = fields.get("monochrome").map(String::as_str) == Some("true");
-    settings.clamped()
+    serde_json::from_value::<Settings>(value)
+        .map(|settings| settings.clamped())
+        .map_err(|_| "Invalid setting value.".to_string())
 }
 
 #[derive(Deserialize)]
@@ -241,7 +222,10 @@ async fn vectorize_upload(
     if query.classify.as_deref() == Some("1") {
         return Json(json!({ "imageType": "artwork", "photoScore": 0 })).into_response();
     }
-    let settings = parse_settings(&fields);
+    let settings = match parse_settings(&fields) {
+        Ok(settings) => settings,
+        Err(message) => return fail(StatusCode::BAD_REQUEST, &message),
+    };
     let traced = match vectorize(image, &settings) {
         Ok(traced) => traced,
         Err(error) => {
@@ -413,6 +397,10 @@ async fn track() -> StatusCode {
     StatusCode::NO_CONTENT
 }
 
+async fn health() -> Json<Value> {
+    Json(json!({"status":"ok", "service":"img2svg", "version":env!("CARGO_PKG_VERSION")}))
+}
+
 async fn api_not_found(_request: Request) -> Response {
     fail(StatusCode::NOT_FOUND, "API endpoint not found.")
 }
@@ -451,6 +439,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let static_files = ServeDir::new(&site_dir).fallback(ServeFile::new(index));
 
     let app = Router::new()
+        .route("/api/health", get(health))
+        .route("/api/v1/health", get(health))
         .route("/api/samples", get(samples_index))
         .route("/api/sample", get(random_sample))
         .route("/api/samples/{id}/image", get(sample_image))
@@ -458,7 +448,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/vectorize",
             get(vectorize_result).post(vectorize_upload),
         )
+        .route(
+            "/api/v1/vectorize",
+            get(vectorize_result).post(vectorize_upload),
+        )
         .route("/api/convert", post(convert))
+        .route("/api/v1/convert", post(convert))
         .route("/api/track", post(track))
         .route("/api/{*rest}", any(api_not_found))
         .layer(DefaultBodyLimit::max(MAX_UPLOAD + 2 * 1024 * 1024))
@@ -469,4 +464,37 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!("img2svg server listening on http://{host}:{port}");
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_settings;
+    use std::collections::HashMap;
+
+    #[test]
+    fn multipart_settings_accept_core_fields_and_clamp_values() {
+        let fields = HashMap::from([
+            ("quantize_k".into(), "12".into()),
+            ("resolution".into(), "1200".into()),
+            ("palette_mode".into(), "vivid".into()),
+            ("gradient_mode".into(), "radial".into()),
+            ("region_gradients".into(), "true".into()),
+        ]);
+        let settings = parse_settings(&fields).unwrap();
+        assert_eq!(settings.quantize_k, 12);
+        assert_eq!(settings.resolution, 700);
+        assert_eq!(settings.palette_mode, img2svg_core::PaletteMode::Vivid);
+        assert_eq!(settings.gradient_mode, img2svg_core::GradientMode::Radial);
+        assert!(settings.region_gradients);
+    }
+
+    #[test]
+    fn multipart_settings_reject_unknown_or_malformed_fields() {
+        let unknown = HashMap::from([("typo".into(), "1".into())]);
+        assert!(parse_settings(&unknown)
+            .unwrap_err()
+            .contains("Unknown setting"));
+        let malformed = HashMap::from([("resolution".into(), "nope".into())]);
+        assert!(parse_settings(&malformed).is_err());
+    }
 }
