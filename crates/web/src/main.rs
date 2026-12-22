@@ -2432,9 +2432,9 @@ fn App() -> impl IntoView {
                         </div>
                         </div>
                         <Show when=move || qr_svg.get().is_some()>
-                            <div class="qr-overlay" role="dialog" aria-modal="true" aria-labelledby="qrTitle" aria-describedby="qrDestination" on:click=move |_| { qr_svg.set(None); qr_url.set(None); restore_qr_focus(); } on:keydown=move |event: web_sys::KeyboardEvent| if event.key() == "Escape" { qr_svg.set(None); qr_url.set(None); restore_qr_focus(); }>
+                            <div class="qr-overlay" role="dialog" aria-modal="true" aria-labelledby="qrTitle" aria-describedby="qrDestination" on:click=move |_| { qr_svg.set(None); qr_url.set(None); share_open.set(true); restore_qr_focus(); } on:keydown=move |event: web_sys::KeyboardEvent| if event.key() == "Escape" { event.prevent_default(); event.stop_propagation(); qr_svg.set(None); qr_url.set(None); share_open.set(true); restore_qr_focus(); }>
                                 <div id="qrDialog" class="qr-dialog" tabindex="-1" on:click=|event| event.stop_propagation() on:keydown=move |event: web_sys::KeyboardEvent| cycle_qr_focus(event)>
-                                    <button id="qrClose" class="btn qr-close" type="button" aria-label="Close QR code" on:click=move |_| { qr_svg.set(None); qr_url.set(None); restore_qr_focus(); }>
+                                    <button id="qrClose" class="btn qr-close" type="button" aria-label="Close QR code" on:click=move |_| { qr_svg.set(None); qr_url.set(None); share_open.set(true); restore_qr_focus(); }>
                                         "Close"
                                     </button>
                                     <h2 id="qrTitle">"Scan to open in FireCraft Web"</h2>
