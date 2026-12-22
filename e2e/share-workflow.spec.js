@@ -21,7 +21,7 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
 
-  await page.evaluate(async () => {
+  const clipboardSource = Buffer.from(await page.evaluate(async () => {
     const canvas = document.createElement("canvas");
     canvas.width = 4;
     canvas.height = 4;
@@ -30,7 +30,8 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
     context.fillRect(0, 0, 4, 4);
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
     await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-  });
+    return Array.from(new Uint8Array(await blob.arrayBuffer()));
+  }));
   await page.locator("#drop").click({ button: "right" });
   const sourceMenu = page.getByRole("menu", { name: "Source image actions" });
   await expect(sourceMenu).toBeVisible();
@@ -56,18 +57,15 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   await page.keyboard.press("Escape");
   await expect(sourceMenu).toBeHidden();
 
-  await page.locator("#file").setInputFiles(sample);
   await expect(page.getByText("Optional parameters", { exact: true })).toBeVisible();
   await expect(page.locator("#simplify")).toBeHidden();
   await expect(page.locator("#simplify")).toHaveValue("10");
   await page.locator("#drop").click({ button: "right" });
-  const sourceDownloadPromise = page.waitForEvent("download");
+  const clipboardDownloadPromise = page.waitForEvent("download");
   await page.getByRole("menuitem", { name: "Download original image" }).click();
-  const sourceDownload = await sourceDownloadPromise;
-  const originalSource = await readFile(sample);
-  const downloadedSource = await readFile(await sourceDownload.path());
-  expect(createHash("sha256").update(downloadedSource).digest("hex")).toBe(
-    createHash("sha256").update(originalSource).digest("hex"),
+  const clipboardDownload = await clipboardDownloadPromise;
+  expect(createHash("sha256").update(await readFile(await clipboardDownload.path())).digest("hex")).toBe(
+    createHash("sha256").update(clipboardSource).digest("hex"),
   );
   await page.locator("#resolution").press("Home");
   await page.locator("#colors").press("Home");
@@ -146,6 +144,16 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   expect(shareBox).not.toBeNull();
   expect(shareBox.x).toBeGreaterThanOrEqual(0);
   expect(shareBox.x + shareBox.width).toBeLessThanOrEqual(390);
+
+  await page.locator("#file").setInputFiles(sample);
+  await page.locator("#drop").click({ button: "right" });
+  const sourceDownloadPromise = page.waitForEvent("download");
+  await page.getByRole("menuitem", { name: "Download original image" }).click();
+  const sourceDownload = await sourceDownloadPromise;
+  const downloadedSource = await readFile(await sourceDownload.path());
+  expect(createHash("sha256").update(downloadedSource).digest("hex")).toBe(
+    createHash("sha256").update(await readFile(sample)).digest("hex"),
+  );
 
   const largeImage = new PNG({ width: 1400, height: 900 });
   for (let y = 0; y < largeImage.height; y += 1) {
