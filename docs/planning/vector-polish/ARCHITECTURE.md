@@ -33,7 +33,7 @@ Repository: `aliasfoxkde/img2svg`, branch base `main`, planning snapshot 2026-12
 - `crates/core/src/svg.rs`: SVG path tokenization/parsing, transforms, cleanup, fill mapping and path post-processing.
 - `crates/web/src/main.rs`: live edit pipeline invokes `clean_paths()` and `post_process_paths()` before applying color/layer edits.
 - `crates/web/styles.css`: export controls. Current `.export-grid` is four columns and `.export-tile` has 10px 8px padding.
-- `crates/web/src/main.rs`: existing `copy_to_clipboard()`, `compact_svg_for_share_link()`, `open_in_firecraft()` and Share section.
+- `crates/web/src/share.rs`: canonical direct URL, CSS/HTML snippets, QR rendering and typed size errors. `crates/web/src/main.rs` owns clipboard/browser APIs, Share UI and `open_in_firecraft()`.
 - `crates/core/src/export.rs`: CSS/HTML export currently accepts only a single linear/radial gradient via `simple_gradient()`.
 
 This snapshot is subject to change. Read source before editing.
