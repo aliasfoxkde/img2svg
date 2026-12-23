@@ -1873,7 +1873,8 @@ mod tests {
 
     #[test]
     fn post_process_rounds_coordinates_to_the_requested_precision() {
-        let svg = r##"<svg><path d="M0.4 0.6 L10.7 0.2 L10.1 10.9 L0.3 10.4 Z" fill="#111111"/></svg>"##;
+        let svg =
+            r##"<svg><path d="M0.4 0.6 L10.7 0.2 L10.1 10.9 L0.3 10.4 Z" fill="#111111"/></svg>"##;
         // Precision alone is a no-op: rounding only runs alongside simplify/smooth.
         assert_eq!(post_process_paths(svg, 0.0, 0, 2), svg);
         let rounded = post_process_paths(svg, 0.0001, 0, 2);
@@ -1903,7 +1904,8 @@ mod tests {
 
     #[test]
     fn path_data_and_collect_paths_agree_on_visible_paths() {
-        let svg = r##"<svg><path d="M0 0 L1 1" fill="#ff0000"/><path d="M2 2" fill="none"/></svg>"##;
+        let svg =
+            r##"<svg><path d="M0 0 L1 1" fill="#ff0000"/><path d="M2 2" fill="none"/></svg>"##;
         assert_eq!(path_data(svg).len(), 2);
         assert_eq!(collect_paths(svg).len(), 1);
     }
@@ -1931,7 +1933,10 @@ mod tests {
     #[test]
     fn dimensions_falls_back_to_default_when_nothing_parses() {
         assert_eq!(dimensions("<svg></svg>"), (1000.0, 1000.0));
-        assert_eq!(dimensions(r#"<svg width="0" height="0"></svg>"#), (1000.0, 1000.0));
+        assert_eq!(
+            dimensions(r#"<svg width="0" height="0"></svg>"#),
+            (1000.0, 1000.0)
+        );
     }
 
     #[test]

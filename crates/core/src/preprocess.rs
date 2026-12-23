@@ -1071,14 +1071,9 @@ mod tests {
         assert!(prepared.palette.len() > 32);
         // The cache path must assign every opaque pixel to an exact palette
         // color; transparent input pixels are skipped and stay transparent.
-        assert!(prepared
-            .image
-            .data
-            .chunks(4)
-            .all(|pixel| pixel[3] == 0
-                || prepared
-                    .palette
-                    .contains(&[pixel[0], pixel[1], pixel[2]])));
+        assert!(prepared.image.data.chunks(4).all(
+            |pixel| pixel[3] == 0 || prepared.palette.contains(&[pixel[0], pixel[1], pixel[2]])
+        ));
     }
 
     #[test]
