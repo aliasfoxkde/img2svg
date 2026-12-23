@@ -15,6 +15,8 @@ Do not merge based on unit tests alone.
 
 ## 2. Baseline before implementation
 
+> The first subsection below is the original 2026-12-21 pre-implementation baseline. Its source defects and blocked-run notes are historical. Use Section 11 and CURRENT-STATE-AUDIT-2026-12-23.md for the latest implementation/CI status.
+
 ### Initial run on `feat/vector-polish-and-share-workflow`
 
 - Branch head: `71f397b23ebe345999d7ab2b491b5654200969e1`; `main`: `b9978addcc36653c68e559f5e588d102542dff31`.
