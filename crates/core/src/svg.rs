@@ -598,7 +598,26 @@ fn keep_large_subpaths(segments: &[Segment], min_area: f64) -> Vec<Segment> {
                 points.push(start);
             }
             Segment::Line { x, y } => points.push((*x, *y)),
-            Segment::Cubic { x, y, .. } => points.push((*x, *y)),
+            Segment::Cubic { x1, y1, x2, y2, x, y } => {
+                // Sample the cubic so a bulging arc is not measured as a
+                // straight chord (which would understate its area and let a
+                // large subpath be discarded as a "speck").
+                const STEPS: usize = 8;
+                let p0 = points.last().copied().unwrap_or(start);
+                for step in 1..=STEPS {
+                    let t = step as f64 / STEPS as f64;
+                    let mt = 1.0 - t;
+                    let px = mt * mt * mt * p0.0
+                        + 3.0 * mt * mt * t * x1
+                        + 3.0 * mt * t * t * x2
+                        + t * t * t * x;
+                    let py = mt * mt * mt * p0.1
+                        + 3.0 * mt * mt * t * y1
+                        + 3.0 * mt * t * t * y2
+                        + t * t * t * y;
+                    points.push((px, py));
+                }
+            }
             Segment::Close => points.push(start),
         }
         current.push(*segment);
@@ -992,7 +1011,17 @@ pub fn dimensions(svg: &str) -> (f64, f64) {
 /// Live post-processing pass on traced `<path>` elements: Ramer-Douglas-Peucker
 /// simplification on line runs (`simplify_tolerance > 0.0`) and Chaikin-style
 /// corner rounding (`smooth_strength` in `1..=10`) into cubic Beziers.
-pub fn post_process_paths(svg: &str, simplify_tolerance: f64, smooth_strength: u8) -> String {
+///
+/// `precision` is the number of decimal places kept in emitted coordinates
+/// (0 = full precision). Callers that already rounded their input (e.g.
+/// `clean_paths`) pass the same precision so post-processing does not
+/// re-round to integers.
+pub fn post_process_paths(
+    svg: &str,
+    simplify_tolerance: f64,
+    smooth_strength: u8,
+    precision: u8,
+) -> String {
     if simplify_tolerance <= 0.0 && smooth_strength == 0 {
         return svg.to_string();
     }
@@ -1019,7 +1048,7 @@ pub fn post_process_paths(svg: &str, simplify_tolerance: f64, smooth_strength: u
         if smooth_strength > 0 {
             updated = smooth_segments(&updated, smooth_strength.min(10));
         }
-        let text = emit_segments(&updated, 2);
+        let text = emit_segments(&updated, precision);
         out.push_str(&replace_attribute(tag, "d", &text));
     }
     out.push_str(rest);
@@ -1644,9 +1673,9 @@ mod tests {
     #[test]
     fn post_process_simplifies_and_smooths_polylines() {
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0 L5 0.1 L10 0 L10 10 L0 10 Z" fill="#111111"/></svg>"##;
-        let simplified = post_process_paths(svg, 0.5, 0);
+        let simplified = post_process_paths(svg, 0.5, 0, 2);
         assert!(!simplified.contains("L5 0.1"));
-        let smoothed = post_process_paths(svg, 0.0, 5);
+        let smoothed = post_process_paths(svg, 0.0, 5, 2);
         assert!(smoothed.contains('C'));
         assert!(smoothed.contains(r##"fill="#111111""##));
     }
@@ -1657,6 +1686,7 @@ mod tests {
             r##"<svg><path d="M0 0 L10 0 L10 10 L0 10" fill="#111111"/></svg>"##,
             0.0,
             5,
+            2,
         );
         assert!(open.contains('C'));
         assert!(!open.contains('Z'));
@@ -1664,18 +1694,21 @@ mod tests {
             r##"<svg><path d="M0 0 L5 5" fill="#111111"/></svg>"##,
             0.0,
             5,
+            2,
         );
         assert!(short.contains("M0 0"));
         let tiny_closed = post_process_paths(
             r##"<svg><path d="M0 0 L5 5 Z" fill="#111111"/></svg>"##,
             0.0,
             5,
+            2,
         );
         assert!(tiny_closed.contains('Z'));
         let cubic = post_process_paths(
             r##"<svg><path d="M0 0 C1 1 2 2 3 3" fill="#111111"/></svg>"##,
             0.0,
             5,
+            2,
         );
         assert!(cubic.contains('C'));
     }
@@ -1686,12 +1719,14 @@ mod tests {
             r##"<svg><path d="M0 0 C1 1 2 2 3 3 L4 4" fill="#111111"/></svg>"##,
             0.5,
             0,
+            2,
         );
         assert!(cubic.contains('C'));
         let leading = post_process_paths(
             r##"<svg><path d="L1 1 L2 2 L3 0" fill="#111111"/></svg>"##,
             0.5,
             0,
+            2,
         );
         assert!(leading.contains('L'));
     }
@@ -1699,17 +1734,17 @@ mod tests {
     #[test]
     fn post_process_short_circuits_and_skips_unusable_paths() {
         let svg = r##"<svg><path d="M0 0 L5 5" fill="#111111"/></svg>"##;
-        assert_eq!(post_process_paths(svg, 0.0, 0), svg);
+        assert_eq!(post_process_paths(svg, 0.0, 0, 2), svg);
         let no_d = r##"<svg><path fill="#ff0000"/></svg>"##;
-        assert_eq!(post_process_paths(no_d, 1.0, 1), no_d);
+        assert_eq!(post_process_paths(no_d, 1.0, 1, 2), no_d);
         let bad = r##"<svg><path d="M" fill="#ff0000"/></svg>"##;
-        assert_eq!(post_process_paths(bad, 1.0, 1), bad);
+        assert_eq!(post_process_paths(bad, 1.0, 1, 2), bad);
     }
 
     #[test]
     fn rdp_handles_degenerate_endpoints() {
         let svg = r##"<svg><path d="M0 0 L5 5 L0 0" fill="#111111"/></svg>"##;
-        assert!(post_process_paths(svg, 0.5, 0).contains("M0 0"));
+        assert!(post_process_paths(svg, 0.5, 0, 2).contains("M0 0"));
     }
 
     #[test]

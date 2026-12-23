@@ -1033,6 +1033,7 @@ fn App() -> impl IntoView {
             &cleaned,
             post_simplify.get_untracked() as f64 * 0.35,
             post_smooth.get_untracked(),
+            precision.get_untracked(),
         );
         let edited = apply_edits(&processed, &layers.get_untracked(), &adjustments);
         let edited = if minify_export.get_untracked() {
@@ -3254,8 +3255,8 @@ fn share_link(title: &str, url: &str, status: RwSignal<(String, bool)>) {
 
 /// Open the current SVG output in FireCraft Web.
 ///
-/// For SVGs that fit within `MAX_SHARE_LINK_BYTES` after compaction, opens directly
-/// via `#import-svg-b64=...` so it works reliably without relying on `window.opener`
+/// For SVGs that fit within `MAX_SHARE_LINK_BYTES`, opens directly via
+/// `#import-svg-b64=...` so it works reliably without relying on `window.opener`
 /// or `postMessage`. Larger SVGs use the version-1 `window.postMessage` handshake
 /// (`firecraft:ready` → `firecraft:import` → `firecraft:imported`).
 ///

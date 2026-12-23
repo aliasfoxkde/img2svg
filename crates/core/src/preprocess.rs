@@ -1,6 +1,6 @@
 use crate::error::{Error, Result};
 use crate::gradient::{detect_with_options, Gradient, GradientOptions};
-use crate::settings::{PaletteMode, Settings};
+use crate::settings::{PaletteMode, Quantizer, Settings};
 use std::collections::HashMap;
 
 /// Plain RGBA8 image; the only pixel container the core needs.
@@ -13,7 +13,10 @@ pub struct RgbaImage {
 
 impl RgbaImage {
     pub fn new(width: usize, height: usize, data: Vec<u8>) -> Result<Self> {
-        if width == 0 || height == 0 || data.len() != width * height * 4 {
+        let Some(pixels) = width.checked_mul(height) else {
+            return Err(Error::InvalidDimensions);
+        };
+        if width == 0 || height == 0 || data.len() != pixels * 4 {
             return Err(Error::InvalidDimensions);
         }
         Ok(Self {
@@ -243,6 +246,7 @@ fn palette_for(
     count: usize,
     mode: PaletteMode,
     monochrome: bool,
+    quantizer: Quantizer,
 ) -> Vec<[u8; 3]> {
     let mut histogram: Histogram = HashMap::new();
     for pixel in image.data.as_chunks::<4>().0 {
@@ -328,6 +332,9 @@ fn palette_for(
 
     // Lloyd iterations settle each center on the mean of the buckets that
     // belong to it, removing the histogram grid's bias toward its bucket edges.
+    // Histogram mode keeps the seeded histogram centers as-is (matching the
+    // original converter); K-means refines them iteratively.
+    if quantizer == Quantizer::Kmeans {
     for _ in 0..8 {
         let mut sums = vec![[0.0f64; 3]; centers.len()];
         let mut weights = vec![0u64; centers.len()];
@@ -347,6 +354,7 @@ fn palette_for(
                 }
             }
         }
+    }
     }
 
     // Centers that converged onto the same color collapse into one layer, and
@@ -453,6 +461,7 @@ pub fn prepare(mut input: RgbaImage, settings: &Settings) -> Result<Prepared> {
         settings.quantize_k as usize,
         settings.palette_mode,
         settings.monochrome,
+        settings.quantizer,
     );
     if palette.is_empty() {
         return Err(Error::EmptyImage);
@@ -576,6 +585,7 @@ pub fn prepare_layers(mut input: RgbaImage, settings: &Settings) -> Result<Prepa
         settings.quantize_k as usize,
         settings.palette_mode,
         settings.monochrome,
+        settings.quantizer,
     );
     if palette.is_empty() {
         return Err(Error::EmptyImage);
@@ -825,8 +835,8 @@ mod tests {
             pixels.push([0, 0, 250, 255]);
         }
         let img = image(105, 1, &pixels);
-        let balanced = palette_for(&img, 2, PaletteMode::Balanced, false);
-        let vivid = palette_for(&img, 2, PaletteMode::Vivid, false);
+        let balanced = palette_for(&img, 2, PaletteMode::Balanced, false, Quantizer::Histogram);
+        let vivid = palette_for(&img, 2, PaletteMode::Vivid, false, Quantizer::Histogram);
         assert_eq!(balanced[1], [0, 0, 250]);
         assert_eq!(vivid.len(), 2);
         assert!(vivid.contains(&[0, 0, 250]));
@@ -861,7 +871,13 @@ mod tests {
                 _ => [210, 0, 0, 255],
             })
             .collect();
-        let palette = palette_for(&image(10, 10, &pixels), 3, PaletteMode::Balanced, false);
+        let palette = palette_for(
+            &image(10, 10, &pixels),
+            3,
+            PaletteMode::Balanced,
+            false,
+            Quantizer::Histogram,
+        );
         assert_eq!(palette.len(), 2);
     }
 
@@ -958,7 +974,13 @@ mod tests {
                 }
             })
             .collect();
-        let palette = palette_for(&image(10, 10, &pixels), 4, PaletteMode::Balanced, true);
+        let palette = palette_for(
+            &image(10, 10, &pixels),
+            4,
+            PaletteMode::Balanced,
+            true,
+            Quantizer::Histogram,
+        );
         assert!(palette
             .iter()
             .all(|color| color[0] == color[1] && color[1] == color[2]));
