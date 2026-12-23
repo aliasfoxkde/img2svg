@@ -156,7 +156,7 @@ impl Default for Settings {
             tracer: Tracer::default(),
             connect_lines: 0,
             line_thickness: 0,
-            min_area: 10,
+            min_area: 5,
             precision: 0,
             pre_contrast: 0,
             pre_brightness: 0,

@@ -1835,7 +1835,7 @@ fn App() -> impl IntoView {
         monochrome.set(false);
         connect_lines.set(0);
         line_thickness.set(0);
-        min_area.set(10);
+        min_area.set(5);
         precision.set(0);
         pre_contrast.set(0);
         pre_brightness.set(0);

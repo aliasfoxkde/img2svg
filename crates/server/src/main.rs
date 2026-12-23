@@ -482,7 +482,7 @@ mod tests {
         ]);
         let settings = parse_settings(&fields).unwrap();
         assert_eq!(settings.quantize_k, 12);
-        assert_eq!(settings.resolution, 700);
+        assert_eq!(settings.resolution, 1200);
         assert_eq!(settings.palette_mode, img2svg_core::PaletteMode::Vivid);
         assert_eq!(settings.gradient_mode, img2svg_core::GradientMode::Radial);
         assert!(settings.region_gradients);

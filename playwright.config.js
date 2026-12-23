@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
-const baseURL = "http://127.0.0.1:4173";
+const baseURL = "http://127.0.0.1:4180";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -14,7 +14,7 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: {
-    command: "python3 -m http.server 4173 --bind 127.0.0.1 --directory crates/web/dist",
+    command: "python3 -m http.server 4180 --bind 127.0.0.1 --directory crates/web/dist",
     url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,

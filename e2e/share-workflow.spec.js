@@ -13,8 +13,9 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
 }, testInfo) => {
   test.setTimeout(180_000);
   const externalRequests = [];
+  const localOrigin = new URL(testInfo.project.use.baseURL).origin;
   page.on("request", (request) => {
-    if (new URL(request.url()).origin !== "http://127.0.0.1:4173") {
+    if (new URL(request.url()).origin !== localOrigin) {
       externalRequests.push(request.url());
     }
   });
@@ -56,7 +57,7 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   await page.keyboard.press("Escape");
   await expect(sourceMenu).toBeHidden();
 
-  await expect(page.getByText("Optional parameters", { exact: true })).toBeVisible();
+  await expect(page.getByText("Performance", { exact: true })).toBeVisible();
   await expect(page.locator("#simplify")).toBeHidden();
   await expect(page.locator("#simplify")).toHaveValue("10");
   await page.locator("#resolution").press("Home");
