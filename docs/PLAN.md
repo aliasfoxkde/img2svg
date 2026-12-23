@@ -17,7 +17,7 @@
 
 - Fixed: 14 clippy warnings across `core` and `web`; the whole workspace is formatted.
 - Aegis: mostly low-severity console-log and magic-number hits in `server.mjs` and vendored
-  libvips files. Structural outliers: `crates/web/src/main.rs` was 3,170 lines in the Vector Polish planning-branch source snapshot (re-verify in VP-000), and
+  libvips files. Structural outliers: `crates/web/src/main.rs` was 3,615 lines in the current Vector Polish source audit (re-verify when beginning the next work session), and
   `site/vendor/wasm-vips/vips.d.ts` concentrates the repo's comments.
 - `LICENSE` (MIT) is present at the repository root.
 - `crates/core` has 77 passing unit tests; `crates/core/src/preprocess.rs:748` currently trips `clippy::useless-vec` on Rust 1.100.0 (tracked for the consolidation pass).
@@ -103,17 +103,20 @@
   validated by the real GitHub Actions runs instead.
 
 
-## Vector Polish and sharing workflow (new branch: `feat/vector-polish-and-share-workflow`)
+## Vector Polish and sharing workflow (branch: `feat/vector-polish-and-share-workflow`)
 
-A comprehensive implementation specification is maintained in
-`docs/planning/vector-polish/`. This is the source of truth for the feature branch.
+The branch now contains substantial implementation and remains in draft PR #12. The latest audited head is `f313fd1ab97b80844ecd5cc5c40d233764f31f6d`, 55 commits ahead of `main`. The latest CI run passes Rust checks/builds, JS tests and security checks, but its browser/WCAG step currently fails on a stale assertion that expects a 700 px resolution maximum while the UI exposes 1,500 px. See the current audit and validation documents before relying on historical counts or status.
 
-- [Agent handoff](planning/vector-polish/AGENT-HANDOFF.md): concise implementation instructions.
-- [Roadmap](planning/vector-polish/ROADMAP.md): atomic tasks VP-000 through VP-502 and phase gates.
+The implementation specification and remaining work are maintained in `docs/planning/vector-polish/`.
+
+- [Agent handoff](planning/vector-polish/AGENT-HANDOFF.md): concise implementation instructions and preservation rules for completed work.
+- [Current-state audit](planning/vector-polish/CURRENT-STATE-AUDIT-2026-12-23.md): current source findings, PR/CI status, P0 defects and priority order.
+- [Output quality contract](planning/vector-polish/OUTPUT-QUALITY.md): Editable SVG, Optimized SVG and Cut/Plotter SVG behavior, color-layer grouping and paint-order rules.
+- [Roadmap](planning/vector-polish/ROADMAP.md): atomic tasks, implementation gates, and follow-up tasks VP-307–VP-409.
 - [Architecture](planning/vector-polish/ARCHITECTURE.md): module boundaries, geometry invariants, pipeline integration and known parser/cleanup defects.
 - [Research](planning/vector-polish/RESEARCH.md): curve fitting, Potrace/VTracer, SVG path semantics, topology-preserving simplification, shared boundaries, UI and FireCraft references.
 - [Validation](planning/vector-polish/VALIDATION.md): corpus requirements, geometric/topology gates, performance targets, test matrix and PR evidence template.
 - [UI/share spec](planning/vector-polish/UI-SHARE-MENU.md): primary action labels/order, Share disclosure, CSS/HTML copy, QR preview/download, Web Share API, FireCraft behavior and compact responsive export grid.
-- [Final audit](planning/vector-polish/FINAL-AUDIT.md): verified code findings, architectural critique, QR/share decisions, scope boundaries and phase dependencies.
+- [Original planning audit](planning/vector-polish/FINAL-AUDIT.md): historical pre-implementation rationale; current findings are in the current-state audit.
 
-The branch is initially documentation-only. It does not claim Vector Polish or UI behavior is implemented. Implementation begins after the agent verifies the current branch source and records the baseline.
+Do not treat this branch as documentation-only. The share/QR/FireCraft transport and exact-only Vector Polish foundations are implemented. Curve fitting, topology-aware cleanup, editable per-color layer organization, memory preflight and performance instrumentation remain incomplete. Continue from the current audit and roadmap; do not reimplement completed work.
