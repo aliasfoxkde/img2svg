@@ -187,7 +187,7 @@ VP-000 must first confirm which SVG state is the final edited output. The share 
 ### VP-301 — Centralize and correct FireCraft share payloads
 - Extract a pure payload/URL builder into `crates/web/src/share.rs` (or a justified equivalent) with unit tests.
 - Make Copy FireCraft Link, QR and Share via Device consume the exact same builder and URL.
-- Audit `compact_svg_for_share_link()`: default payload generation must use lossless minification only. Do not hide `clean_paths()` smoothing or non-zero simplification inside a share/size optimization.
+- Current implementation uses `svg_text` and encodes the supplied SVG bytes as-is. Remove stale comments that refer to compact_svg_for_share_link() or pre-share compaction. Keep the exact-byte behavior; do not introduce hidden geometric simplification to make a URL smaller.
 - Measure payload size in UTF-8 bytes and retain the existing 500,000-byte img2svg direct-link policy unless reproducible browser tests justify a change.
 - Replace the generic img2svg-home-page fallback with a typed over-limit result and a clear user-facing explanation.
 - Sanitize output filenames and test the FireCraft hash import encoding/decoding contract.
