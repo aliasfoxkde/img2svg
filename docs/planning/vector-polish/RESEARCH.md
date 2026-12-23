@@ -57,7 +57,7 @@ https://www.w3.org/TR/SVG/implnote.html#ArcImplementationNotes
 W3C SVG path chapter:
 https://www.w3.org/TR/SVG2/paths.html
 
-The `A/a` elliptical arc command is not a straight line. It encodes radii, x-axis rotation, large-arc flag, sweep flag and an endpoint. The current internal parser's conversion of arcs to a line-to-endpoint is not suitable for geometry optimization. Correct conversion must follow the W3C endpoint/center procedure, including radii correction and degenerate cases.
+The `A/a` elliptical arc command is not a straight line. It encodes radii, x-axis rotation, large-arc flag, sweep flag and an endpoint. The earlier internal parser defect that replaced arcs with a line to the endpoint has been fixed in the current branch: svg.rs now applies endpoint-to-center conversion and emits cubic segments. Retain that implementation and expand differential fixtures for the full W3C edge-case matrix before claiming full arc fidelity.
 
 The SVG fill rule matters. W3C description:
 https://www.w3.org/TR/SVG/latest/painting.html#FillRuleProperty
