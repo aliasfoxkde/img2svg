@@ -243,3 +243,100 @@ The first roadmap is ambitious. Keep the curve fitter and topology engine indepe
 - Shared-boundary reconstruction is substantially harder than per-path simplification. Start by detecting/diagnosing coincident boundaries; only enable canonical shared-edge replacement after seam/topology tests can prove correctness.
 - Ship conservative opt-in profiles first. Promote defaults only with before/after fixtures and documented per-class evidence.
 
+
+
+## 16. VTracer 1.0: Stacked versus Cutout for output intent
+
+Official VTracer documentation, “Stacked vs cutout mode” (published 2026-11-22):
+https://vtracer.app/kb/stacked-vs-cutout
+
+VTracer describes two different region representations:
+- **Stacked:** whole color shapes overlap in document order. The documentation recommends this for logos, icons and illustrations that users will edit, recolor or rearrange.
+- **Cutout:** a seam-free coverage mosaic with shared boundaries. The documentation recommends it for cutting, plotting, screen printing, embroidery and other workflows where every location should belong to exactly one region. Depending on the image, Cutout may also produce smaller SVG output.
+
+Current img2svg code hard-codes VTracer Cutout mode. Therefore the current default is not necessarily the best output structure for editable artwork.
+
+**Recommendation:** expose output intent separately from tracer choice, then configure VTracer Stacked or Cutout accordingly. Validate both on identical fixtures and compare editability, paint-order rendering, path count, bytes, shared-edge consistency and export behavior. Do not select a new default before corpus results.
+
+## 17. SVG paint order and fill semantics
+
+W3C SVG 2 rendering model:
+https://www.w3.org/TR/SVG/render.html
+
+W3C SVG 2 painting and fill-rule:
+https://www.w3.org/TR/SVG/latest/painting.html
+
+Relevant semantics:
+- SVG paints successive objects using the painters model; later document-order elements paint on top of earlier elements.
+- Fill behavior treats an open subpath as if a closing segment joins its last point to its first point.
+- The fill-rule property determines interior regions using either nonzero or evenodd winding.
+
+**Recommendation:** do not regroup same-color paths by sorting them into color buckets. Preserve document order and only physically group runs where moving them cannot change overlaps. Treat open filled contours and stroke-only paths differently in speck removal.
+
+## 18. SVG optimizer behavior: selective structural cleanup
+
+SVGO references:
+- Default preset: https://svgo.dev/docs/preset-default/
+- Path data conversion: https://svgo.dev/docs/plugins/convertPathData/
+- Numeric cleanup: https://svgo.dev/docs/plugins/cleanupNumericValues/
+- Path merging: https://svgo.dev/docs/plugins/mergePaths/
+
+SVGO's default preset includes transformations such as collapseGroups and mergePaths as well as numeric/path conversion. The individual plugins can reduce path syntax and numeric text, but collapsing groups or merging paths may reduce editability and may change document organization.
+
+**Recommendation:** do not apply a generic default preset blindly to Editable SVG. For Optimized SVG, build an explicit, tested plugin/transform allowlist. Keep precision as a documented tolerance. Keep group collapsing, ID cleanup and path merging opt-in and gated by paint-order, fill-rule, opacity, stroke, clipping and topology equivalence.
+
+The current img2svg post_process_paths implementation uses whole-unit coordinate rounding when simplification or smoothing is active. This is not an acceptable general optimization policy and should be corrected before increasing the optimizer's scope.
+
+## 19. Large-file Web Share and IndexedDB transfer options
+
+MDN Web Share API:
+https://developer.mozilla.org/en-US/docs/Web/API/Web_Share_API
+
+MDN Navigator.canShare:
+https://developer.mozilla.org/en-US/docs/Web/API/Navigator/canShare
+
+Web.dev file-sharing example:
+https://web.dev/articles/web-share
+
+The Web Share API can share URLs and files on supported secure-context browsers. File support should be tested with navigator.canShare({files}); target availability is OS/browser-specific. navigator.share must be invoked from a transient user activation such as the user clicking the Share button.
+
+**Recommendation:** add an SVG File option for outputs too large for the current direct FireCraft URL. This shares a file to OS-selected targets; do not claim that FireCraft is a guaranteed recipient. On unsupported systems, offer Download SVG.
+
+MDN IndexedDB same-origin model:
+https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Basic_Terminology
+
+IndexedDB databases are scoped to an origin (scheme, host and port), not the path. img2svg and FireCraft Pages pages on the same HTTPS origin can therefore potentially access the same database, subject to browser storage policy.
+
+**Recommendation:** a one-time IndexedDB handoff is a plausible larger same-browser transfer path, but requires a coordinated receiver implementation in FireCraft. Use a random nonce, bounded size, a short TTL, single-use consumption and cleanup. This is not cross-device transfer. Cross-device sharing requires a retrievable URL and therefore a hosting/storage policy.
+
+## 20. Image dimension and decoded-memory limits
+
+Rust image crate decoder limits:
+https://docs.rs/image/latest/image/struct.Limits.html
+
+The image crate exposes strict maximum width/height limits and a best-effort max_alloc limit. Decoder support varies; callers must not assume every decoder enforces all limits.
+
+Browser createImageBitmap:
+https://developer.mozilla.org/en-US/docs/Web/API/Window/createImageBitmap
+
+createImageBitmap accepts resizeWidth, resizeHeight and resizeQuality options. It is widely available, but the exact decode/resampling path and color/EXIF behavior must be tested for the app's supported formats.
+
+**Recommendation:** compressed upload size is not a sufficient resource policy. Probe image dimensions where possible, apply checked width × height × 4 arithmetic, enforce a decoded-pixel/memory budget, and test browser and Rust/JXL paths. Evaluate createImageBitmap resizing as a path to a bounded output bitmap, but do not assume that every browser avoids all full-resolution decode memory internally.
+
+## 21. Morphological operation performance
+
+Marcel van Herk, “A fast algorithm for local minimum and maximum filters on rectangular and octagonal kernels,” Pattern Recognition Letters (1992):
+https://www.sciencedirect.com/science/article/pii/016786559290069C
+
+The paper describes local max/min filters using a fixed number of comparisons per pixel independent of kernel size, based on separability and forward/backward block recurrences.
+
+**Recommendation:** this is a candidate for optimizing rectangular dilation/erosion, including the current square-neighborhood grow/erode helpers. The current radius is small (up to a few pixels), so do not implement a more complex morphology engine unless measured image profiles show it is a material bottleneck. Compare byte-for-byte output to the existing implementation for all supported radii and edge conditions.
+
+## 22. WebAssembly SIMD deployment constraints
+
+Rust wasm32 SIMD documentation:
+https://doc.rust-lang.org/core/arch/wasm32/index.html
+
+Rust documents simd128 as a compile-time WebAssembly feature. Unlike common native CPU dispatch patterns, there is not an equivalent normal runtime CPU feature detection mechanism for one wasm module to safely choose the SIMD path after startup; the shipped module must be compatible with the engines that load it.
+
+**Recommendation:** optimize scalar algorithms and memory behavior first. If SIMD is justified, decide how to ship a SIMD-enabled module and a scalar-compatible fallback/selection path. Do not globally compile the only production WASM bundle with simd128 without an explicit supported-browser policy and tests.
