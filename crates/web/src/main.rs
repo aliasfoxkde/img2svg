@@ -3075,6 +3075,8 @@ fn App() -> impl IntoView {
                 <div class="footer-links">
                     <a href="https://github.com/aliasfoxkde/img2svg" target="_blank" rel="noopener">"Open Source"</a>
                     <span>"·"</span>
+                    <a href="https://github.com/aliasfoxkde/img2svg/wiki" target="_blank" rel="noopener">"Wiki"</a>
+                    <span>"·"</span>
                     <a href="https://github.com/aliasfoxkde/FireCraft" target="_blank" rel="noopener">"FireCraft Compatible"</a>
                 </div>
             </footer>
