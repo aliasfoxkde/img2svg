@@ -1,10 +1,10 @@
-# Final audit — Vector Polish and sharing workflow
+# Original planning audit — Vector Polish and sharing workflow
+
+> **Historical snapshot; superseded on 2026-12-23.** This document records findings from before the implementation landed. Several observations below are no longer true (notably SVG arc handling, FireCraft share URL construction, bridge preflight and Web Share error handling). Do not use it as the current source audit. See [CURRENT-STATE-AUDIT-2026-12-23.md](CURRENT-STATE-AUDIT-2026-12-23.md) for current code findings and [OUTPUT-QUALITY.md](OUTPUT-QUALITY.md) for output contracts.
 
 ## Purpose and status
 
-This is the final planning audit for `feat/vector-polish-and-share-workflow`. It consolidates the code review, architecture decisions, QR/device-sharing research, risk review and implementation ordering for the next agent.
-
-This branch is planning/documentation only. No product code has been changed and no implementation or build/test result is claimed here. Source observations below are a snapshot; the implementation agent must re-check the branch head and current `main` before coding.
+This was the final planning audit before the implementation branch was built out. The implementation branch now contains product code, test coverage, the CLI/API/MCP interfaces, and the local QR/FireCraft sharing implementation. Current branch and CI status are recorded in CURRENT-STATE-AUDIT-2026-12-23.md.
 
 ## 1. Confirmed source findings
 
