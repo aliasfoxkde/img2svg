@@ -598,7 +598,14 @@ fn keep_large_subpaths(segments: &[Segment], min_area: f64) -> Vec<Segment> {
                 points.push(start);
             }
             Segment::Line { x, y } => points.push((*x, *y)),
-            Segment::Cubic { x1, y1, x2, y2, x, y } => {
+            Segment::Cubic {
+                x1,
+                y1,
+                x2,
+                y2,
+                x,
+                y,
+            } => {
                 // Sample the cubic so a bulging arc is not measured as a
                 // straight chord (which would understate its area and let a
                 // large subpath be discarded as a "speck").

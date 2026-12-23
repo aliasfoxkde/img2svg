@@ -335,26 +335,26 @@ fn palette_for(
     // Histogram mode keeps the seeded histogram centers as-is (matching the
     // original converter); K-means refines them iteratively.
     if quantizer == Quantizer::Kmeans {
-    for _ in 0..8 {
-        let mut sums = vec![[0.0f64; 3]; centers.len()];
-        let mut weights = vec![0u64; centers.len()];
-        for sample in &samples {
-            let index = nearest_index(sample.0, &centers);
-            let weight = sample.1 as f64;
-            for channel in 0..3 {
-                sums[index][channel] += sample.0[channel] as f64 * weight;
-            }
-            weights[index] += sample.1;
-        }
-        for (index, center) in centers.iter_mut().enumerate() {
-            if weights[index] > 0 {
-                let weight = weights[index] as f64;
+        for _ in 0..8 {
+            let mut sums = vec![[0.0f64; 3]; centers.len()];
+            let mut weights = vec![0u64; centers.len()];
+            for sample in &samples {
+                let index = nearest_index(sample.0, &centers);
+                let weight = sample.1 as f64;
                 for channel in 0..3 {
-                    center[channel] = sums[index][channel] / weight;
+                    sums[index][channel] += sample.0[channel] as f64 * weight;
+                }
+                weights[index] += sample.1;
+            }
+            for (index, center) in centers.iter_mut().enumerate() {
+                if weights[index] > 0 {
+                    let weight = weights[index] as f64;
+                    for channel in 0..3 {
+                        center[channel] = sums[index][channel] / weight;
+                    }
                 }
             }
         }
-    }
     }
 
     // Centers that converged onto the same color collapse into one layer, and
