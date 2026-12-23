@@ -44,7 +44,7 @@ Use subtle section labels or dividers. The FireCraft logo may appear beside Fire
 
 All actions must operate on the current final SVG used by Preview/Download, including post-processing and user layer/color edits. Verify the actual state/data flow rather than assuming that a variable named `svg_text` is always the final edited result.
 
-Create one pure, testable payload/URL builder and reuse it for Copy FireCraft Link, QR Code, and Share via Device. It must:
+Create one pure, testable payload/URL builder and reuse it for Copy FireCraft Link, QR Code, and URL-based Share via Device. Current code has this canonical builder in crates/web/src/share.rs. It must:
 - Accept the exact current final SVG and a sanitized output filename.
 - Produce the existing FireCraft `#import-svg-b64=...` URL and `import-name` fragment.
 - Measure payload limits in UTF-8 bytes, not Rust string character count.
@@ -52,7 +52,7 @@ Create one pure, testable payload/URL builder and reuse it for Copy FireCraft Li
 - Return a typed failure when the SVG exceeds the img2svg direct-link policy; never substitute a generic img2svg home-page URL and pretend it shares the artwork.
 - Keep the img2svg 500,000-byte direct-link policy separate from FireCraft's 16 MiB external-import limit and from QR capacity.
 
-**Important existing-code finding:** `compact_svg_for_share_link()` currently calls `minify_svg()`, then `clean_paths(..., 0.0, 1)`, and may call `clean_paths(..., 0.5, 2)`. The latter operations invoke path smoothing/simplification; this is not merely lossless minification and can change geometry. Audit this deliberately. Default sharing must preserve the final output geometry. Prefer lossless `minify_svg()` only. Any lossy share optimization must be a separate, explicit, opt-in operation with a visible quality warning and visual regression tests; do not silently alter artwork to make a link fit.
+**Current implementation reconciliation (2026-12-23):** the old compact_svg_for_share_link() finding is superseded. The current share module base64url-encodes the exact SVG string passed to firecraft_direct_url(); it does not compact or simplify it. Keep this exact-byte behavior. Remove stale code comments that still say the direct URL is built after compaction. Any future share-specific optimization must be explicit, opt-in and visually validated.
 
 The 500,000-byte policy is an img2svg-side direct-link cutoff, not a claim that every browser handles a 500 KB URL reliably. Verify current browser behavior and FireCraft protocol compatibility before raising it. Never infer that a payload accepted by FireCraft's message bridge is suitable for a URL or QR code.
 
@@ -104,7 +104,7 @@ Never split a normal FireCraft link across multiple QR symbols or use Structured
 
 ### 3.6 Share via Device
 
-Use the browser Web Share API (`navigator.share`) to open the native share sheet with the canonical FireCraft URL, a useful title, and optional text.
+Current implementation: use the browser Web Share API (navigator.share) to open the native share sheet with the canonical FireCraft URL, a useful title, and optional text. This is URL-only today. A separate follow-up should add SVG File sharing for oversized direct URLs when navigator.canShare({files}) confirms support.
 
 - Call it directly from the Share via Device click handler while transient user activation is available. Do not defer the call behind unrelated asynchronous work.
 - Feature-detect the API. It is not supported by every widely used browser and requires a secure context in supporting browsers.
@@ -179,3 +179,30 @@ Share-menu Copy CSS/HTML and downloadable CSS/HTML tiles are separate behaviors.
 - [ ] Other export formats use 5–6 desktop columns, 3 tablet, 2 phone, with reduced padding.
 - [ ] No horizontal overflow; controls remain usable at 200% zoom and in both themes.
 - [ ] Existing vector/raster downloads, preview, and status feedback remain functional.
+
+
+## 8. Current implementation reconciliation — 2026-12-23
+
+This specification was written before the current Share implementation landed. Read the [current-state audit](CURRENT-STATE-AUDIT-2026-12-23.md) for verified code and limits.
+
+Implemented in the current branch:
+- Copy SVG, Copy CSS and Copy HTML operate on the final edited svg_text output.
+- The share module builds the FireCraft direct-import URL and returns a typed size error.
+- The direct URL builder base64url-encodes the supplied SVG bytes without additional minification or geometric changes.
+- Open in FireCraft uses the direct URL up to the current 500,000-byte SVG policy and the version-1 opener/message bridge above that, subject to FireCraft's 16 MiB limit.
+- The bridge size preflight happens before popup creation.
+- QR generation is local and uses the direct hash URL, error-correction M, and a four-module quiet zone.
+- Share via Device currently shares a direct URL only; it does not yet send an SVG File.
+
+Important distinction:
+- 500,000 bytes is measured against the SVG input passed to the direct URL builder; base64url makes the resulting URL longer.
+- The 16 MiB bridge budget is a distinct FireCraft receiver contract.
+- QR capacity is much smaller and determined by the encoder.
+- The native File-share enhancement and IndexedDB same-browser transfer are proposals, not current functionality.
+
+Follow-up requirements:
+1. Add SVG File sharing to the native device share sheet when supported, using navigator.canShare({files}) and the exact SVG bytes. This does not guarantee FireCraft will be available as a share target.
+2. Keep Download SVG as the universal fallback.
+3. Consider IndexedDB only with a coordinated FireCraft receiver implementation. It must be same-origin, one-time, bounded, expiring and self-cleaning; it is not a cross-device link.
+4. Do not add remote upload, link shortening or a QR hosting service in this scope.
+5. Fix the stale E2E resolution-max expectation: current slider max is 1,500 px, default is 700 px. The current PR CI run fails specifically because the test still expects max=700.
