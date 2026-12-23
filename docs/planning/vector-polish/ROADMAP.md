@@ -1,5 +1,7 @@
 # Vector Polish and sharing workflow — implementation roadmap
 
+> **Current-state reconciliation (2026-12-23):** this branch now contains substantial implementation. Read [CURRENT-STATE-AUDIT-2026-12-23.md](CURRENT-STATE-AUDIT-2026-12-23.md) before using historical task descriptions. SVG arc conversion, share URL/QR code, direct FireCraft handoff and the 16 MiB bridge guard are already present. Remaining work is corrective and quality-focused; do not reimplement completed functionality. The latest CI run on the audited head is red because the browser test still expects a 700 px slider maximum while the current app exposes 1,500 px. Resolve that contract mismatch and rerun CI.
+
 ## Scope and sequencing
 
 This roadmap has three coupled outcomes:
@@ -51,13 +53,12 @@ VP-000 baseline/source verification is the common prerequisite. The sharing/UI w
 
 **Done when:** parser/serializer tests cover all supported syntax and malformed paths remain unchanged or fail safely.
 
-### VP-101 — Fix elliptical arc handling
-- Current `A/a` parsing emits a line to the arc endpoint. This is geometrically incorrect.
-- Implement SVG endpoint-to-center conversion per W3C SVG implementation notes and a bounded-error cubic approximation, or preserve arcs as a first-class segment and restrict operations accordingly.
-- Cover equal endpoints, zero radii, radii correction, rotation, large-arc/sweep flags, relative arcs and degenerate arcs.
-- Verify transforms and serialization preserve rendered geometry.
+### VP-101 — Verify and finish elliptical arc handling
+- **Implemented in current source:** svg.rs converts A/a commands using endpoint-to-center ellipse math and emits cubic pieces no larger than 90 degrees. Do not reimplement this work.
+- Expand differential tests for all large-arc/sweep combinations, rotated ellipses, radii correction, zero radii, coincident endpoints, relative commands and transformed paths.
+- Compare sampled source-arc points to the cubic result using a declared error bound; verify serialization and repeated transformations.
 
-**Done when:** arc tests compare sampled original arc geometry to converted output within a defined tolerance; no arc is silently replaced by a chord.
+**Done when:** all edge-case tests and independent-renderer comparisons pass. The source chord-conversion defect is already fixed.
 
 ### VP-102 — Normalize subpath and fill semantics
 - Preserve closed/open status, direction/winding, fill-rule and path boundaries.
@@ -117,7 +118,9 @@ VP-000 baseline/source verification is the common prerequisite. The sharing/UI w
 
 ### VP-204 — Topology-aware cleanup and speck policy
 - Replace endpoint-only area estimation for cubic subpaths with an accurate flattened contour estimate (or analytic Bézier area where suitable).
-- Separate open strokes from closed filled components; do not discard open paths as zero-area specks.
+- Distinguish stroke-only/open geometry from filled subpaths. SVG implicitly closes an open subpath for fill, so classify fill and stroke semantics rather than treating every open subpath as zero-area.
+- Fix the post-process serialization precision defect: post_process_paths() currently emits with precision 2 (whole-unit rounding) whenever simplification or smoothing is active. Geometry operations must not silently round all coordinates to integers.
+- Separate tracer speck filtering (Settings.simplify / Potrace turdsize / VTracer filter_speckle), post-trace minimum area, and Vector Polish tolerance in UI labels, API docs and settings.
 - Evaluate component area, perimeter, width, contrast/region context and relation to nearby shapes rather than area alone.
 - Preserve holes and nested contours; prevent self-intersections and collapsed necks.
 - Make cleanup thresholds scale-aware and conservative.
@@ -237,6 +240,26 @@ VP-000 must first confirm which SVG state is the final edited output. The share 
 
 **Done when:** all UI acceptance checks in [UI-SHARE-MENU.md](UI-SHARE-MENU.md) pass.
 
+
+
+### VP-307 — Share large SVG files through the native device share sheet
+- Extend Share via Device to offer the exact current SVG as a File when navigator.canShare({files}) confirms that file sharing is supported.
+- Call navigator.share({files, title, text}) directly from the click event, preserving transient activation.
+- Keep URL sharing when a valid direct link exists; use file sharing for oversized direct URLs when supported.
+- Do not claim that FireCraft is a guaranteed share target. Unsupported browsers must offer Download SVG and the existing Open in FireCraft bridge.
+- Test filename, MIME type, cancellation, unsupported file sharing, permission denial and large-payload memory behavior.
+
+**Done when:** supported file-share browsers receive the exact SVG bytes; unsupported cases fail clearly without substituting a landing-page URL.
+
+### VP-308 — Evaluate same-browser IndexedDB handoff with FireCraft
+- Prototype a one-time transfer record in IndexedDB keyed by a cryptographically random nonce and shared across the same HTTPS origin.
+- Coordinate a receiver/import task with the FireCraft repository before implementing a producer-only protocol.
+- Include TTL, byte limits, single-use consumption, cleanup after success, cleanup after expiry/cancel, and error reporting.
+- This is same-browser, same-origin transfer only; it is not a cross-device share link.
+- Do not add hosted storage or a public URL shortener without a separate privacy/product decision.
+
+**Done when:** a coordinated img2svg/FireCraft integration imports 500 KB–16 MiB SVGs without embedding the payload in a URL, with cleanup and failure tests.
+
 ## Phase 4 — Performance, diagnostics and docs (P1)
 
 ### VP-400 — Profile and optimize
@@ -256,6 +279,69 @@ VP-000 must first confirm which SVG state is the final edited output. The share 
 - Update `docs/architecture.md` and this roadmap.
 - Document what the polish stage guarantees and what it deliberately leaves unchanged.
 - Record benchmark environment and sample corpus provenance.
+
+## Phase 4 follow-up — current implementation quality gaps
+
+
+### VP-403 — Add decoded-image memory and resource preflight
+- Add checked arithmetic for width × height × 4 and reject impossible dimensions before allocating RGBA buffers.
+- Enforce a decoded pixel/memory budget in addition to the current 10 MB compressed upload limit.
+- Investigate browser dimension preflight and createImageBitmap resize options; verify EXIF orientation, ICC behavior, transparency and each supported decoder path before replacing the current decode route.
+- Apply Rust image decoder Limits where supported; document decoders that provide only best-effort allocation limits.
+- Handle JPEG XL separately and prove oversized dimensions are rejected or safely downsampled before expensive pixel allocation.
+
+**Done when:** huge-dimension and decompression-heavy fixtures fail or downsample predictably without browser freezes or allocation overflow.
+
+### VP-404 — Instrument the complete conversion pipeline
+- Measure source read, decode, resize, preprocessing, palette/labels, mask generation, trace, polish, edit refresh, preview/export separately.
+- Record median/p95 time, source dimensions/pixels, effective trace dimensions, palette count, paths/segments, SVG bytes, worker latency and memory/heap where measurable.
+- Store reproducible machine/browser/build metadata with benchmark results.
+- Add instrumentation first; do not expose a dashboard of unmeasured estimates.
+
+**Done when:** the same benchmark corpus produces a reproducible stage report for both Potrace and VTracer.
+
+### VP-405 — Remove repeated geometry work from color-only edits
+- Identify geometry-affecting and paint-only settings.
+- Cache normalized/polished geometry based on immutable base SVG and geometry options.
+- Apply recolor, visibility, brightness, contrast, saturation and hue without rerunning path fitting or area measurement when geometry is unchanged.
+- Invalidate caches on raw trace change, geometry option change, profile change or export-format requirements.
+- Verify repeated edit toggles are deterministic and export matches preview.
+
+**Done when:** UI profiling shows color-only edits do not rerun geometry analysis and no stale cache result can leak across documents.
+
+### VP-406 — Optimize measured allocation and pixel hot paths
+- Profile duplicate RGBA allocations, image-buffer clones, assignment arrays, per-color pixel-index vectors, per-layer mask initialization and trace-image clones.
+- Reuse scratch buffers, borrow immutable input where practical, and avoid copying the source RGBA image for fallback paths.
+- Share common preprocessing/palette assignment logic between prepare() and prepare_layers() where it reduces duplicate work without changing outputs.
+- Benchmark separable morphology (for example van Herk max/min filters) against current square-neighborhood grow/erode/grow_within for every supported radius; adopt only if equivalent and faster in the real workload.
+- Keep memory bounded; do not parallelize all layers if it increases peak memory beyond budget.
+
+**Done when:** each accepted optimization has before/after stage timing, peak-memory evidence and byte/pixel equivalence tests.
+
+### VP-407 — Make quantizer settings truthful
+- Pass the selected Quantizer through both prepare() and prepare_layers() to palette generation.
+- Implement genuinely distinct, tested Histogram and Kmeans behavior, or remove/disable the unused option until a second implementation is ready.
+- Add palette-quality metrics for rare-color retention, dominant-color fidelity and deterministic output.
+- Ensure settings defaults and old serialized configs remain backward compatible.
+
+**Done when:** switching the quantizer produces documented, repeatable behavior on fixtures, or the dead option is no longer exposed.
+
+### VP-408 — Add a measured Performance section
+- Keep Fast/Balanced/Detailed semantics consistent with existing presets. Do not duplicate a second set of controls with different behavior.
+- Show current working dimensions, number of colors/layers and useful measured stage timings when available.
+- Clarify that 700 px is the default while the current manual maximum is 1,500 px; do not silently raise automatic defaults to 1,500.
+- Quality/Performance profiles may select resolution, palette size, tracer mode and polish tolerance only after class-based corpus testing.
+- Keep detailed diagnostic timings available for QA without overwhelming the ordinary editor UI.
+
+**Done when:** each visible preset has documented behavior, tests cover its settings, and its speed/quality trade-off is measured.
+
+### VP-409 — Benchmark build and SIMD options
+- Compare the current release opt-level = s with opt-level 2 and 3 using the same WASM build and browser benchmark corpus.
+- Record bundle size, startup, trace time and edit responsiveness.
+- Profile scalar code before considering SIMD. For wasm32, simd128 availability is a module/build compatibility decision, not ordinary native-style runtime dispatch; if used, retain a tested scalar-compatible build/selection path.
+- Do not add SIMD, Rayon or parallel tracing solely as speculative optimization.
+
+**Done when:** each compiler/algorithm change has repeatable end-to-end gains, acceptable bundle size and supported-browser evidence.
 
 ## Phase 5 — Release readiness and PR (P0 gate)
 
@@ -284,13 +370,13 @@ VP-000 must first confirm which SVG state is the final edited output. The share 
 
 ## Progress tracker
 
-The agent must update this table as tasks are completed. A task is not complete because code compiles; its acceptance criteria and validation evidence must be recorded.
+The agent must update this table as tasks are completed. Current source findings are in [CURRENT-STATE-AUDIT-2026-12-23.md](CURRENT-STATE-AUDIT-2026-12-23.md); output contracts are in [OUTPUT-QUALITY.md](OUTPUT-QUALITY.md). A task is not complete because code compiles; its acceptance criteria and validation evidence must be recorded.
 
 | ID | Status | Evidence / commit |
 |---|---|---|
 | VP-000–002 | In progress | Baseline recorded in `VALIDATION.md`; corpus and metrics are still outstanding. |
-| VP-100–103 | In progress | SVG arc parsing now converts arcs to cubic segments; parser/fill/measurement acceptance suite remains outstanding. |
-| VP-200–209 | In progress | `crates/core/src/vector_polish.rs` now contains an Off/Conservative deterministic exact-segment pass and report; curve fitting, topology analysis, region adjacency and corpus proof remain outstanding. |
-| VP-300–306 | In progress | Lossless URL builder, copy payloads, QR preview/download and responsive grid are underway; disclosure grouping and browser/accessibility validation remain outstanding. |
-| VP-400–402 | Not started | |
+| VP-100–103 | In progress | A/a arc conversion is implemented; broaden arc differential tests. Fill semantics and measurement gates remain outstanding. |
+| VP-200–209 | In progress | `crates/core/src/vector_polish.rs` contains an Off/Conservative exact-segment pass. Curve fitting, topology analysis, region adjacency and corpus proof remain outstanding. |
+| VP-300–308 | In progress | URL builder, Copy payloads, QR preview/download and responsive grid are implemented. File sharing and a coordinated IndexedDB handoff are follow-up work; resolve latest E2E resolution-contract failure and complete live FireCraft/physical QR evidence. |
+| VP-400–409 | In progress | Add instrumentation, decoded-memory budget, geometry cache and data-backed performance profiles; current perf metrics remain incomplete. |
 | VP-500–502 | Not started | |
