@@ -42,6 +42,6 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(!traced.svg.is_empty());
+        assert_ne!(traced.svg, "");
     }
 }
