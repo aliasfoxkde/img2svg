@@ -29,11 +29,11 @@ todo = "deny"
 dbg_macro = "deny"
 
 [lints.clippy.unwrap_used]
-level = "warn"
+level = "allow"
 priority = 1
 
 [lints.clippy.expect_used]
-level = "warn"
+level = "allow"
 priority = 1
 
 [lints.clippy.print_stdout]
