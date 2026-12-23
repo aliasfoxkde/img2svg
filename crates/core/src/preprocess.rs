@@ -141,6 +141,12 @@ fn resize(image: &mut RgbaImage, resolution: u32) {
     *image = RgbaImage::from_buffer(resized);
 }
 
+/// Resize a decoded image to a maximum longest edge, preserving its aspect ratio
+/// and using premultiplied-alpha interpolation for transparent edges.
+pub fn resize_to_resolution(image: &mut RgbaImage, resolution: u32) {
+    resize(image, resolution.max(1));
+}
+
 /// Flood-fill the border color away and return the average border color,
 /// mirroring the browser implementation.
 pub fn remove_edge_background(image: &mut RgbaImage) -> [u8; 3] {
@@ -803,6 +809,13 @@ mod tests {
     }
 
     #[test]
+    fn public_resize_keeps_large_source_aspect_ratio() {
+        let mut img = RgbaImage::new(1400, 900, vec![255; 1400 * 900 * 4]).unwrap();
+        resize_to_resolution(&mut img, 700);
+        assert_eq!((img.width, img.height), (700, 450));
+    }
+
+    #[test]
     fn vivid_palette_prefers_distinct_colors() {
         let mut pixels = Vec::new();
         for _ in 0..100 {
@@ -952,5 +965,43 @@ mod tests {
         assert_eq!(palette.len(), 2);
         assert!(palette.contains(&[0, 0, 0]));
         assert!(palette.contains(&[255, 255, 255]));
+    }
+
+    #[test]
+    fn blur_with_sigma_smooths() {
+        let mut img = image(
+            4,
+            1,
+            &[
+                [0, 0, 0, 255],
+                [255, 255, 255, 255],
+                [255, 255, 255, 255],
+                [0, 0, 0, 255],
+            ],
+        );
+        blur(&mut img, 1.0);
+        assert!(img.data[0] > 0);
+    }
+
+    #[test]
+    fn fully_transparent_border_returns_white() {
+        let mut img = image(4, 4, &[[0, 0, 0, 0]; 16]);
+        assert_eq!(remove_edge_background(&mut img), [255, 255, 255]);
+    }
+
+    #[test]
+    fn monochrome_prepare_layers_grayscales() {
+        let prepared = prepare_layers(
+            image(4, 4, &[[255u8, 0, 0, 255]; 16]),
+            &Settings {
+                monochrome: true,
+                ..Settings::default()
+            },
+        )
+        .unwrap();
+        assert!(prepared
+            .palette
+            .iter()
+            .all(|color| color[0] == color[1] && color[1] == color[2]));
     }
 }

@@ -235,6 +235,53 @@ mod tests {
     }
 
     #[test]
+    fn stronger_speckle_filter_drops_isolated_dots_and_keeps_main_shape() {
+        let (width, height) = (120usize, 120usize);
+        let mut data = vec![255u8; width * height * 4];
+        for y in 30..90 {
+            for x in 30..90 {
+                let offset = (y * width + x) * 4;
+                data[offset..offset + 4].copy_from_slice(&[220, 20, 20, 255]);
+            }
+        }
+        for y in (8..112).step_by(12) {
+            for x in (8..112).step_by(12) {
+                if !(30..90).contains(&x) || !(30..90).contains(&y) {
+                    for dy in 0..4 {
+                        for dx in 0..4 {
+                            let offset = ((y + dy) * width + x + dx) * 4;
+                            data[offset..offset + 4].copy_from_slice(&[0, 0, 0, 255]);
+                        }
+                    }
+                }
+            }
+        }
+        let input = RgbaImage::new(width, height, data).unwrap();
+        let trace = |simplify| {
+            vectorize(
+                input.clone(),
+                &Settings {
+                    tracer: crate::settings::Tracer::Vtracer,
+                    gradient_mode: crate::settings::GradientMode::Off,
+                    quantize_k: 4,
+                    simplify,
+                    ..Settings::default()
+                },
+            )
+            .unwrap()
+        };
+        let detailed = trace(1);
+        let filtered = trace(10);
+        assert!(
+            filtered.path_count < detailed.path_count,
+            "filter threshold did not reduce paths: {} -> {}",
+            detailed.path_count,
+            filtered.path_count
+        );
+        assert!(filtered.svg.contains("#dc1414"));
+    }
+
+    #[test]
     fn rejects_a_fully_transparent_image() {
         let image = RgbaImage::new(4, 4, vec![0; 4 * 4 * 4]).unwrap();
         assert!(matches!(

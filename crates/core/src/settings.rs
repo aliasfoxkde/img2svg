@@ -41,13 +41,13 @@ fn d_quantize_k() -> u16 {
     8
 }
 fn d_resolution() -> u32 {
-    900
+    700
 }
 fn d_smoothing() -> u8 {
     20
 }
 fn d_simplify() -> u8 {
-    2
+    10
 }
 fn d_alphamax() -> f64 {
     1.0
@@ -72,6 +72,7 @@ pub struct Settings {
     pub resolution: u32,
     #[serde(default = "d_smoothing")]
     pub smoothing: u8,
+    /// Speck filtering threshold (1 retains fine detail, 10 is the default).
     #[serde(default = "d_simplify")]
     pub simplify: u8,
     #[serde(default)]
@@ -155,7 +156,7 @@ impl Default for Settings {
             tracer: Tracer::default(),
             connect_lines: 0,
             line_thickness: 0,
-            min_area: 0,
+            min_area: 5,
             precision: 0,
             pre_contrast: 0,
             pre_brightness: 0,
@@ -233,6 +234,7 @@ mod tests {
         assert_eq!(settings.alphamax, 1.0);
         assert_eq!(settings.turnpolicy, 4);
         assert_eq!(settings.quantizer, Quantizer::Histogram);
+        assert_eq!(settings.simplify, 10);
         assert!(!settings.invert);
     }
 
@@ -258,6 +260,23 @@ mod tests {
     }
 
     #[test]
+    fn resolution_defaults_and_clamps_to_1500_pixels() {
+        assert_eq!(Settings::default().resolution, 700);
+        let high = Settings {
+            resolution: 2000,
+            ..Settings::default()
+        }
+        .clamped();
+        assert_eq!(high.resolution, 1500);
+        let kept = Settings {
+            resolution: 1500,
+            ..Settings::default()
+        }
+        .clamped();
+        assert_eq!(kept.resolution, 1500);
+    }
+
+    #[test]
     fn deserializes_legacy_json_without_new_fields() {
         let parsed: Settings = serde_json::from_str(r#"{"quantize_k":6,"smoothing":12}"#).unwrap();
         assert_eq!(parsed.quantize_k, 6);
@@ -266,5 +285,15 @@ mod tests {
         assert_eq!(parsed.turnpolicy, 4);
         assert_eq!(parsed.quantizer, Quantizer::Histogram);
         assert!(!parsed.invert);
+    }
+
+    #[test]
+    fn gradient_angle_wraps_into_range() {
+        let settings = Settings {
+            gradient_angle: 400,
+            ..Settings::default()
+        }
+        .clamped();
+        assert_eq!(settings.gradient_angle, 40);
     }
 }

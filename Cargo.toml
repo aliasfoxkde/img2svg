@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/jxl-decode", "crates/server", "crates/web"]
+members = ["crates/core", "crates/jxl-decode", "crates/server", "crates/web", "crates/cli", "crates/mcp"]
 
 [workspace.package]
 version = "0.2.0"
@@ -12,6 +12,7 @@ img2svg-core = { path = "crates/core" }
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+qrcodegen = "1.8"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "tiff"] }
 vtracer = "1.0"
 resvg = { version = "0.51", default-features = false }
@@ -28,6 +29,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "fs"] }
 tower-http = { version = "0.7", features = ["fs", "cors", "trace"] }
 tracing = "0.1"
 tracing-subscriber = "0.3"
+base64 = "0.22"
 
 # Keep the wasm bundles small: size-first codegen, single unit, no symbols.
 [profile.release]

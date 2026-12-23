@@ -2,6 +2,8 @@
 
 ## Where the project stands
 
+> The counts, coverage and CI notes below are historical audit snapshots, not a substitute for a fresh run. The Vector Polish roadmap task VP-000 requires the agent to capture the current branch/main SHAs, test totals, toolchain, CI state and source line counts before implementation.
+
 - Rust workspace: `crates/core` (tracing engine, 45 tests), `crates/web` (Leptos CSR app),
   `crates/server` (axum API), `crates/jxl-decode` (on-demand JXL wasm).
 - Legacy Node surface: `server.mjs`, `site/`, `engine/` with the Sharp engine and the opt-in
@@ -15,7 +17,7 @@
 
 - Fixed: 14 clippy warnings across `core` and `web`; the whole workspace is formatted.
 - Aegis: mostly low-severity console-log and magic-number hits in `server.mjs` and vendored
-  libvips files. Structural outliers: `crates/web/src/main.rs` is 1840 lines, and
+  libvips files. Structural outliers: `crates/web/src/main.rs` was 3,615 lines in the current Vector Polish source audit (re-verify when beginning the next work session), and
   `site/vendor/wasm-vips/vips.d.ts` concentrates the repo's comments.
 - `LICENSE` (MIT) is present at the repository root.
 - `crates/core` has 77 passing unit tests; `crates/core/src/preprocess.rs:748` currently trips `clippy::useless-vec` on Rust 1.100.0 (tracked for the consolidation pass).
@@ -99,3 +101,22 @@
   feasible; full AAA was not verified.
 - GitForge was not run locally: no runner is configured on this host, so the workflows are
   validated by the real GitHub Actions runs instead.
+
+
+## Vector Polish and sharing workflow (branch: `feat/vector-polish-and-share-workflow`)
+
+The branch now contains substantial implementation and remains in draft PR #12. The application-source audit was performed at `f313fd1ab97b80844ecd5cc5c40d233764f31f6d`; subsequent commits in this pass update documentation and the PR description only. The latest code CI run passes Rust checks/builds, JS tests and security checks, but its browser/WCAG step currently fails on a stale assertion that expects a 700 px resolution maximum while the UI exposes 1,500 px. See the current audit and validation documents before relying on historical counts or status.
+
+The implementation specification and remaining work are maintained in `docs/planning/vector-polish/`.
+
+- [Agent handoff](planning/vector-polish/AGENT-HANDOFF.md): concise implementation instructions and preservation rules for completed work.
+- [Current-state audit](planning/vector-polish/CURRENT-STATE-AUDIT-2026-12-23.md): current source findings, PR/CI status, P0 defects and priority order.
+- [Output quality contract](planning/vector-polish/OUTPUT-QUALITY.md): Editable SVG, Optimized SVG and Cut/Plotter SVG behavior, color-layer grouping and paint-order rules.
+- [Roadmap](planning/vector-polish/ROADMAP.md): atomic tasks, implementation gates, and follow-up tasks VP-307–VP-409.
+- [Architecture](planning/vector-polish/ARCHITECTURE.md): module boundaries, geometry invariants, pipeline integration and known parser/cleanup defects.
+- [Research](planning/vector-polish/RESEARCH.md): curve fitting, Potrace/VTracer, SVG path semantics, topology-preserving simplification, shared boundaries, UI and FireCraft references.
+- [Validation](planning/vector-polish/VALIDATION.md): corpus requirements, geometric/topology gates, performance targets, test matrix and PR evidence template.
+- [UI/share spec](planning/vector-polish/UI-SHARE-MENU.md): primary action labels/order, Share disclosure, CSS/HTML copy, QR preview/download, Web Share API, FireCraft behavior and compact responsive export grid.
+- [Original planning audit](planning/vector-polish/FINAL-AUDIT.md): historical pre-implementation rationale; current findings are in the current-state audit.
+
+Do not treat this branch as documentation-only. The share/QR/FireCraft transport and exact-only Vector Polish foundations are implemented. Curve fitting, topology-aware cleanup, editable per-color layer organization, memory preflight and performance instrumentation remain incomplete. Continue from the current audit and roadmap; do not reimplement completed work.

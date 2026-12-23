@@ -1256,6 +1256,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65b27460c2c92b037f3f94c538ed9a3342f3fdf923606781629ccb35f82d042a"
 
 [[package]]
+name = "img2svg-cli"
+version = "0.2.0"
+dependencies = [
+ "img2svg-core",
+ "serde_json",
+]
+
+[[package]]
 name = "img2svg-core"
 version = "0.2.0"
 dependencies = [
@@ -1273,6 +1281,16 @@ dependencies = [
  "visioncortex",
  "vtracer",
  "zip",
+]
+
+[[package]]
+name = "img2svg-mcp"
+version = "0.2.0"
+dependencies = [
+ "base64",
+ "img2svg-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1299,6 +1317,7 @@ dependencies = [
  "img2svg-core",
  "js-sys",
  "leptos",
+ "qrcodegen",
  "serde",
  "serde_json",
  "wasm-bindgen",
@@ -2225,6 +2244,12 @@ name = "pxfm"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9d5207175643fe365c695fd1305b42d6092df342c55a9e9468fed7f65b6ad54f"
+
+[[package]]
+name = "qrcodegen"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
 
 [[package]]
 name = "quick-error"

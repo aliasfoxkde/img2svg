@@ -73,4 +73,16 @@ mod tests {
     fn rejects_garbage() {
         assert!(decode(b"not an image").is_err());
     }
+
+    #[test]
+    fn decodes_xml_prefixed_svg() {
+        let svg = br##"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="2" height="2" fill="#00ff00"/></svg>"##;
+        let image = decode(svg).unwrap();
+        assert_eq!((image.width, image.height), (2, 2));
+    }
+
+    #[test]
+    fn rejects_malformed_svg() {
+        assert!(matches!(decode(b"<svg><rect\""), Err(Error::Svg(_))));
+    }
 }

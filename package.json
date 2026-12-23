@@ -7,6 +7,7 @@
     "build:browser": "node scripts/build-browser-potrace.mjs",
     "build:wasm-vips": "bash scripts/build-wasm-vips.sh",
     "test": "node --test",
+    "test:e2e": "playwright test",
     "check:wasm-parity": "node scripts/check-wasm-parity.mjs",
     "check:engines": "node scripts/run-parity.mjs",
     "pages:dev": "npx wrangler@4.176.0 pages dev site",
@@ -28,5 +29,11 @@
     "sharp": "^0.35.6",
     "svg-path-parser": "^1.1.0",
     "svg-to-pdfkit": "^0.1.8"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
+    "jsqr": "^1.4.0",
+    "pngjs": "^7.0.0"
   }
 }

@@ -1,0 +1,13 @@
+[package]
+name = "img2svg-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "img2svg"
+path = "src/main.rs"
+
+[dependencies]
+img2svg-core.workspace = true
+serde_json.workspace = true

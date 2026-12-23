@@ -14,7 +14,7 @@ fi
 rm -rf "$DIST"
 mkdir -p "$DIST"
 wasm-bindgen "$WASM" --out-dir "$DIST" --target web --no-typescript
-cp crates/web/styles.css crates/web/manifest.webmanifest crates/web/icon.svg crates/web/sw.js "$DIST/"
+cp crates/web/styles.css crates/web/manifest.webmanifest crates/web/icon.svg crates/web/firecraft-logo.svg crates/web/sw.js "$DIST/"
 cp -r crates/web/samples crates/web/vendor "$DIST/"
 if [ -d crates/web/jxl-decode ]; then
   cp -r crates/web/jxl-decode "$DIST/jxl-decode"

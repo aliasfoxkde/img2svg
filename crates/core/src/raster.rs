@@ -129,4 +129,9 @@ mod tests {
         let error = encode(SVG, crate::export::ExportFormat::Svg, 1).unwrap_err();
         assert!(matches!(error, Error::UnsupportedFormat(_)));
     }
+
+    #[test]
+    fn rejects_malformed_svg() {
+        assert!(matches!(rasterize("<svg", 1).unwrap_err(), Error::Svg(_)));
+    }
 }

@@ -1,0 +1,15 @@
+[package]
+name = "img2svg-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "img2svg-mcp"
+path = "src/main.rs"
+
+[dependencies]
+img2svg-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
