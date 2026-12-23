@@ -21,3 +21,25 @@ rgb = "0.8"
 
 [dev-dependencies]
 serde_json.workspace = true
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+todo = "deny"
+dbg_macro = "deny"
+
+[lints.clippy.unwrap_used]
+level = "warn"
+priority = 1
+
+[lints.clippy.expect_used]
+level = "warn"
+priority = 1
+
+[lints.clippy.print_stdout]
+level = "allow"
+priority = 1
+
+[lints.clippy.print_stderr]
+level = "allow"
+priority = 1
