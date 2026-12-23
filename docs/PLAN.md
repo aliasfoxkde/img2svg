@@ -105,7 +105,7 @@
 
 ## Vector Polish and sharing workflow (branch: `feat/vector-polish-and-share-workflow`)
 
-The branch now contains substantial implementation and remains in draft PR #12. The latest audited head is `f313fd1ab97b80844ecd5cc5c40d233764f31f6d`, 55 commits ahead of `main`. The latest CI run passes Rust checks/builds, JS tests and security checks, but its browser/WCAG step currently fails on a stale assertion that expects a 700 px resolution maximum while the UI exposes 1,500 px. See the current audit and validation documents before relying on historical counts or status.
+The branch now contains substantial implementation and remains in draft PR #12. The application-source audit was performed at `f313fd1ab97b80844ecd5cc5c40d233764f31f6d`; subsequent commits in this pass update documentation and the PR description only. The latest code CI run passes Rust checks/builds, JS tests and security checks, but its browser/WCAG step currently fails on a stale assertion that expects a 700 px resolution maximum while the UI exposes 1,500 px. See the current audit and validation documents before relying on historical counts or status.
 
 The implementation specification and remaining work are maintained in `docs/planning/vector-polish/`.
 
