@@ -139,7 +139,7 @@ pub fn profile(image: &RgbaImage) -> ImageProfile {
     border_variance /= (border_count.max(1) * 3) as f64;
 
     let resolution =
-        ((width.max(height).clamp(500, 700) as f64 / 100.0).round() as u32 * 100).clamp(500, 700);
+        ((width.max(height).clamp(500, 900) as f64 / 100.0).round() as u32 * 100).clamp(500, 900);
     ImageProfile {
         resolution,
         color_buckets,
@@ -382,7 +382,7 @@ mod tests {
         let small = suggest_settings(&image(300, 200, |_, _| [1, 2, 3, 255]));
         let large = suggest_settings(&image(1600, 900, |_, _| [1, 2, 3, 255]));
         assert_eq!(small.resolution, 500);
-        assert_eq!(large.resolution, 700);
+        assert_eq!(large.resolution, 900);
     }
 
     #[test]

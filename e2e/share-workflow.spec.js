@@ -164,14 +164,14 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
     mimeType: "image/png",
     buffer: PNG.sync.write(largeImage),
   });
-  await expect(page.locator("#resolution")).toHaveAttribute("max", "700");
-  await expect(page.locator("#resolutionValue")).toHaveText("700 px");
+  await expect(page.locator("#resolution")).toHaveAttribute("max", "1500");
+  await expect(page.locator("#resolutionValue")).toHaveText("900 px");
   await page.locator("#trace").click();
   await expect(page.locator("#downloads")).toBeVisible({ timeout: 120_000 });
   const tracedDownloadPromise = page.waitForEvent("download");
   await page.locator("#downloads").getByRole("button", { name: "Download", exact: true }).click();
   const tracedDownload = await tracedDownloadPromise;
   const tracedSvg = await readFile(await tracedDownload.path(), "utf8");
-  expect(tracedSvg).toMatch(/viewBox="0 0 700 450"/);
+  expect(tracedSvg).toMatch(/viewBox="0 0 900 579"/);
   expect(externalRequests).toEqual([]);
 });
