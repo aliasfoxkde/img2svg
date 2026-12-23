@@ -1817,8 +1817,10 @@ fn App() -> impl IntoView {
 
     let set_preset = move |name: &str| {
         let settings = match name {
-            "fast" => (5u16, 600u32, 40u8, 10u8, 0u8),
-            "detailed" => (18u16, 700u32, 10u8, 1u8, 1u8),
+            "fast" => (5u16, 600u32, 40u8, 15u8, 0u8),
+            "balanced" => (8u16, 700u32, 20u8, 10u8, 0u8),
+            "detailed" => (18u16, 700u32, 10u8, 5u8, 1u8),
+            "ultra" => (32u16, 1200u32, 5u8, 1u8, 2u8),
             _ => (8u16, 700u32, 20u8, 10u8, 0u8),
         };
         colors.set(settings.0);
@@ -1838,6 +1840,7 @@ fn App() -> impl IntoView {
         line_thickness.set(0);
         min_area.set(5);
         precision.set(0);
+        // Note: min_area default is 5 px² (see Settings::default in core).
         pre_contrast.set(0);
         pre_brightness.set(0);
         pre_threshold.set(0);
@@ -2002,6 +2005,7 @@ fn App() -> impl IntoView {
                         <button class="preset" class:active=move || preset.get() == "fast" on:click=move |_| set_preset("fast")>"Fast"</button>
                         <button class="preset" class:active=move || preset.get() == "balanced" on:click=move |_| set_preset("balanced")>"Balanced"</button>
                         <button class="preset" class:active=move || preset.get() == "detailed" on:click=move |_| set_preset("detailed")>"Detailed"</button>
+                        <button class="preset" class:active=move || preset.get() == "ultra" on:click=move |_| set_preset("ultra")>"Ultra"</button>
                         <button id="resetDefaults" class="preset" on:click=move |_| reset_defaults()>"Reset defaults"</button>
                     </div>
                     <div class="controls">
@@ -2031,7 +2035,7 @@ fn App() -> impl IntoView {
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>"Performance"</span></summary>
                         <div class="control">
                             <label for="simplify">"Remove tiny details " <span id="simplifyValue">{move || simplify.get()}</span></label>
-                            <input id="simplify" type="range" min="1" max="12" prop:value=move || simplify.get().to_string()
+                            <input id="simplify" type="range" min="1" max="20" prop:value=move || simplify.get().to_string()
                                 on:input=move |event| { if let Some(value) = range_input(event) { simplify.set(value as u8); preset.set(String::new()); } }/>
                             <div class="hint">"Higher values skip more small specks and can improve tracing speed; lower values preserve fine detail."</div>
                         </div>

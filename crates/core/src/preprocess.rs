@@ -346,13 +346,21 @@ fn palette_for(
                 }
                 weights[index] += sample.1;
             }
+            let mut moved = 0.0f64;
             for (index, center) in centers.iter_mut().enumerate() {
                 if weights[index] > 0 {
                     let weight = weights[index] as f64;
                     for channel in 0..3 {
-                        center[channel] = sums[index][channel] / weight;
+                        let next = sums[index][channel] / weight;
+                        moved = moved.max((next - center[channel]).abs());
+                        center[channel] = next;
                     }
                 }
+            }
+            // Centers have settled: the next assignment would be identical, so
+            // further iterations cannot change the palette.
+            if moved < 1e-3 {
+                break;
             }
         }
     }

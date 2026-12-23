@@ -72,7 +72,7 @@ pub struct Settings {
     pub resolution: u32,
     #[serde(default = "d_smoothing")]
     pub smoothing: u8,
-    /// Speck filtering threshold (1 retains fine detail, 10 is the default).
+    /// Speck filtering threshold (1 retains fine detail, 10 is the default, 20 is aggressive).
     #[serde(default = "d_simplify")]
     pub simplify: u8,
     #[serde(default)]
@@ -183,7 +183,7 @@ impl Settings {
             quantize_k: self.quantize_k.clamp(2, 256),
             resolution: self.resolution.clamp(400, 1500),
             smoothing: self.smoothing.clamp(1, 100),
-            simplify: self.simplify.clamp(1, 12),
+            simplify: self.simplify.clamp(1, 20),
             cleanup: self.cleanup.clamp(0, 10),
             palette_mode: self.palette_mode,
             remove_background: self.remove_background,
