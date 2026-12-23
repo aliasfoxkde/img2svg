@@ -1026,4 +1026,182 @@ mod tests {
             .iter()
             .all(|color| color[0] == color[1] && color[1] == color[2]));
     }
+
+    #[test]
+    fn prepare_grayscales_when_monochrome_is_set() {
+        let prepared = prepare(
+            image(4, 4, &[[255u8, 0, 0, 255]; 16]),
+            &Settings {
+                monochrome: true,
+                ..Settings::default()
+            },
+        )
+        .unwrap();
+        assert!(prepared
+            .palette
+            .iter()
+            .all(|color| color[0] == color[1] && color[1] == color[2]));
+        assert!(prepared
+            .image
+            .data
+            .chunks(4)
+            .all(|pixel| pixel[0] == pixel[1] && pixel[1] == pixel[2]));
+    }
+
+    #[test]
+    fn prepare_uses_the_assignment_cache_for_large_palettes() {
+        let pixels: Vec<[u8; 4]> = (0..64 * 64)
+            .map(|index| {
+                let (x, y) = (index % 64, index / 64);
+                if index == 0 {
+                    [0, 0, 0, 0]
+                } else {
+                    [(x * 4) as u8, (y * 4) as u8, ((x + y) * 2) as u8, 255]
+                }
+            })
+            .collect();
+        let prepared = prepare(
+            image(64, 64, &pixels),
+            &Settings {
+                quantize_k: 48,
+                ..Settings::default()
+            },
+        )
+        .unwrap();
+        assert!(prepared.palette.len() > 32);
+        // The cache path must assign every opaque pixel to an exact palette
+        // color; transparent input pixels are skipped and stay transparent.
+        assert!(prepared
+            .image
+            .data
+            .chunks(4)
+            .all(|pixel| pixel[3] == 0
+                || prepared
+                    .palette
+                    .contains(&[pixel[0], pixel[1], pixel[2]])));
+    }
+
+    #[test]
+    fn kmeans_quantizer_refines_centers() {
+        // Two tight clusters far apart; k-means should settle near their means.
+        let mut pixels = Vec::new();
+        for _ in 0..50 {
+            pixels.push([10, 10, 10, 255]);
+            pixels.push([240, 240, 240, 255]);
+        }
+        for _ in 0..10 {
+            pixels.push([12, 11, 9, 255]);
+            pixels.push([238, 241, 239, 255]);
+        }
+        let histogram = palette_for(
+            &image(6, 20, &pixels),
+            2,
+            PaletteMode::Balanced,
+            false,
+            Quantizer::Histogram,
+        );
+        let kmeans = palette_for(
+            &image(6, 20, &pixels),
+            2,
+            PaletteMode::Balanced,
+            false,
+            Quantizer::Kmeans,
+        );
+        assert_eq!(histogram.len(), 2);
+        assert_eq!(kmeans.len(), 2);
+        // K-means centers move toward cluster means; histogram keeps bucket means.
+        assert!(kmeans[0][0] >= 10 && kmeans[0][0] <= 12);
+        assert!(kmeans[1][0] >= 238 && kmeans[1][0] <= 240);
+    }
+
+    #[test]
+    fn rejects_dimensions_that_overflow_usize() {
+        // width * height overflows usize::MAX on 64-bit when both are huge.
+        assert!(matches!(
+            RgbaImage::new(usize::MAX, 2, Vec::new()),
+            Err(Error::InvalidDimensions)
+        ));
+    }
+
+    #[test]
+    fn adjust_input_skips_fully_transparent_pixels() {
+        let mut raster = image(2, 1, &[[0, 0, 0, 0], [255, 255, 255, 0]]);
+        adjust_input(
+            &mut raster,
+            &Settings {
+                pre_contrast: 50,
+                pre_brightness: 20,
+                ..Settings::default()
+            },
+        );
+        // Transparent pixels are untouched; opaque ones are adjusted.
+        assert_eq!(&raster.data[0..4], &[0, 0, 0, 0]);
+        assert_eq!(&raster.data[4..8], &[255, 255, 255, 0]);
+    }
+
+    #[test]
+    fn adjust_input_threshold_binarizes_luminance() {
+        let mut raster = image(
+            3,
+            1,
+            &[
+                [200, 200, 200, 255],
+                [50, 50, 50, 255],
+                [128, 128, 128, 255],
+            ],
+        );
+        adjust_input(
+            &mut raster,
+            &Settings {
+                pre_threshold: 100,
+                ..Settings::default()
+            },
+        );
+        assert_eq!(&raster.data[0..4], &[255, 255, 255, 255]);
+        assert_eq!(&raster.data[4..8], &[0, 0, 0, 255]);
+        assert_eq!(&raster.data[8..12], &[255, 255, 255, 255]);
+    }
+
+    #[test]
+    fn palette_for_returns_all_samples_when_count_exceeds_them() {
+        let pixels: Vec<[u8; 4]> = (0..9)
+            .map(|index| {
+                let value = (index * 30) as u8;
+                [value, value, value, 255]
+            })
+            .collect();
+        let palette = palette_for(
+            &image(3, 3, &pixels),
+            16,
+            PaletteMode::Balanced,
+            false,
+            Quantizer::Histogram,
+        );
+        // Every distinct bucket is a sample; count exceeds them, so all survive.
+        assert_eq!(palette.len(), 9);
+    }
+
+    #[test]
+    fn monochrome_palette_groups_by_luminance() {
+        let pixels: Vec<[u8; 4]> = (0..100)
+            .map(|index| {
+                if index < 50 {
+                    [255, 255, 255, 255]
+                } else {
+                    [0, 0, 0, 255]
+                }
+            })
+            .collect();
+        let palette = palette_for(
+            &image(10, 10, &pixels),
+            4,
+            PaletteMode::Balanced,
+            true,
+            Quantizer::Histogram,
+        );
+        assert!(palette
+            .iter()
+            .all(|color| color[0] == color[1] && color[1] == color[2]));
+        assert_eq!(palette.len(), 2);
+    }
 }

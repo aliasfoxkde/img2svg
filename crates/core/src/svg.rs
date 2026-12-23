@@ -1835,4 +1835,110 @@ mod tests {
     fn parse_path_rejects_unsupported_command() {
         assert!(parse_path("M0 0 X1 1").is_err());
     }
+
+    #[test]
+    fn limit_fills_snaps_minor_colors_to_the_nearest_survivor() {
+        // Three fills, limit 2: the lightest path snaps to the nearest kept color.
+        let svg = r##"<svg><path d="M0 0 L100 100" fill="#ff0000"/><path d="M0 0 L1 1" fill="#ff0101"/><path d="M0 0 L50 50" fill="#00ff00"/></svg>"##;
+        let limited = limit_fills(svg, 2);
+        assert!(limited.contains(r##"fill="#ff0000""##));
+        assert!(limited.contains(r##"fill="#00ff00""##));
+        // The minor red snaps to the dominant red, not to green.
+        assert!(!limited.contains(r##"fill="#ff0101""##));
+        assert_eq!(limited.matches("<path").count(), 3);
+    }
+
+    #[test]
+    fn limit_fills_ranks_by_path_data_length() {
+        // The color with the most path data survives; the other snaps to it.
+        let svg = r##"<svg><path d="M0 0 L10 10 L20 20 L30 30 L40 40" fill="#ff0000"/><path d="M0 0 L1 1" fill="#00ff00"/></svg>"##;
+        let limited = limit_fills(svg, 1);
+        assert!(limited.contains(r##"fill="#ff0000""##));
+        assert!(!limited.contains(r##"fill="#00ff00""##));
+    }
+
+    #[test]
+    fn map_path_data_rewrites_d_attributes() {
+        let svg = r##"<svg><path d="M0 0 L1 1" fill="#ff0000"/><path d="M2 2"/></svg>"##;
+        let mapped = map_path_data(svg, |data| {
+            if data == "M0 0 L1 1" {
+                Some("M9 9".into())
+            } else {
+                None
+            }
+        });
+        assert!(mapped.contains(r##"d="M9 9""##));
+        assert!(mapped.contains(r##"d="M2 2""##));
+    }
+
+    #[test]
+    fn post_process_rounds_coordinates_to_the_requested_precision() {
+        let svg = r##"<svg><path d="M0.4 0.6 L10.7 0.2 L10.1 10.9 L0.3 10.4 Z" fill="#111111"/></svg>"##;
+        // Precision alone is a no-op: rounding only runs alongside simplify/smooth.
+        assert_eq!(post_process_paths(svg, 0.0, 0, 2), svg);
+        let rounded = post_process_paths(svg, 0.0001, 0, 2);
+        assert!(rounded.contains("M0 1"));
+        let precise = post_process_paths(svg, 0.0001, 0, 1);
+        assert!(precise.contains("M0.4 0.6"));
+    }
+
+    #[test]
+    fn post_process_smooths_closed_runs_with_cubics() {
+        let svg = r##"<svg><path d="M0 0 L10 0 L10 10 L0 10 Z" fill="#111111"/></svg>"##;
+        let smoothed = post_process_paths(svg, 0.0, 3, 2);
+        assert!(smoothed.contains('C'));
+        assert!(smoothed.contains('Z'));
+        // Corner rounding pulls entry points inside the original corners.
+        assert!(!smoothed.contains("M0 0"));
+    }
+
+    #[test]
+    fn simplify_collinear_runs_to_endpoints() {
+        // A straight run with a midpoint deviation below tolerance collapses.
+        let svg = r##"<svg><path d="M0 0 L5 0.05 L10 0 L10 10 L0 10 Z" fill="#111111"/></svg>"##;
+        let simplified = post_process_paths(svg, 0.5, 0, 2);
+        assert!(!simplified.contains("L5 0.05"));
+        assert!(simplified.contains("M0 0"));
+    }
+
+    #[test]
+    fn path_data_and_collect_paths_agree_on_visible_paths() {
+        let svg = r##"<svg><path d="M0 0 L1 1" fill="#ff0000"/><path d="M2 2" fill="none"/></svg>"##;
+        assert_eq!(path_data(svg).len(), 2);
+        assert_eq!(collect_paths(svg).len(), 1);
+    }
+
+    #[test]
+    fn attributes_parse_quoted_and_unquoted_values() {
+        let tag = r##"<path d="M0 0" fill='#ff0000' opacity=0.5/>"##;
+        let attrs = attributes(tag);
+        assert!(attrs.contains(&("d", "M0 0")));
+        assert!(attrs.contains(&("fill", "#ff0000")));
+        // Unquoted values are skipped by the parser (SVG requires quotes).
+        assert!(!attrs.iter().any(|(key, _)| *key == "opacity"));
+    }
+
+    #[test]
+    fn clean_paths_drops_subpaths_below_min_area_with_cubics() {
+        // A cubic bulge sampled at 8 steps keeps its true area, so a large
+        // curved subpath survives while a tiny one is dropped.
+        let svg = r##"<svg><path d="M0 0 C0 10 10 10 10 0 Z M50 50 C50 51 51 51 51 50 Z" fill="#ff0000"/></svg>"##;
+        let cleaned = clean_paths(svg, 5.0, 0);
+        assert!(cleaned.contains("C0 10"));
+        assert!(!cleaned.contains("C50 51"));
+    }
+
+    #[test]
+    fn dimensions_falls_back_to_default_when_nothing_parses() {
+        assert_eq!(dimensions("<svg></svg>"), (1000.0, 1000.0));
+        assert_eq!(dimensions(r#"<svg width="0" height="0"></svg>"#), (1000.0, 1000.0));
+    }
+
+    #[test]
+    fn parse_color_handles_malformed_hex_and_rgb() {
+        assert_eq!(parse_color("#1234567"), None);
+        assert_eq!(parse_color("rgb()"), None);
+        assert_eq!(parse_color("rgb(1,2,3,4,5)"), Some([1, 2, 3]));
+        assert_eq!(parse_color("rgba(300, -20, 128)"), Some([255, 0, 128]));
+    }
 }
