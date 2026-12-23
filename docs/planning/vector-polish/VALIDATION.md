@@ -245,7 +245,7 @@ The final PR should include:
 - Open the source context menu with pointer and keyboard; verify viewport clamping, keyboard focus entry/return, Escape and outside close.
 - Write a real `image/png` clipboard item, paste it into Source Image, copy it back as PNG, decode the copied item and compare dimensions/pixels. Exercise empty clipboard and denied permission paths.
 - Download the original fixture from Source Image and compare its SHA-256 to the uploaded bytes; this must remain lossless even when tracing is capped.
-- Upload a 1400×900 raster, verify the trace control is capped at 700 px, trace it, and verify the result viewBox is 700×450 with aspect ratio preserved.
+- Upload a 1400×900 raster, verify the trace slider maximum is 1,500 px and the default value is 700 px, trace without changing the default, and verify the result viewBox is 700×450 with aspect ratio preserved. Also set a higher resolution and verify the resulting viewBox dimensions and aspect ratio.
 - Check flat/opaque uniform-border fixtures may enable auto removal; textured borders and any existing alpha must leave it off. Manual removal remains testable as an explicit user choice.
 - Confirm `Settings::default().simplify == 10`, auto-profile suggestions retain 10, the Optional parameters disclosure is collapsed by default, and the speck-heavy regression removes isolated dots while keeping the primary shape. Compare speed and appearance on a real corpus before calling the quality impact negligible.
 
@@ -259,3 +259,93 @@ The final PR should include:
 ### Privacy and network
 - Inspect browser network requests during link creation, QR generation, CSS/HTML copy and QR downloads.
 - Confirm there are no artwork uploads, third-party QR API calls, link-shortener requests, tracking parameters or analytics added by this work.
+
+
+## 11. Current-head validation addendum — 2026-12-23
+
+### Exact audited source and CI state
+- Branch: feat/vector-polish-and-share-workflow.
+- Audited head: f313fd1ab97b80844ecd5cc5c40d233764f31f6d.
+- Base: main at 6146903a109665897a89a8577107b9e7466845b2.
+- PR: #12, open and draft; not merged.
+- Latest hosted PR run: https://github.com/aliasfoxkde/img2svg/actions/runs/51259176154.
+- In that run, formatting, native/web Clippy, Rust tests, web unit tests, release WASM build, Trunk app build, JavaScript tests and security/audit checks passed.
+- The browser/WCAG job failed at e2e/share-workflow.spec.js:167 because it expects the resolution slider max attribute to be 700, while the current source/UI exposes 1500. This is the current blocking CI failure. Update the test to assert the actual intended contract: maximum 1500, default 700, and result viewBox dimensions based on the selected value. If the desired product contract is instead a 700 px maximum, change source/settings/UI and tests together rather than masking the mismatch.
+- Older green runs are not evidence for the current head. Re-run complete CI after the contract correction.
+
+### P0 geometry regression tests
+- post_process_paths: enable only post_simplification on a fixture whose cubic coordinates contain fractional values; assert unrelated coordinates are not rounded to integer units.
+- post_process_paths: enable only post_smoothing; assert precision behavior is explicitly controlled and the source curve remains within the declared deviation.
+- Run the above tests against open paths, closed paths, multiple subpaths and cubic-heavy paths.
+- clean_paths: add cubic contours with identical endpoints but different control handles/true areas to prove that area measurement uses curve geometry rather than endpoints alone.
+- clean_paths: add stroke-only/open paths with and without fills. Ensure stroke-only geometry is not removed as zero-area; ensure filled open subpaths follow SVG fill semantics and are not incorrectly treated as stroke-only.
+- Add holes, nested contours, evenodd/nonzero fill-rule, self-intersection and narrow-neck fixtures. Validate the rendered result and component/hole counts.
+- Ensure min_area and Settings.simplify tests describe different controls and cannot be confused.
+
+### Gap/seam corpus and diagnosis
+For every visible gap fixture, record:
+- source image hash and dimensions;
+- tracer backend and hierarchy/mode;
+- raw SVG output before any post-processing;
+- post-processed SVG;
+- rendered diff at high and normal zoom;
+- whether the gap exists in browser rendering, downloaded SVG, and FireCraft after import.
+
+Include distinct cases:
+1. adjacent Potrace color masks with hairline gaps;
+2. VTracer Cutout shared-boundary fixture;
+3. VTracer Stacked overlap fixture;
+4. thin open strokes and broken lines;
+5. transparent edges and alpha transitions;
+6. gradient/region edge transitions;
+7. a gap introduced only after smoothing/simplification;
+8. a display-only seam caused by rasterization scale.
+
+Test seam_overlap at 0, 1 and 2 px only on relevant Potrace fixtures. Test connect_lines and line_thickness independently. Assert no new holes, merged components, closed intentional gaps or loss of narrow features. Do not adopt a new global default from a single sample.
+
+### VTracer mode and editable layer validation
+- Compare Stacked and Cutout on the same logo, illustration, shaded image, and plotter fixture.
+- Assert visual similarity separately from editability/coverage semantics.
+- For Stacked/editable output, test selecting, recoloring, hiding and moving one shape without exposing an unintended hole behind it.
+- For Cutout/coverage output, test shared boundaries, non-overlap, holes, component count and duplicate cut edges.
+- Check FireCraft import and an independent SVG editor. Record limitations separately for each.
+- Test a same-color object that is interleaved with and overlaps a different-color object; grouping by color must preserve SVG paint order.
+
+### Editable SVG structure
+- Verify deterministic IDs across repeated exports from the same input/settings.
+- Verify logical color-layer membership without merging distinct paths by default.
+- Test overlapping same-color shapes, holes, opacity, strokes, clipping, gradients and interleaved z-order.
+- Verify path count and group count metrics. A grouping operation must not be credited as a geometry simplification.
+- Round-trip through the FireCraft importer and compare layer/object structure and rendered output.
+
+### Quantizer truthfulness
+- Test that Histogram and Kmeans settings produce their documented different behavior on fixtures when both are offered.
+- Verify both Potrace prepare_layers and VTracer prepare routes consume the selected quantizer.
+- If only one actual algorithm is implemented, ensure the UI/API/schema do not falsely present a second option as functional.
+- Measure rare-color retention, dominant-color error, palette stability across reruns and resulting region topology.
+
+### Image resource and memory safety
+- Test zero dimensions, dimensions near integer overflow, enormous dimension metadata, extremely wide/tall images, high megapixel count, decompression-heavy raster and malformed JPEG XL output.
+- Assert checked multiplication for width × height × channels and a consistent decoded-pixel budget across browser, Rust and JPEG XL decode paths.
+- Test cancellation/replacement while a large image is decoding/tracing. Stale work must not overwrite the currently selected source.
+- Record peak browser heap where available and native peak RSS for comparable fixtures.
+- Ensure original-source download remains byte-exact even when tracing input is downsampled.
+
+### Performance and cache evidence
+- Record baseline and candidate median/p95 per stage: decode, resize, preprocess, palette, masks, trace, path parse, polish, topology, SVG serialization and color edit refresh.
+- Record output bytes, path/subpath/segment counts and peak memory for each fixture.
+- Verify color-only edits do not rerun geometry processing once geometry caching is implemented.
+- Compare release opt-level s, 2 and 3 for both WASM byte size and real browser trace latency; use identical input and environment.
+- Benchmark morphology optimization against current output for every radius before accepting it.
+- SIMD changes require a tested WASM fallback/selection strategy and output equivalence. A native-only benchmark is insufficient.
+
+### Large-file sharing and FireCraft
+- Test direct URL threshold immediately below, at and above 500,000 SVG bytes. Assert that QR and URL Share only enable for actual valid direct URLs.
+- Test FireCraft bridge 16 MiB minus one, exact limit and plus one; verify no popup opens above the supported bridge limit.
+- Live-test the current direct hash import and v1 message handshake with a representative vector document in FireCraft.
+- Test native SVG File sharing with navigator.canShare({files}) and navigator.share({files}) on each supported platform; do not assume the native target is FireCraft.
+- If IndexedDB handoff is implemented, test same-origin access across the two app paths, one-time token consumption, TTL expiry, cleanup and browser restart/crash behavior.
+- QR codes remain direct URLs; a QR is not a substitute for the opener bridge or a large-file transport.
+
+### Acceptance policy
+Do not mark the current CI gate complete until the latest 1,500 px versus 700 px assertion mismatch is resolved on the current head. Do not mark output quality complete on unit tests alone: geometry, render, editability, topology, device import and performance evidence are separate acceptance dimensions.
