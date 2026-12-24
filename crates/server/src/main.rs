@@ -16,6 +16,8 @@ use tower_http::services::{ServeDir, ServeFile};
 const JOB_TTL: Duration = Duration::from_secs(60 * 60);
 const MAX_UPLOAD: usize = 10 * 1024 * 1024;
 const MAX_PIXELS: u64 = 40_000_000;
+const MAX_RETAINED_JOB_BYTES: usize = 64 * 1024 * 1024;
+const MAX_CONCURRENT_CONVERSIONS: usize = 2;
 
 struct Job {
     result: Vec<u8>,
@@ -29,6 +31,7 @@ struct AppState {
     samples_dir: PathBuf,
     jobs: Arc<Mutex<HashMap<String, Job>>>,
     previous_sample: Arc<Mutex<Option<String>>>,
+    conversions: Arc<tokio::sync::Semaphore>,
 }
 
 fn fail(status: StatusCode, message: &str) -> Response {
@@ -38,6 +41,43 @@ fn fail(status: StatusCode, message: &str) -> Response {
 fn cleanup(state: &AppState) {
     let mut jobs = state.jobs.lock().expect("jobs lock");
     jobs.retain(|_, job| job.created_at.elapsed() < JOB_TTL);
+}
+
+fn retain_job(jobs: &mut HashMap<String, Job>, id: String, job: Job) -> bool {
+    let size = job
+        .result
+        .len()
+        .saturating_add(job.svg.len())
+        .saturating_add(job.preview.len());
+    if size > MAX_RETAINED_JOB_BYTES {
+        return false;
+    }
+    let mut retained = jobs.values().fold(0usize, |total, existing| {
+        total
+            .saturating_add(existing.result.len())
+            .saturating_add(existing.svg.len())
+            .saturating_add(existing.preview.len())
+    });
+    while retained.saturating_add(size) > MAX_RETAINED_JOB_BYTES {
+        let Some(oldest) = jobs
+            .iter()
+            .min_by_key(|(_, existing)| existing.created_at)
+            .map(|(oldest_id, _)| oldest_id.clone())
+        else {
+            break;
+        };
+        if let Some(removed) = jobs.remove(&oldest) {
+            retained = retained.saturating_sub(
+                removed
+                    .result
+                    .len()
+                    .saturating_add(removed.svg.len())
+                    .saturating_add(removed.preview.len()),
+            );
+        }
+    }
+    jobs.insert(id, job);
+    true
 }
 
 async fn samples_manifest(state: &AppState) -> Result<Vec<Value>, Response> {
@@ -204,12 +244,28 @@ async fn vectorize_upload(
     let Some(file) = file else {
         return fail(StatusCode::BAD_REQUEST, "Choose an image to convert.");
     };
-    let image = match img2svg_core::decode(&file) {
-        Ok(image) => image,
+    let permit = match state.conversions.clone().try_acquire_owned() {
+        Ok(permit) => permit,
         Err(_) => {
+            return fail(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Conversion capacity is busy. Try again shortly.",
+            )
+        }
+    };
+    let decoded = tokio::task::spawn_blocking(move || img2svg_core::decode(&file)).await;
+    let image = match decoded {
+        Ok(Ok(image)) => image,
+        Ok(Err(_)) => {
             return fail(
                 StatusCode::UNSUPPORTED_MEDIA_TYPE,
                 "The uploaded file is not a supported image.",
+            )
+        }
+        Err(_) => {
+            return fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Image decode task failed.",
             )
         }
     };
@@ -226,34 +282,45 @@ async fn vectorize_upload(
         Ok(settings) => settings,
         Err(message) => return fail(StatusCode::BAD_REQUEST, &message),
     };
-    let traced = match vectorize(image, &settings) {
-        Ok(traced) => traced,
-        Err(error) => {
+    let processed = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let traced = vectorize(image, &settings).map_err(|error| {
             eprintln!("vectorize failed: {error}");
-            return fail(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "Could not read or trace this image. Try a PNG, JPEG, or WebP file.",
-            );
+            "Could not read or trace this image. Try a PNG, JPEG, or WebP file."
+        })?;
+        let result = export(&traced.svg, ExportFormat::Zip, 1)
+            .map_err(|_| "Could not create the conversion archive.")?;
+        let preview = export(&traced.svg, ExportFormat::Png, 1)
+            .map_err(|_| "Could not create the conversion preview.")?;
+        Ok::<_, &'static str>((traced.svg, result, preview))
+    })
+    .await;
+    let (svg, result, preview) = match processed {
+        Ok(Ok(output)) => output,
+        Ok(Err(message)) if message.starts_with("Image dimensions") => {
+            return fail(StatusCode::PAYLOAD_TOO_LARGE, message);
         }
-    };
-    let result = match export(&traced.svg, ExportFormat::Zip, 1) {
-        Ok(bytes) => bytes,
-        Err(error) => return fail(StatusCode::INTERNAL_SERVER_ERROR, &error.to_string()),
-    };
-    let preview = match export(&traced.svg, ExportFormat::Png, 1) {
-        Ok(bytes) => bytes,
-        Err(error) => return fail(StatusCode::INTERNAL_SERVER_ERROR, &error.to_string()),
+        Ok(Err(message)) => return fail(StatusCode::UNPROCESSABLE_ENTITY, message),
+        Err(_) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "Conversion task failed."),
     };
     let job_id = uuid::Uuid::new_v4().to_string();
-    state.jobs.lock().expect("jobs lock").insert(
+    let mut jobs = state.jobs.lock().expect("jobs lock");
+    let retained = retain_job(
+        &mut jobs,
         job_id.clone(),
         Job {
             result,
-            svg: traced.svg,
+            svg,
             preview,
             created_at: Instant::now(),
         },
     );
+    if !retained {
+        return fail(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Conversion output exceeds the server retention limit.",
+        );
+    }
     Json(json!({ "jobId": job_id, "imageType": "artwork", "photoScore": 0 })).into_response()
 }
 
@@ -433,6 +500,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         samples_dir,
         jobs: Arc::new(Mutex::new(HashMap::new())),
         previous_sample: Arc::new(Mutex::new(None)),
+        conversions: Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_CONVERSIONS)),
     };
 
     let index = site_dir.join("index.html");
@@ -468,8 +536,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_settings;
+    use super::{parse_settings, retain_job, Job, MAX_RETAINED_JOB_BYTES};
     use std::collections::HashMap;
+    use std::time::{Duration, Instant};
+
+    fn job(bytes: usize) -> Job {
+        Job {
+            result: vec![0; bytes],
+            svg: String::new(),
+            preview: Vec::new(),
+            created_at: Instant::now(),
+        }
+    }
 
     #[test]
     fn multipart_settings_accept_core_fields_and_clamp_values() {
@@ -496,5 +574,21 @@ mod tests {
             .contains("Unknown setting"));
         let malformed = HashMap::from([("resolution".into(), "nope".into())]);
         assert!(parse_settings(&malformed).is_err());
+    }
+
+    #[test]
+    fn retained_jobs_are_bounded_and_evict_oldest_first() {
+        let mut jobs = HashMap::new();
+        let mut old = job(MAX_RETAINED_JOB_BYTES - 8);
+        old.created_at = Instant::now() - Duration::from_secs(10);
+        assert!(retain_job(&mut jobs, "old".into(), old));
+        assert!(retain_job(&mut jobs, "new".into(), job(16)));
+        assert!(!jobs.contains_key("old"));
+        assert!(jobs.contains_key("new"));
+        assert!(!retain_job(
+            &mut jobs,
+            "too-large".into(),
+            job(MAX_RETAINED_JOB_BYTES + 1)
+        ));
     }
 }

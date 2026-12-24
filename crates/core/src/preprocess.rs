@@ -16,7 +16,15 @@ impl RgbaImage {
         let Some(pixels) = width.checked_mul(height) else {
             return Err(Error::InvalidDimensions);
         };
-        if width == 0 || height == 0 || data.len() != pixels * 4 {
+        let Some(byte_len) = pixels.checked_mul(4) else {
+            return Err(Error::InvalidDimensions);
+        };
+        if width == 0
+            || height == 0
+            || width > u32::MAX as usize
+            || height > u32::MAX as usize
+            || data.len() != byte_len
+        {
             return Err(Error::InvalidDimensions);
         }
         Ok(Self {
@@ -651,6 +659,17 @@ mod tests {
 
     fn image(width: usize, height: usize, pixels: &[[u8; 4]]) -> RgbaImage {
         RgbaImage::new(width, height, pixels.concat()).unwrap()
+    }
+
+    #[test]
+    fn rgba_image_rejects_dimension_and_byte_length_overflow() {
+        assert!(RgbaImage::new(usize::MAX, 2, Vec::new()).is_err());
+
+        #[cfg(target_pointer_width = "64")]
+        {
+            assert!(RgbaImage::new(1usize << 31, 1usize << 31, Vec::new()).is_err());
+            assert!(RgbaImage::new(u32::MAX as usize + 1, 1, Vec::new()).is_err());
+        }
     }
 
     #[test]

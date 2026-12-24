@@ -2,11 +2,11 @@
 
 This is the broader quality plan requested alongside Vector Polish and sharing. It records concrete repository gaps, testable work, and tool boundaries discovered during this pass. Status is intentionally conservative: a task is complete only when its evidence is recorded.
 
-## Current audit snapshot — 2026-12-23
+## Current audit snapshot — 2026-12-24
 
-- Current branch: feat/vector-polish-and-share-workflow at f313fd1ab97b80844ecd5cc5c40d233764f31f6d; base main at 6146903a109665897a89a8577107b9e7466845b2. Branch is 55 commits ahead and 0 behind at this audit.
-- Draft PR #12 is open and not merged: https://github.com/aliasfoxkde/img2svg/pull/12.
-- Latest hosted PR CI run on the audited head is 51259176154. Formatting, native/web Clippy, Rust tests, web unit tests, release WASM, Trunk browser build, JavaScript tests and security jobs passed. The Browser/WCAG step failed only because e2e/share-workflow.spec.js:167 expects a 700 px resolution maximum while current source exposes 1,500 px. Update the assertion to the intended product contract (1,500 px max, 700 px default, result dimensions match selected resolution) or deliberately revert the source contract; do not weaken the test without confirming behavior.
+The authoritative repository facts and updated acceptance order are in [CURRENT-STATE-AUDIT-2026-12-24.md](CURRENT-STATE-AUDIT-2026-12-24.md). The phase tables below preserve the original task inventory; status cells that cite the 2026-12-23 branch, PR #12, or old CI run are historical and must not be read as current evidence. Refresh a task's status only with evidence for the current candidate SHA.
+
+- Historical baseline: the 2026-12-23 branch and PR facts are superseded. PR #12 is merged; the current release and run IDs are recorded in the dated audit above.
 - Current user-facing application is the Rust/Leptos CSR app under crates/web. site/ remains a legacy Node surface; do not change it unless a supported-surface audit requires parity.
 - Current main.rs was 3,615 lines in the audited source snapshot. Extract only independently testable logic as part of scoped tasks; do not use this initiative as a broad UI rewrite.
 - Current tracing defaults: 700 px resolution, manual maximum 1,500 px, 8-color palette, simplify/speck filter 10, seam_overlap 0 in Settings::default, minimum area 5. Auto profile suggestions remain roughly 500–700 px; profile-specific Potrace overlap may use 1 px.
@@ -15,7 +15,7 @@ This is the broader quality plan requested alongside Vector Polish and sharing. 
 - Sharing implementation includes local QR generation, Copy SVG/CSS/HTML, a canonical exact-byte FireCraft direct URL, a direct URL threshold of 500,000 SVG bytes, and a version-1 opener/message bridge up to FireCraft's 16 MiB ceiling. QR and URL Share require a direct URL; they do not carry the bridge payload.
 - The FireCraft message bridge boundary test exists; live FireCraft integration remains open. QR matrix/PNG decode E2E exists; physical iOS/Android camera scans remain open.
 - The previous 50.72% native line-coverage measurement and the older 50944720371 / 50947967139 CI runs are historical checkpoints, not current-head evidence. Re-measure coverage at the candidate SHA.
-- Current source defects confirmed in this audit: post_process_paths rounds coordinates to whole SVG units when simplification/smoothing runs; keep_large_subpaths estimates cubic area from endpoints and does not properly classify fill versus stroke; the Quantizer setting is not consumed by palette_for; refresh_edits repeats geometry operations on color-only edits; browser decoding may allocate full-resolution surfaces before downsampling; and physical per-color SVG layer grouping is not implemented.
+- Historical source defects: post-process rounding and Quantizer wiring were fixed after this snapshot. Remaining source findings are listed in the dated audit above; re-check each before changing code.
 - Production deployment references in older snapshots describe a bcb64b0 Pages deployment. Do not present the feature branch as deployed or production-ready without a current deployment receipt.
 
 The detailed source findings, priorities and constraints are in [CURRENT-STATE-AUDIT-2026-12-23.md](CURRENT-STATE-AUDIT-2026-12-23.md). The output structure and profile contracts are in [OUTPUT-QUALITY.md](OUTPUT-QUALITY.md).
@@ -27,8 +27,8 @@ The detailed source findings, priorities and constraints are in [CURRENT-STATE-A
 | A-01 | Audit the path tokenizer/parser for all repeated argument groups, signs, exponents, shorthand, malformed tokens, `Z`, and multiple subpaths. | Table-driven parser tests for every SVG command and malformed sequence; no silent token skipping. | Open |
 | A-02 | Extend arc fixtures across both flags, rotations, radii correction, relative arcs, zero radii, equal endpoints, and degenerate endpoints. | Sampled arc-to-cubic deviation report with documented error bound; native and transformed path tests. | Implementation present; edge corpus open |
 | A-03 | Verify fill-rule, winding, holes, open strokes, and path attributes in both Potrace and VTracer output. | Raster round-trip fixtures for nonzero/evenodd, nested holes and open strokes; no fill-rule change. | Open |
-| A-04 | Add adaptive curve flattening and symmetric contour-distance metrics with scale-aware epsilon. | Unit tests at tiny/large coordinate scales, loops, cusps, near-linear curves and degenerate segments. | Open |
-| A-05 | Fix cubic-aware subpath area measurement and separate open strokes from closed filled regions. | Analytic/numerical area fixtures and hole/component preservation tests. | Open |
+| A-04 | Add adaptive curve flattening and symmetric contour-distance metrics with scale-aware epsilon. | Unit tests at tiny/large coordinate scales, loops, cusps, near-linear curves and degenerate segments. | In progress: adaptive cubic flattening added for area measurement; contour-distance metrics remain open |
+| A-05 | Fix cubic-aware subpath area measurement and separate open strokes from closed filled regions. | Analytic/numerical area fixtures and hole/component preservation tests. | In progress: adaptive curve area sampling and explicit `fill="none"` preservation added; fill-rule/hole classification remains open |
 
 ## Phase B — Complete Vector Polish safely
 
@@ -70,11 +70,11 @@ The detailed source findings, priorities and constraints are in [CURRENT-STATE-A
 
 | ID | Atomic task | Acceptance evidence | State |
 |---|---|---|---|
-| E-01 | Make CI run on `main` and pull requests with `--locked` Cargo commands; add web tests and release WASM build. | Required CI jobs pass on the feature PR and `main`. | Open |
+| E-01 | Make CI run on `main` and pull requests with `--locked` Cargo commands; add web tests and release WASM build. | Required CI jobs pass on the feature PR and `main`. | Main CI passed at `752a7b7` (run 51503514966); current candidate not in hosted CI yet |
 | E-02 | Remove `npm audit ... || true`; keep dependency audit failures visible. | Current audit is green; future advisory fails CI with actionable output. | Open |
 | E-03 | Pin third-party Actions to reviewed immutable SHAs, retain readable version comments, and enable Dependabot updates. | `actionlint` and a reviewed SHA/version inventory pass. | Open |
-| E-04 | Add browser E2E, accessibility, screenshot and network/privacy checks for the CSR app. | Reproducible browser command works in CI without external artwork services. | Done: hosted run 50944720371 passed |
-| E-05 | Add release artifact build, checksums, provenance/attestation if supported, and release notes tied to the exact tag commit. | Draft test release has expected artifacts and verifies tag/commit identity. | Open |
+| E-04 | Add browser E2E, accessibility, screenshot and network/privacy checks for the CSR app. | Reproducible browser command works in CI without external artwork services. | Main CI passed at `752a7b7` (run 51503514966) |
+| E-05 | Add release artifact build, checksums, provenance/attestation if supported, and release notes tied to the exact tag commit. | Draft test release has expected artifacts and verifies tag/commit identity. | v0.4.0 ZIP/checksum published (run 51503627806); provenance/attestation not verified |
 | E-06 | Inspect Pages deployment settings, environments, branch protections/rulesets, artifact retention and least-privilege permissions. | GitHub API/UI evidence; `Safeguards` ruleset applied where supported without enabling paid features without approval. | Open |
 | E-07 | Configure GitForge local repository/pipeline integration or document the platform prerequisite. | Actual GitForge run receipt for img2svg; health-only probes do not count. | Blocked: repo unregistered; current CLI init is a stub |
 | E-08 | Add an img2svg Aegis managed profile/path allowance in the canonical harness, or obtain an equivalent supported scan route. | Aegis report for this workspace with reviewed findings and baseline. | Blocked: profile/path not allowed by harness |
@@ -86,8 +86,8 @@ The detailed source findings, priorities and constraints are in [CURRENT-STATE-A
 | F-01 | Run complete Rust, JS, WASM release, security, browser, QR and integration suites. | Exact commands, output, CI URLs and environment versions in `VALIDATION.md`. | Open |
 | F-02 | Re-run AAA accessibility and visual corpus reviews; close all severe findings. | No critical regressions; signed-off matrix for theme, scale and viewport. | Open |
 | F-03 | Reconcile branch with `main`, commit the final evidence and push. | Clean branch and final commit SHA recorded. | In progress: branch is up to date with main; further initiative gates remain |
-| F-04 | Open PR against `main`; do not merge. | PR includes evidence, risks, artifacts and known limitations. | Done: draft PR #12 is open; not merged |
-| F-05 | Create the GitHub release and deploy only after the release candidate is accepted and deployment is authorized by the repository lifecycle. | Release asset checksums and Pages URL recorded; no unmerged feature build is represented as production. | Deferred until F-01–F-04 |
+| F-04 | Open PR against `main`; do not merge. | PR includes evidence, risks, artifacts and known limitations. | Historical: PR #12 merged; this candidate has no PR yet |
+| F-05 | Create the GitHub release and deploy only after the release candidate is accepted and deployment is authorized by the repository lifecycle. | Release asset checksums and Pages URL recorded; no unmerged feature build is represented as production. | v0.4.0 release and GitHub Pages deploy succeeded; Cloudflare SHA receipt unverified |
 
 ## Phase G — Source image and safe input handling
 
@@ -96,7 +96,7 @@ The detailed source findings, priorities and constraints are in [CURRENT-STATE-A
 | G-01 | Add a pointer and keyboard accessible Source Image context menu; clamp it to the viewport and close it with Escape/outside click. | Browser tests exercise right-click, Shift+F10/Context Menu key, Escape and axe. | In progress |
 | G-02 | Paste image MIME data from the system clipboard from a direct user action; enforce current size/type rules and report denied/empty/non-image errors. | Chromium E2E with real PNG clipboard write/read plus empty and denied clipboard cases. | In progress |
 | G-03 | Copy source as PNG at a 700 px maximum longest edge and keep “Download original” byte-for-byte unchanged. | Clipboard image decode/dimension assertion and original-file hash equality. | In progress |
-| G-04 | Keep the default trace working size at 700 px while exposing the current 1,500 px manual maximum; preserve aspect ratio, alpha and the original input blob. | Slider maximum is 1,500 px, default is 700 px, and each selected resolution produces matching viewBox dimensions in browser/Rust/JXL paths. | In progress; current E2E max assertion is stale |
+| G-04 | Keep the default trace working size at 700 px while exposing the current 1,500 px manual maximum; preserve aspect ratio, alpha and the original input blob. | Slider maximum is 1,500 px, default is 700 px, and each selected resolution produces matching viewBox dimensions in browser/Rust/JXL paths. | Main hosted browser suite passed at `752a7b7`; cross-path dimensions still need a complete evidence matrix |
 | G-05 | Auto-enable background removal only for opaque images with a near-uniform border and >=98% matching border pixels; leave user manual override intact. | Clean-background positive fixture and textured-border/transparent-alpha negative fixtures. | Done |
 | G-06 | Audit all decode fallback paths (browser formats, Rust formats, SVG and JPEG XL) for dimension bombs and peak memory before full buffers are allocated. | Preflight bounds and adversarial tests demonstrate deterministic errors and bounded memory. | Open |
 | G-07 | Verify clipboard context-menu equivalents and permission feedback on current Chromium, Firefox and Safari plus a touch-friendly path. | Browser/device matrix with permission and failure evidence. | Open |
@@ -121,7 +121,7 @@ The detailed source findings, priorities and constraints are in [CURRENT-STATE-A
 | ID | Atomic task | Acceptance evidence | State |
 |---|---|---|---|
 | I-01 | Fix whole-unit rounding in post_process_paths when either smoothing or simplification is enabled. | Fractional cubic/path fixtures prove unaffected coordinates retain intended precision and raster diff remains within tolerance. | Open |
-| I-02 | Replace endpoint-only cubic subpath area measurement; explicitly classify fill versus stroke and subpath closure. | Curved small components, holes, open filled subpaths and stroke-only fixtures pass with correct filtering. | Open |
+| I-02 | Replace endpoint-only cubic subpath area measurement; explicitly classify fill versus stroke and subpath closure. | Curved small components, holes, open filled subpaths and stroke-only fixtures pass with correct filtering. | In progress: adaptive flattening and explicit stroke-only preservation added; full SVG fill semantics remain open |
 | I-03 | Reproduce and classify gaps for Potrace, VTracer Cutout, VTracer Stacked, smoothing, transparency, quantization and preview scaling. | Minimal and realistic gap corpus with raw/post-process/render comparison and labelled root cause. | Open |
 | I-04 | Make the Quantizer control functional or remove/disable the unused Kmeans option. | Tests prove distinct documented algorithms through both prepare() and prepare_layers(), or unavailable option is removed. | Open |
 | I-05 | Add VTracer Stacked/Cutout output intent and select profile defaults from same-fixture comparisons. | Editability, visual, topology, path-size and plotter tests distinguish both modes. | Open |

@@ -553,13 +553,19 @@ pub fn clean_paths(svg: &str, min_area: f64, precision: u8) -> String {
             .or_else(|| rest.find('>').map(|at| at + 1))
             .unwrap_or(rest.len());
         let tag = &rest[..end];
-        let data = attributes(tag)
+        let attrs = attributes(tag);
+        let stroke_only = attrs
+            .iter()
+            .find(|(key, _)| *key == "fill")
+            .is_some_and(|(_, value)| value.trim().eq_ignore_ascii_case("none"));
+        let data = attrs
             .iter()
             .find(|(key, _)| *key == "d")
             .map(|(_, value)| value.to_string());
         match data.map(|data| parse_path(&data)) {
             Some(Ok(segments)) => {
-                let kept = keep_large_subpaths(&segments, min_area);
+                let area_limit = if stroke_only { 0.0 } else { min_area };
+                let kept = keep_large_subpaths(&segments, area_limit);
                 if !kept.is_empty() {
                     let text = emit_segments(&kept, precision);
                     out.push_str(&replace_attribute(tag, "d", &text));
@@ -606,24 +612,33 @@ fn keep_large_subpaths(segments: &[Segment], min_area: f64) -> Vec<Segment> {
                 x,
                 y,
             } => {
-                // Sample the cubic so a bulging arc is not measured as a
-                // straight chord (which would understate its area and let a
-                // large subpath be discarded as a "speck").
-                const STEPS: usize = 8;
                 let p0 = points.last().copied().unwrap_or(start);
-                for step in 1..=STEPS {
-                    let t = step as f64 / STEPS as f64;
-                    let mt = 1.0 - t;
-                    let px = mt * mt * mt * p0.0
-                        + 3.0 * mt * mt * t * x1
-                        + 3.0 * mt * t * t * x2
-                        + t * t * t * x;
-                    let py = mt * mt * mt * p0.1
-                        + 3.0 * mt * mt * t * y1
-                        + 3.0 * mt * t * t * y2
-                        + t * t * t * y;
-                    points.push((px, py));
-                }
+                let p1 = (*x1, *y1);
+                let p2 = (*x2, *y2);
+                let p3 = (*x, *y);
+                let control = [p0, p1, p2, p3];
+                let (min_x, max_x) = control
+                    .iter()
+                    .map(|point| point.0)
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(min, max), value| {
+                        (min.min(value), max.max(value))
+                    });
+                let (min_y, max_y) = control
+                    .iter()
+                    .map(|point| point.1)
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(min, max), value| {
+                        (min.min(value), max.max(value))
+                    });
+                let scale = (max_x - min_x).max(max_y - min_y);
+                flatten_cubic(
+                    p0,
+                    p1,
+                    p2,
+                    p3,
+                    (scale * 1e-5).clamp(1e-7, 0.1),
+                    0,
+                    &mut points,
+                );
             }
             Segment::Close => points.push(start),
         }
@@ -631,6 +646,41 @@ fn keep_large_subpaths(segments: &[Segment], min_area: f64) -> Vec<Segment> {
     }
     flush(&mut kept, &mut current, &mut points);
     kept
+}
+
+fn flatten_cubic(
+    p0: (f64, f64),
+    p1: (f64, f64),
+    p2: (f64, f64),
+    p3: (f64, f64),
+    tolerance: f64,
+    depth: u8,
+    points: &mut Vec<(f64, f64)>,
+) {
+    let flatness = point_line_distance(p1, p0, p3).max(point_line_distance(p2, p0, p3));
+    if flatness <= tolerance || depth >= 12 {
+        points.push(p3);
+        return;
+    }
+    let midpoint = |a: (f64, f64), b: (f64, f64)| ((a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5);
+    let p01 = midpoint(p0, p1);
+    let p12 = midpoint(p1, p2);
+    let p23 = midpoint(p2, p3);
+    let p012 = midpoint(p01, p12);
+    let p123 = midpoint(p12, p23);
+    let split = midpoint(p012, p123);
+    flatten_cubic(p0, p01, p012, split, tolerance, depth + 1, points);
+    flatten_cubic(split, p123, p23, p3, tolerance, depth + 1, points);
+}
+
+fn point_line_distance(point: (f64, f64), start: (f64, f64), end: (f64, f64)) -> f64 {
+    let dx = end.0 - start.0;
+    let dy = end.1 - start.1;
+    let length = dx.hypot(dy);
+    if length <= f64::EPSILON {
+        return (point.0 - start.0).hypot(point.1 - start.1);
+    }
+    ((dy * point.0 - dx * point.1 + end.0 * start.1 - end.1 * start.0).abs()) / length
 }
 
 fn polygon_area(points: &[(f64, f64)]) -> f64 {
@@ -1928,6 +1978,35 @@ mod tests {
         let cleaned = clean_paths(svg, 5.0, 0);
         assert!(cleaned.contains("C0 10"));
         assert!(!cleaned.contains("C50 51"));
+    }
+
+    #[test]
+    fn clean_paths_preserves_stroke_only_geometry() {
+        let svg = r##"<svg><path d="M0 0 L100 0" fill="none" stroke="#000"/></svg>"##;
+        // min_area 5.0 would drop the zero-area line; stroke-only paths keep it.
+        assert!(clean_paths(svg, 5.0, 0).contains("M0 0L100 0"));
+    }
+
+    #[test]
+    fn clean_paths_keeps_precision_processing_for_stroke_only_geometry() {
+        let svg = r##"<svg><path d="M0.4 0 L100 0" fill="none" stroke="#000"/></svg>"##;
+        assert!(clean_paths(svg, 5.0, 2).contains("d=\"M0 0L100 0\""));
+    }
+
+    #[test]
+    fn cubic_area_flattening_adapts_to_high_curvature() {
+        let mut points = Vec::new();
+        flatten_cubic(
+            (0.0, 0.0),
+            (0.0, 1000.0),
+            (1000.0, -1000.0),
+            (1000.0, 0.0),
+            0.01,
+            0,
+            &mut points,
+        );
+        assert!(points.len() > 8);
+        assert_eq!(points.last(), Some(&(1000.0, 0.0)));
     }
 
     #[test]

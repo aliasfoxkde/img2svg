@@ -1,6 +1,6 @@
 # Agent handoff — Vector Polish and sharing workflow
 
-Work on branch `feat/vector-polish-and-share-workflow`. Open a PR against `main` only after implementation, validation and documentation are complete. Do not merge it.
+Continue from the current candidate branch and reconcile it with `main` before opening a PR. Do not assume the 2026-12-23 branch/PR instructions are current; PR #12 has merged. The current verified state and acceptance order are in [CURRENT-STATE-AUDIT-2026-12-24.md](CURRENT-STATE-AUDIT-2026-12-24.md).
 
 ## Mission
 
@@ -8,7 +8,7 @@ The broader repository quality, coverage, accessibility, CI/CD and tooling audit
 
 Continue the existing implementation; do not restart or reimplement completed work. The goal is correct, compact, genuinely editable SVG output plus a reliable, measurable conversion pipeline. Read, in order:
 
-1. [CURRENT-STATE-AUDIT-2026-12-23.md](CURRENT-STATE-AUDIT-2026-12-23.md) — current source findings, PR/CI state, remaining P0 defects and priority.
+1. [CURRENT-STATE-AUDIT-2026-12-24.md](CURRENT-STATE-AUDIT-2026-12-24.md) — current source findings, release/CI state, remaining gaps and priority.
 2. [OUTPUT-QUALITY.md](OUTPUT-QUALITY.md) — required Editable, Optimized and Cut/Plotter output contracts.
 3. [ROADMAP.md](ROADMAP.md) — phased implementation and atomic tasks, including current corrective follow-ups.
 4. [ARCHITECTURE.md](ARCHITECTURE.md) — pipeline contracts and module boundaries.
@@ -25,9 +25,8 @@ Continue the existing implementation; do not restart or reimplement completed wo
 - Keep core algorithms in Rust under `crates/core`; no heavyweight model, VAE, cloud inference or uploaded images.
 - Do not rewrite Potrace or VTracer. Keep Vector Polish as an independent, deterministic stage shared by both outputs.
 - The current A/a arc parser, local QR generator, canonical FireCraft URL builder, direct-import/16 MiB bridge and copy payload helpers are implemented. Re-test them; do not rebuild them unless a concrete defect is reproduced.
-- Fix the post_process_paths integer-coordinate rounding issue before tuning smoothing/simplification defaults.
-- Fix cubic-aware filled-area measurement and classify filled open subpaths separately from stroke-only geometry before expanding speck cleanup.
-- Wire the Quantizer setting into both palette preparation paths or remove/disable the unused Kmeans choice.
+- Post-processing precision and Quantizer wiring were fixed upstream; keep their existing regressions passing.
+- Stroke-only geometry is preserved by the current branch's min-area cleanup fix. Adaptive area measurement, hole/fill-rule semantics, and filled-open-subpath classification remain open.
 - Keep the current 700 px default and 1,500 px maximum unless new corpus evidence justifies changing them. Fix the stale E2E assertion that still expects a 700 px maximum.
 - Use the existing canonical, exact-byte FireCraft direct-link builder for Copy Link, QR and URL-based native Share. It currently measures the SVG payload at the 500,000-byte direct-link policy; Open in FireCraft uses the version-1 bridge above that through 16 MiB. Do not silently smooth/simplify SVG to fit a link; do not share a generic landing page for oversized artwork.
 - Treat SVG File sharing and IndexedDB handoff as new follow-up work, not existing behavior. Coordinate any IndexedDB receiver work with the FireCraft repository; it is same-browser/same-origin only.
@@ -53,4 +52,4 @@ Continue the existing implementation; do not restart or reimplement completed wo
 
 All P0/P1 roadmap tasks and the scoped UI work are complete; Rust formatting, Clippy, workspace-relevant tests, web build, JS tests, CI and browser checks pass; corpus review shows no critical topology or appearance regressions; performance remains within the documented budgets. If an acceptance criterion cannot be met, stop and document the exact failure and mitigation instead of silently weakening it.
 
-Start by reading CURRENT-STATE-AUDIT-2026-12-23.md and verifying the current branch head, main SHA, PR and latest CI run. Re-check each current-source finding before editing. Specifically reproduce the post-process rounding and subpath-area defects, confirm quantizer wiring, and resolve the 1,500 px slider/test mismatch. Preserve the existing share/QR/FireCraft work. The older FINAL-AUDIT.md is historical; the current audit is authoritative.
+Start with the dated current audit, then verify the candidate SHA and hosted CI before each release decision. Reproduce findings before editing. Preserve the existing share/QR/FireCraft work and keep external/manual requirements explicitly marked until evidence is available. The older audit documents are historical context only.

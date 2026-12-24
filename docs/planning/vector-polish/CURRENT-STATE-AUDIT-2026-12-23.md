@@ -1,4 +1,4 @@
-# Current-state audit — img2svg Vector Polish and output quality
+# Historical current-state audit — img2svg Vector Polish and output quality
 
 **Audit date:** 2026-12-23  
 **Repository:** aliasfoxkde/img2svg  
@@ -6,6 +6,8 @@
 **Audited head:** f313fd1ab97b80844ecd5cc5c40d233764f31f6d  
 **Base:** main at 6146903a109665897a89a8577107b9e7466845b2  
 **Pull request:** [#12 — Vector polish, sharing, and native interfaces](https://github.com/aliasfoxkde/img2svg/pull/12) — open, draft, not merged.
+
+> Historical snapshot. This report predates merge of PR #12 and release v0.4.0. Its branch, PR, CI, and source-state statements are not current. See [CURRENT-STATE-AUDIT-2026-12-24.md](CURRENT-STATE-AUDIT-2026-12-24.md) for the verified current state.
 
 This document supersedes the older source-state findings in [FINAL-AUDIT.md](FINAL-AUDIT.md). That file remains useful for the original planning decisions, but its pre-implementation observations must not be treated as current truth.
 

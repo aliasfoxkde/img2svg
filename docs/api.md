@@ -9,7 +9,7 @@ cargo run --locked -p img2svg-server
 curl -F file=@input.png -F resolution=700 http://127.0.0.1:3000/api/v1/vectorize
 ```
 
-The server binds to `127.0.0.1:3000` by default. Set `HOST=0.0.0.0` to expose it on the network, `PORT` to change the port, `IMG2SVG_ROOT` to set the repository root for samples and static files, and `IMG2SVG_SITE` to select a static web directory. Images are limited to 10 MB and 40 megapixels. Jobs are held in memory for up to one hour; a restart clears them. The service does not persist uploaded images.
+The server binds to `127.0.0.1:3000` by default. Set `HOST=0.0.0.0` to expose it on the network, `PORT` to change the port, `IMG2SVG_ROOT` to set the repository root for samples and static files, and `IMG2SVG_SITE` to select a static web directory. Images are limited to 10 MB and 40 megapixels. At most two conversions run at once; excess requests receive `503` and can be retried. Completed job payloads are retained in memory for up to one hour and within a 64 MiB aggregate budget; older jobs may be evicted early to stay within that budget. A restart clears all jobs. The service does not persist uploaded images. When exposing the server beyond localhost, put it behind an access-control and rate-limit boundary appropriate to your network.
 
 ### Routes
 
@@ -25,7 +25,7 @@ The server binds to `127.0.0.1:3000` by default. Set `HOST=0.0.0.0` to expose it
 
 Existing `/api/...` paths remain supported as aliases. Upload fields use any `Settings` field name described in [`settings.rs`](../crates/core/src/settings.rs), for example `resolution=700`, `palette_mode=vivid`, `remove_background=true`, or `gradient_mode=radial`. Booleans must be `true` or `false`; enum values use lowercase names. Values are clamped to core-supported ranges, while unknown field names and invalid types return `400`. The `file` multipart field is required. Export formats: SVG, SVGZ, ZIP, PDF, EPS, DXF, PNG, JPG, WebP, TIFF and AVIF. CSS and HTML are also supported by the core exporter.
 
-Errors use JSON `{ "error": "message", "detail": "message" }` with an HTTP status code. `413` means upload/dimensions exceed limits, `415` means unsupported image data, `422` means decoding or tracing failed, and `404` means the job is missing or expired.
+Errors use JSON `{ "error": "message", "detail": "message" }` with an HTTP status code. `413` means upload, dimensions, or output exceed limits, `415` means unsupported image data, `422` means decoding or tracing failed, `404` means the job is missing, expired, or evicted, and `503` means conversion capacity is full.
 
 ## CLI
 

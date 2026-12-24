@@ -81,14 +81,29 @@ fn dispatch(request: &Value) -> Option<Value> {
     Some(response)
 }
 
+fn parse_message(line: &str) -> Result<Value, Value> {
+    serde_json::from_str(line).map_err(|_| {
+        json!({
+            "jsonrpc": "2.0",
+            "id": null,
+            "error": {"code": -32700, "message": "Parse error"}
+        })
+    })
+}
+
 fn main() -> io::Result<()> {
     let stdin = io::stdin();
     let mut stdout = io::BufWriter::new(io::stdout().lock());
     for line in stdin.lock().lines() {
         let line = line?;
-        let request: Value = match serde_json::from_str(&line) {
+        let request: Value = match parse_message(&line) {
             Ok(value) => value,
-            Err(_) => continue,
+            Err(response) => {
+                serde_json::to_writer(&mut stdout, &response)?;
+                stdout.write_all(b"\n")?;
+                stdout.flush()?;
+                continue;
+            }
         };
         if let Some(response) = dispatch(&request) {
             serde_json::to_writer(&mut stdout, &response)?;
@@ -97,4 +112,42 @@ fn main() -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{dispatch, parse_message, tool_result};
+    use serde_json::json;
+
+    #[test]
+    fn initialize_and_list_advertise_the_conversion_tool() {
+        let initialized = dispatch(&json!({"jsonrpc":"2.0","id":1,"method":"initialize"})).unwrap();
+        assert_eq!(initialized["result"]["serverInfo"]["name"], "img2svg");
+        let listed = dispatch(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
+        assert_eq!(listed["result"]["tools"][0]["name"], "convert_image");
+    }
+
+    #[test]
+    fn notifications_are_silent_and_unknown_methods_use_json_rpc_error() {
+        assert!(dispatch(&json!({"jsonrpc":"2.0","method":"ping"})).is_none());
+        let response = dispatch(&json!({"jsonrpc":"2.0","id":"x","method":"missing"})).unwrap();
+        assert_eq!(response["error"]["code"], -32601);
+    }
+
+    #[test]
+    fn conversion_validation_and_unknown_tools_return_tool_errors() {
+        let invalid = tool_result(super::convert(&json!({"image_base64":"%%%"})));
+        assert_eq!(invalid["isError"], true);
+        let response = dispatch(&json!({"jsonrpc":"2.0","id":3,"method":"tools/call",
+            "params":{"name":"unknown","arguments":{}}}))
+        .unwrap();
+        assert_eq!(response["result"]["isError"], true);
+    }
+
+    #[test]
+    fn malformed_protocol_lines_receive_a_parse_error_response() {
+        let response = parse_message("{").unwrap_err();
+        assert_eq!(response["error"]["code"], -32700);
+        assert_eq!(response["id"], serde_json::Value::Null);
+    }
 }
