@@ -196,6 +196,8 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   expect(shareBox).not.toBeNull();
   expect(shareBox.x).toBeGreaterThanOrEqual(0);
   expect(shareBox.x + shareBox.width).toBeLessThanOrEqual(390);
+  const closeShare = page.getByRole("button", { name: "Close Share popup" });
+  if (await closeShare.isVisible()) await closeShare.click();
 
   await page.locator("#file").setInputFiles(sample);
   await page.locator("#drop").click({ button: "right" });
