@@ -49,7 +49,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p crates/web/dist/releases
-          tags=$(gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate --jq '.[] | select(.draft == false and .prerelease == false) | select(any(.assets[]; .name == ("img2svg-web-" + .tag_name + ".zip"))) | .tag_name')
+          # The jq expression is single-quoted intentionally; GitHub expressions are not used here.
+          # shellcheck disable=SC2016
+          tags=$(gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate --jq '.[] | . as $release | select($release.draft == false and $release.prerelease == false) | select(any($release.assets[]; .name == ("img2svg-web-" + $release.tag_name + ".zip"))) | $release.tag_name')
           versions='[]'
           while IFS= read -r tag; do
             [ -n "$tag" ] || continue
