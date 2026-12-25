@@ -2009,6 +2009,39 @@ html:not(.dark) .drop small { color: #52525b; }
   gap: 7px;
 }
 
+.share-menu-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -3px -3px 0 0;
+}
+
+.share-menu-header strong {
+  font-size: 13px;
+}
+
+.share-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid #ffffff26;
+  border-radius: 8px;
+  background: #ffffff0a;
+  color: inherit;
+  font: inherit;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.share-close:hover {
+  background: #ffffff18;
+}
+
 .share-menu-items {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2049,6 +2082,23 @@ html:not(.dark) .share-menu {
 
 html:not(.dark) .share-menu .share-group-heading {
   color: #57534e;
+}
+
+html:not(.dark) .share-trigger:hover,
+html:not(.dark) .share-trigger.active {
+  background: #ffedd5;
+  border-color: #d97706;
+  color: #7c2d12;
+}
+
+html:not(.dark) .share-close {
+  border-color: #00000024;
+  background: #f4f3f7;
+  color: #27272a;
+}
+
+html:not(.dark) .share-close:hover {
+  background: #e7e5e4;
 }
 
 /* Keep transparent artwork on the same checkerboard in the canvas, lens, and modal. */

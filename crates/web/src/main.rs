@@ -2442,6 +2442,13 @@ fn App() -> impl IntoView {
                             </button>
                             <div id="shareActions" class="share-menu" role="group" aria-label="Share actions" class:hidden=move || !share_open.get()
                                 on:click=|event: web_sys::MouseEvent| event.stop_propagation()>
+                                <div class="share-menu-header">
+                                    <strong>"Share options"</strong>
+                                    <button id="shareClose" class="share-close" type="button" aria-label="Close Share popup"
+                                        on:click=move |_| { share_open.set(false); restore_share_focus(); }>
+                                        <span aria-hidden="true">"×"</span>
+                                    </button>
+                                </div>
                                 <div class="share-menu-group">
                                 <span class="share-group-heading share-copy-heading">"Copy"</span>
                                 <div class="share-menu-items">

@@ -139,6 +139,10 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   await page.locator(".hero h1").click();
   await expect(page.locator("#shareActions")).toBeHidden();
   await trigger.click();
+  await page.getByRole("button", { name: "Close Share popup" }).click();
+  await expect(page.locator("#shareActions")).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
 
   await page.getByRole("button", { name: "Copy SVG" }).click();
   await expect(page.getByRole("status")).toContainText("SVG copied");
