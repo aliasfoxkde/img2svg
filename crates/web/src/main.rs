@@ -1969,9 +1969,7 @@ fn App() -> impl IntoView {
                     <div class="hero-copy">
                         <h1>"img"<span>"2svg"</span></h1>
                         <p class="tagline">
-                            "Free, open source, non-AI raster-to-vector converter for "
-                            <a href="https://github.com/aliasfoxkde/FireCraft" target="_blank" rel="noopener">"FireCraft"</a>
-                            ". Runs 100% client-side in your browser — nothing is uploaded."
+                            "Free, open source, non-AI raster-to-vector converter for that runs 100% client-side in your browser (nothing uploaded)."
                         </p>
                     </div>
                 </div>
