@@ -2290,7 +2290,7 @@ fn App() -> impl IntoView {
                     <div class="preview-shell" node_ref=preview_shell_ref>
                     <div id="result" class="result">
                         <div id="empty" class="empty" class:hidden=move || preview_url.get().is_some()>"Your vector preview will appear here"</div>
-                        <div id="compare" class="compare" class:hidden=move || preview_url.get().is_none()
+                        <div id="compare" class="compare" class:zoomed=move || zoom.get() != "1" class:hidden=move || preview_url.get().is_none()
                             node_ref=compare_ref on:pointermove=on_compare_move on:pointerleave=hide_lens on:pointercancel=hide_lens>
                             <img id="afterImage" node_ref=after_image_ref
                                 src=move || preview_url.get().unwrap_or_else(|| PLACEHOLDER.to_string()) alt="Vector result"
@@ -2360,7 +2360,7 @@ fn App() -> impl IntoView {
                                 "Share"
                             </button>
                             <div id="shareActions" class="export-row share-row" class:hidden=move || !share_open.get()
-                                on:click=move |_| { share_open.set(false); restore_share_focus(); }>
+                                on:click=|event: web_sys::MouseEvent| event.stop_propagation()>
                                 <span class="share-group-heading share-copy-heading">"Copy"</span>
                                 <button class="preset" type="button" on:click=move |_| {
                                     let Some(svg) = svg_text.get_untracked() else {

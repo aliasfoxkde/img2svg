@@ -494,9 +494,10 @@ input[type=range]:disabled {
 
 .compare {
   position: relative;
-  width: auto;
+  width: 100%;
   height: 100%;
-  max-width: 100%;
+  max-width: none;
+  flex: none;
   margin: 0 auto;
   overflow: hidden;
 }
@@ -1204,10 +1205,7 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #a8a29e; backgroun
 }
 
 .hero h1 span {
-  background: linear-gradient(135deg, #f97316, #fbbf24);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #fbbf24;
 }
 
 .hero .tagline {
@@ -1856,6 +1854,32 @@ html:not(.dark) .drop small { color: #52525b; }
   gap: 6px;
   font-size: 12px;
   padding: 6px 11px;
+}
+
+/* Keep export controls aligned with the full card width. */
+.downloads {
+  align-items: stretch;
+  width: 100%;
+}
+
+.downloads > .export-row {
+  width: 100%;
+}
+
+.other-exports .export-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  width: 100%;
+  gap: 8px;
+}
+
+.other-exports .export-row > .btn {
+  width: 100%;
+}
+
+.other-exports .export-scale {
+  width: 100%;
+  justify-content: flex-end;
 }
 
 .firecraft-btn {
