@@ -120,7 +120,7 @@
     "description": "Large flat polygons and subtle earthy colors. Use a vivid palette with minimal line cleanup to preserve the facets.",
     "source": "Added to the sample folder by the user.",
     "license": "User-provided; license not recorded here.",
-    "settings": { "quantize_k": 18, "resolution": 1000, "smoothing": 10, "simplify": 3, "cleanup": 4, "palette_mode": "vivid", "remove_background": false, "monochrome": false }
+    "settings": { "quantize_k": 18, "resolution": 1000, "smoothing": 10, "simplify": 3, "cleanup": 4, "palette_mode": "vivid", "remove_background": false, "monochrome": false, "gradient_mode": "off" }
   },
   {
     "id": "parrot-face-sketch",

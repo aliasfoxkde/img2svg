@@ -163,7 +163,10 @@ pub fn suggest_settings(image: &RgbaImage) -> Settings {
     };
 
     // 1. Pure smooth gradients: emit exact SVG linear/radial/mesh gradients.
-    if profile.edge_density < 0.018 && profile.transparent_share < 0.02 {
+    if profile.edge_density < 0.018
+        && profile.dominant_share < 0.25
+        && profile.transparent_share < 0.02
+    {
         if let Some(gradient) = detect(image) {
             settings.cleanup = 0;
             settings.simplify = 10;
@@ -344,6 +347,25 @@ mod tests {
         let settings = suggest_settings(&img);
         assert_eq!(settings.gradient_mode, GradientMode::Linear);
         assert!(!settings.remove_background);
+    }
+
+    #[test]
+    fn low_poly_fox_is_not_misclassified_as_a_gradient() {
+        let bytes = include_bytes!("../../web/samples/photo/low-poly-fox.jpg");
+        let decoded = image::load_from_memory(bytes)
+            .expect("low-poly fox sample should decode")
+            .to_rgba8();
+        let image = RgbaImage::new(
+            decoded.width() as usize,
+            decoded.height() as usize,
+            decoded.into_raw(),
+        )
+        .expect("decoded sample dimensions should match its pixels");
+
+        let settings = suggest_settings(&image);
+        assert_eq!(settings.gradient_mode, GradientMode::Off);
+        assert_eq!(settings.tracer, Tracer::Potrace);
+        assert!(settings.quantize_k >= 8);
     }
 
     #[test]
