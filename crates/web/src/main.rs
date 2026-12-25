@@ -1813,6 +1813,12 @@ fn App() -> impl IntoView {
             let _ = web_sys::CssStyleDeclaration::set_property(&style, "display", "none");
             return;
         }
+        // Measure the real, transformed image element. Rebuilding its bounds
+        // from the stage misses the object-fit letterboxing and zoom transform,
+        // which can leave the lens looking like an empty gray checkerboard.
+        let source_rect =
+            web_sys::Element::get_bounding_client_rect(source.unchecked_ref::<web_sys::Element>());
+        let source_rect = source_rect.unchecked_ref::<web_sys::DomRectReadOnly>();
         let natural_width = web_sys::HtmlImageElement::natural_width(&source) as f64;
         let natural_height = web_sys::HtmlImageElement::natural_height(&source) as f64;
         if natural_width <= 0.0 || natural_height <= 0.0 {
@@ -1822,12 +1828,16 @@ fn App() -> impl IntoView {
         if web_sys::HtmlImageElement::src(&lens_img_el) != url {
             web_sys::HtmlImageElement::set_src(&lens_img_el, &url);
         }
-        let zoom_value = zoom.get_untracked().parse::<f64>().unwrap_or(1.0);
-        let fit = (stage_width / natural_width).min(stage_height / natural_height);
-        let disp_w = (natural_width * fit * zoom_value).max(1.0);
-        let disp_h = (natural_height * fit * zoom_value).max(1.0);
-        let rel_x = ((x - (stage_width - disp_w) / 2.0) / disp_w).clamp(0.0, 1.0);
-        let rel_y = ((y - (stage_height - disp_h) / 2.0) / disp_h).clamp(0.0, 1.0);
+        let fit = (web_sys::DomRectReadOnly::width(source_rect) / natural_width)
+            .min(web_sys::DomRectReadOnly::height(source_rect) / natural_height);
+        let disp_w = (natural_width * fit).max(1.0);
+        let disp_h = (natural_height * fit).max(1.0);
+        let content_left = web_sys::DomRectReadOnly::left(source_rect)
+            + (web_sys::DomRectReadOnly::width(source_rect) - disp_w) / 2.0;
+        let content_top = web_sys::DomRectReadOnly::top(source_rect)
+            + (web_sys::DomRectReadOnly::height(source_rect) - disp_h) / 2.0;
+        let rel_x = ((client_x - content_left) / disp_w).clamp(0.0, 1.0);
+        let rel_y = ((client_y - content_top) / disp_h).clamp(0.0, 1.0);
         let mag_w = disp_w * 3.0;
         let mag_h = disp_h * 3.0;
         let lens_image_style =

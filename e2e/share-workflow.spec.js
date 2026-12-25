@@ -98,6 +98,10 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   await expect.poll(() => page.locator(".lens-img").evaluate((image) => image.complete && image.naturalWidth > 0)).toBe(true);
   const lensImageWidth = await page.locator(".lens-img").evaluate((image) => Number.parseFloat(getComputedStyle(image).width));
   expect(lensImageWidth).toBeGreaterThan(compareBox.width);
+  const lensCapture = PNG.sync.read(await page.locator("#lens").screenshot());
+  const lensCenter = (Math.floor(lensCapture.height / 2) * lensCapture.width + Math.floor(lensCapture.width / 2)) * 4;
+  const lensCenterColor = [...lensCapture.data.subarray(lensCenter, lensCenter + 3)];
+  expect(lensCenterColor).toEqual([39, 132, 208]);
 
   await page.locator("#previewSvg").click();
   const previewDialog = page.getByRole("dialog", { name: "SVG preview" });
