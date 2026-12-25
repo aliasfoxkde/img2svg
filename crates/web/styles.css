@@ -1954,6 +1954,10 @@ html:not(.dark) .drop small { color: #52525b; }
   width: 100%;
 }
 
+.downloads.hidden {
+  display: none;
+}
+
 .downloads > .export-row {
   width: 100%;
 }
