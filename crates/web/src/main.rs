@@ -859,6 +859,13 @@ fn App() -> impl IntoView {
     let qr_svg: RwSignal<Option<String>> = RwSignal::new(None);
     let qr_url: RwSignal<Option<String>> = RwSignal::new(None);
     let share_open = RwSignal::new(false);
+    let outside_share_listener = leptos::leptos_dom::helpers::window_event_listener(
+        leptos::ev::pointerdown,
+        move |event: web_sys::PointerEvent| {
+            close_share_if_outside(event.target(), share_open, qr_svg);
+        },
+    );
+    on_cleanup(move || outside_share_listener.remove());
     let vector_polish_enabled = RwSignal::new(false);
     let tracing = RwSignal::new(false);
     let svg_text: RwSignal<Option<String>> = RwSignal::new(None);
@@ -1936,7 +1943,7 @@ fn App() -> impl IntoView {
     );
 
     view! {
-        <div class="wrap" on:pointerdown=move |event: web_sys::PointerEvent| close_share_if_outside(event.target(), share_open, qr_svg)
+        <div class="wrap"
             on:keydown=move |event: web_sys::KeyboardEvent| if event.key() == "Escape" && share_open.get_untracked() && qr_svg.get_untracked().is_none() { event.prevent_default(); share_open.set(false); restore_share_focus(); }>
             <header class="hero">
                 <div class="hero-brand">
