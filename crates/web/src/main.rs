@@ -612,7 +612,7 @@ struct AppConfig {
 }
 
 fn d_config_version() -> u32 {
-    3
+    4
 }
 fn d_export_scale() -> u32 {
     1
@@ -676,7 +676,7 @@ fn parse_imported_config(json: &str) -> Result<AppConfig, String> {
         }
         if let Ok(settings) = serde_json::from_value::<Settings>(value) {
             return Ok(AppConfig {
-                version: 1,
+                version: d_config_version(),
                 settings: settings.clamped(),
                 post_smooth: 0,
                 post_simplify: 0,
@@ -784,10 +784,10 @@ fn App() -> impl IntoView {
         }
     });
     let saved_cfg = read_app_config().map(|mut config| {
-        if config.version < 3 {
+        if config.version < 4 {
             config.settings.simplify = 10;
             config.settings.min_area = 5;
-            config.version = 3;
+            config.version = 4;
             save_app_config(&config);
         }
         config
@@ -1210,7 +1210,7 @@ fn App() -> impl IntoView {
     };
 
     let read_config_tracked = move || AppConfig {
-        version: 1,
+        version: d_config_version(),
         settings: Settings {
             quantize_k: colors.get(),
             resolution: resolution.get().min(MAX_TRACE_RESOLUTION),
@@ -1886,6 +1886,8 @@ fn App() -> impl IntoView {
             "balanced" => (8u16, 700u32, 20u8, 10u8, 0u8),
             "detailed" => (18u16, 700u32, 10u8, 5u8, 1u8),
             "ultra" => (32u16, 1200u32, 5u8, 1u8, 2u8),
+            "black-white" => (2u16, 700u32, 20u8, 10u8, 0u8),
+            "greyscale" => (8u16, 700u32, 20u8, 10u8, 0u8),
             _ => (8u16, 700u32, 20u8, 10u8, 0u8),
         };
         colors.set(settings.0);
@@ -1893,6 +1895,10 @@ fn App() -> impl IntoView {
         smooth.set(settings.2);
         simplify.set(settings.3);
         cleanup.set(settings.4);
+        monochrome.set(matches!(name, "black-white" | "greyscale"));
+        if matches!(name, "black-white" | "greyscale") {
+            vivid.set(false);
+        }
         preset.set(name.to_string());
     };
 
@@ -2087,7 +2093,9 @@ fn App() -> impl IntoView {
                         <button class="preset" class:active=move || preset.get() == "balanced" on:click=move |_| set_preset("balanced")>"Balanced"</button>
                         <button class="preset" class:active=move || preset.get() == "detailed" on:click=move |_| set_preset("detailed")>"Detailed"</button>
                         <button class="preset" class:active=move || preset.get() == "ultra" on:click=move |_| set_preset("ultra")>"Ultra"</button>
-                        <button id="resetDefaults" class="preset" on:click=move |_| reset_defaults()>"Reset defaults"</button>
+                        <button class="preset" class:active=move || preset.get() == "black-white" on:click=move |_| set_preset("black-white")>"B&W"</button>
+                        <button class="preset" class:active=move || preset.get() == "greyscale" on:click=move |_| set_preset("greyscale")>"Greyscale"</button>
+                        <button id="resetDefaults" class="preset section-reset" on:click=move |_| reset_defaults()>"Reset defaults"</button>
                     </div>
                     <div class="controls">
                         <div class="control">
@@ -2112,7 +2120,7 @@ fn App() -> impl IntoView {
                             <div class="hint">"Soften noisy edges before tracing."</div>
                         </div>
                     </div>
-                    <details class="advanced">
+                    <details class="advanced" name="options-accordion">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>"Performance"</span></summary>
                         <div class="control">
                             <label for="simplify">"Remove tiny details " <span id="simplifyValue">{move || simplify.get()}</span></label>
@@ -2136,8 +2144,17 @@ fn App() -> impl IntoView {
                                 }/> "Remove redundant path segments"</label>
                             <div class="hint">"Removes only duplicate and exactly collinear path segments. It preserves curves, corners, fills, holes, and appearance. Enable it to reduce path count and SVG size when redundant points are present."</div>
                         </div>
+                        <button id="resetPerformanceDefaults" class="preset section-reset" type="button" on:click=move |_| {
+                            simplify.set(10);
+                            min_area.set(5);
+                            vector_polish_enabled.set(false);
+                            preset.set(String::new());
+                            refresh_edits();
+                        }>
+                            "Reset performance defaults"
+                        </button>
                     </details>
-                    <details class="advanced">
+                    <details class="advanced" name="options-accordion">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>"Pre-processing"</span></summary>
                         <p class="hint">"Adjust the image before it is quantized and traced."</p>
                         <div class="controls">
@@ -2170,7 +2187,7 @@ fn App() -> impl IntoView {
                             invert.set(false);
                         }>"Reset pre-processing"</button>
                     </details>
-                    <details class="advanced">
+                    <details class="advanced" name="options-accordion">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2Z"/></svg>"Color controls"</span></summary>
                         <label class="checkrow">
                             <input id="monochrome" type="checkbox" prop:checked=move || monochrome.get()
@@ -2228,7 +2245,7 @@ fn App() -> impl IntoView {
                             quantizer.set("histogram".to_string());
                         }>"Reset color controls"</button>
                     </details>
-                    <details class="advanced">
+                    <details class="advanced" name="options-accordion">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0Z"/></svg>"Gradient controls"</span></summary>
                         <div class="control" style="margin-top:10px">
                             <label for="gradientMode">"Gradient mode"</label>
@@ -2616,7 +2633,7 @@ fn App() -> impl IntoView {
                             </div>
                         </section>
                     </div>
-                    <details class="advanced line-polish">
+                    <details class="advanced line-polish" name="options-accordion">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/></svg>"Line polish"</span></summary>
                         <p class="hint">"Adjust line connections, stroke weight, and Potrace corner handling. Changes apply to the next trace."</p>
                         <div class="controls">
@@ -2676,7 +2693,7 @@ fn App() -> impl IntoView {
                             turnpolicy.set(4);
                         }>"Reset line polish"</button>
                     </details>
-                    <details class="advanced">
+                    <details class="advanced" name="options-accordion">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="8" cy="6" r="2" fill="#0d101b"/><circle cx="16" cy="12" r="2" fill="#0d101b"/><circle cx="10" cy="18" r="2" fill="#0d101b"/></svg>"Post-processing"</span></summary>
                         <p class="hint">"Clean the traced paths and adjust colors. Edits are included in every export."</p>
                         <div class="controls">
@@ -2745,7 +2762,7 @@ fn App() -> impl IntoView {
                             refresh_edits();
                         }>"Reset post-processing"</button>
                     </details>
-                    <details class="advanced">
+                    <details class="advanced" name="options-accordion">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>{move || { let n = layers.get().len(); if n == 0 { "Color layers".to_string() } else { format!("Color layers ({n})") } }}</span></summary>
                         <p class="hint">"One row per flat fill or gradient stop. Recolor, hide, merge, or remove any layer — edits apply live to gradients too."</p>
                         <div class="history-list layer-list">

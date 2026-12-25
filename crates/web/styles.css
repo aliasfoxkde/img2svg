@@ -1689,11 +1689,15 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #a8a29e; backgroun
 }
 
 .vector-polish-control label {
+  display: flex;
   justify-content: flex-start;
   align-items: center;
+  width: 100%;
   gap: 8px;
-  margin-bottom: 6px;
+  margin: 0 0 8px;
+  font-size: 13px;
   line-height: 1.35;
+  cursor: pointer;
 }
 
 .vector-polish-control input[type="checkbox"] {
@@ -1709,8 +1713,13 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #a8a29e; backgroun
   line-height: 1.45;
 }
 
-.line-polish > .section-reset {
-  margin-top: 14px;
+.section-reset {
+  display: block;
+  margin: 14px 0 0 auto;
+}
+
+.preset-row > .section-reset {
+  margin-top: 0;
 }
 
 /* Bubbly, tactile buttons with interactive hover glow */

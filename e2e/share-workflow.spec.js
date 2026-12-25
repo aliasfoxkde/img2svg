@@ -22,7 +22,7 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.addInitScript(() => {
     localStorage.setItem("img2svg-config", JSON.stringify({
-      version: 2,
+      version: 3,
       settings: { simplify: 1, min_area: 0 },
     }));
   });
@@ -73,6 +73,26 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   const redundantBox = await page.locator("#vectorPolish").boundingBox();
   expect(redundantBox?.width).toBeGreaterThanOrEqual(15);
   expect(redundantBox?.width).toBeLessThanOrEqual(18);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("img2svg-config")).version)).toBe(4);
+  await page.getByText("Pre-processing", { exact: true }).click();
+  await expect(page.locator("#preContrast")).toBeVisible();
+  await expect(page.locator("#simplify")).toBeHidden();
+  await page.getByText("Performance", { exact: true }).click();
+  await page.locator("#simplify").press("Home");
+  await page.locator("#minArea").press("Home");
+  await page.locator("#vectorPolish").check();
+  await page.locator("#resetPerformanceDefaults").click();
+  await expect(page.locator("#simplify")).toHaveValue("10");
+  await expect(page.locator("#minArea")).toHaveValue("5");
+  await expect(page.locator("#vectorPolish")).not.toBeChecked();
+  await page.getByRole("button", { name: "B&W" }).click();
+  await expect(page.locator("#monochrome")).toBeChecked();
+  await expect(page.locator("#colors")).toHaveValue("2");
+  await page.getByRole("button", { name: "Greyscale" }).click();
+  await expect(page.locator("#monochrome")).toBeChecked();
+  await expect(page.locator("#colors")).toHaveValue("8");
+  await page.getByRole("button", { name: "Balanced" }).click();
+  await expect(page.locator("#monochrome")).not.toBeChecked();
   await page.locator("#resolution").press("Home");
   await page.locator("#colors").press("Home");
   await page.locator("#trace").click();
