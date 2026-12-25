@@ -138,29 +138,26 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
 
   await page.getByRole("button", { name: "Copy SVG" }).click();
   await expect(page.getByRole("status")).toContainText("SVG copied");
+  await expect(page.locator("#shareActions")).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^<svg\b/);
 
-  await trigger.click();
   await page.getByRole("button", { name: "Copy CSS" }).click();
   await expect(page.getByRole("status")).toContainText("CSS copied");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
     "data:image/svg+xml;base64,",
   );
 
-  await trigger.click();
   await page.getByRole("button", { name: "Copy HTML" }).click();
   await expect(page.getByRole("status")).toContainText("HTML copied");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
     "<!doctype html>",
   );
 
-  await trigger.click();
   await page.getByRole("button", { name: "Copy FireCraft Link" }).click();
   await expect(page.getByRole("status")).toContainText("FireCraft link copied");
   const directURL = await page.evaluate(() => navigator.clipboard.readText());
   expect(directURL).toMatch(/^https:\/\/aliasfoxkde\.github\.io\/FireCraft\/app\/#import-svg-b64=/);
 
-  await trigger.click();
   const qrButton = page.getByRole("button", { name: "QR Code" });
   await expect(qrButton).toBeEnabled();
   await qrButton.click();
