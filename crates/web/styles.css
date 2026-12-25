@@ -637,10 +637,21 @@ input[type=range]:disabled {
   background-repeat: no-repeat;
   pointer-events: none;
   display: none;
+  overflow: hidden;
+}
+
+.lens-img {
+  position: absolute;
+  display: block;
+  max-width: none;
+  max-height: none;
+  object-fit: fill;
+  pointer-events: none;
 }
 
 .lens-label {
   position: absolute;
+  z-index: 1;
   left: 0;
   bottom: 0;
   background: #0c0a0acc;
@@ -1677,6 +1688,27 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #a8a29e; backgroun
   margin: 0;
 }
 
+.vector-polish-control label {
+  justify-content: flex-start;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  line-height: 1.35;
+}
+
+.vector-polish-control input[type="checkbox"] {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #f59e0b;
+}
+
+.vector-polish-control .hint {
+  margin: 0 0 0 24px;
+  line-height: 1.45;
+}
+
 .line-polish > .section-reset {
   margin-top: 14px;
 }
@@ -1825,6 +1857,7 @@ html:not(.dark) .export-scale select { background: #fff; border-color: #0000001a
 html:not(.dark) .status-ok { color: #166534; }
 html:not(.dark) .status-err { color: #991b1b; }
 html:not(.dark) .status-info { color: #7c2d12; }
+html:not(.dark) .estimate { color: #57534e; }
 
 .hero h1,
 .card-head h2,
@@ -1915,19 +1948,6 @@ html:not(.dark) .drop small { color: #52525b; }
   display: inline-block;
 }
 
-.share-row {
-  margin-top: 8px;
-  gap: 8px;
-}
-
-.share-row .preset {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  padding: 6px 11px;
-}
-
 /* Keep export controls aligned with the full card width. */
 .downloads {
   align-items: stretch;
@@ -1940,9 +1960,13 @@ html:not(.dark) .drop small { color: #52525b; }
 
 .other-exports .export-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
   width: 100%;
   gap: 8px;
+}
+
+.other-exports > h3 {
+  text-align: center;
 }
 
 .other-exports .export-row > .btn {
@@ -1950,8 +1974,106 @@ html:not(.dark) .drop small { color: #52525b; }
 }
 
 .other-exports .export-scale {
-  width: 100%;
-  justify-content: flex-end;
+  width: fit-content;
+  max-width: 100%;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin: 0 auto 12px;
+}
+
+.share-disclosure {
+  position: relative;
+  z-index: 20;
+}
+
+.share-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+  display: grid;
+  gap: 12px;
+  width: min(360px, calc(100vw - 32px));
+  max-height: min(70vh, 440px);
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid #ffffff24;
+  border-radius: 14px;
+  background: #171923;
+  color: #e2e4f0;
+  box-shadow: 0 18px 44px #00000070, inset 0 1px 0 #ffffff12;
+}
+
+.share-menu-group {
+  display: grid;
+  gap: 7px;
+}
+
+.share-menu-items {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.share-menu .share-group-heading {
+  margin: 0;
+  color: #aeb6c8;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.share-menu .preset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 7px 9px;
+  text-align: left;
+  white-space: normal;
+}
+
+.share-menu .btn-icon {
+  flex: none;
+}
+
+html:not(.dark) .share-menu {
+  border-color: #0000001c;
+  background: #ffffff;
+  color: #292524;
+  box-shadow: 0 18px 44px #00000024, inset 0 1px 0 #ffffff;
+}
+
+html:not(.dark) .share-menu .share-group-heading {
+  color: #57534e;
+}
+
+/* Keep transparent artwork on the same checkerboard in the canvas, lens, and modal. */
+.result,
+.preview-modal-body.bg-checker,
+.lens {
+  background-color: #cbd5e1;
+  background-image:
+    linear-gradient(45deg, #94a3b8 25%, transparent 25%),
+    linear-gradient(-45deg, #94a3b8 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #94a3b8 75%),
+    linear-gradient(-45deg, transparent 75%, #94a3b8 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+
+html:not(.dark) .result,
+html:not(.dark) .preview-modal-body.bg-checker,
+html:not(.dark) .lens {
+  background-color: #f1f5f9;
+  background-image:
+    linear-gradient(45deg, #cbd5e1 25%, transparent 25%),
+    linear-gradient(-45deg, #cbd5e1 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #cbd5e1 75%),
+    linear-gradient(-45deg, transparent 75%, #cbd5e1 75%);
 }
 
 .firecraft-btn {
@@ -1973,19 +2095,6 @@ html:not(.dark) .firecraft-logo-icon {
   object-fit: contain;
   flex: none;
   display: inline-block;
-}
-
-.share-row {
-  margin-top: 8px;
-  gap: 8px;
-}
-
-.share-row .preset {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  padding: 6px 11px;
 }
 
 .firecraft-btn {

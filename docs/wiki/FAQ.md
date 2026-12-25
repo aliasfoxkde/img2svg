@@ -6,13 +6,11 @@ No. The browser app decodes, traces, previews, and exports locally. History and
 settings stay in your browser (IndexedDB and `localStorage`). The local
 dashboard runs on localhost. There are no analytics uploads of image content.
 
-## Why does selecting wasm-vips reload the page?
+## Why does selecting wasm-vips reload the legacy app?
 
-wasm-vips uses threads and `SharedArrayBuffer`, which browsers only expose to
-cross-origin-isolated pages. Static hosts such as GitHub Pages cannot send the
-required `Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy` headers,
-so the service worker adds them. The first selection reloads once after the
-worker installs; after that the page is isolated.
+This applies only to the separate legacy Node app under `site/`. wasm-vips uses
+threads and `SharedArrayBuffer`, which require cross-origin isolation. The Rust
+Pages app does not include the wasm-vips engine.
 
 ## Why do Sharp and wasm-vips produce slightly different output?
 
@@ -35,8 +33,10 @@ offered at 1x, 2x, 4x, or 8x, subject to a 64-megapixel safety limit.
 
 ## Does it work offline?
 
-Yes, after one successful load: the PWA service worker caches the app, export
-libraries, and samples. The wasm-vips binary is cached on first use.
+Yes, after one successful online load. The Rust app's service worker caches the
+app shell and WASM assets, then caches same-origin files as they are requested.
+Previously requested samples remain available offline; files you choose from
+your device continue to be processed locally.
 
 ## Why does a fully transparent image fail?
 

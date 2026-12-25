@@ -49,6 +49,9 @@ fn d_smoothing() -> u8 {
 fn d_simplify() -> u8 {
     10
 }
+fn d_min_area() -> u32 {
+    5
+}
 fn d_alphamax() -> f64 {
     1.0
 }
@@ -92,7 +95,7 @@ pub struct Settings {
     #[serde(default)]
     pub line_thickness: i8,
     /// Drop traced subpaths smaller than this many square pixels.
-    #[serde(default)]
+    #[serde(default = "d_min_area")]
     pub min_area: u32,
     /// Coordinate rounding: 0 keeps the default, 1 rounds to 0.1 px, 2 to 1 px.
     #[serde(default)]
@@ -235,6 +238,7 @@ mod tests {
         assert_eq!(settings.turnpolicy, 4);
         assert_eq!(settings.quantizer, Quantizer::Histogram);
         assert_eq!(settings.simplify, 10);
+        assert_eq!(settings.min_area, 5);
         assert!(!settings.invert);
     }
 
@@ -282,6 +286,8 @@ mod tests {
         assert_eq!(parsed.quantize_k, 6);
         assert_eq!(parsed.seam_overlap, 0);
         assert_eq!(parsed.alphamax, 1.0);
+        assert_eq!(parsed.simplify, 10);
+        assert_eq!(parsed.min_area, 5);
         assert_eq!(parsed.turnpolicy, 4);
         assert_eq!(parsed.quantizer, Quantizer::Histogram);
         assert!(!parsed.invert);

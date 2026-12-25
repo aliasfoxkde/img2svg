@@ -612,7 +612,7 @@ struct AppConfig {
 }
 
 fn d_config_version() -> u32 {
-    2
+    3
 }
 fn d_export_scale() -> u32 {
     1
@@ -777,10 +777,10 @@ fn App() -> impl IntoView {
         }
     });
     let saved_cfg = read_app_config().map(|mut config| {
-        if config.version < 2 {
+        if config.version < 3 {
             config.settings.simplify = 10;
             config.settings.min_area = 5;
-            config.version = 2;
+            config.version = 3;
             save_app_config(&config);
         }
         config
@@ -863,7 +863,6 @@ fn App() -> impl IntoView {
     let preview_url: RwSignal<Option<String>> = RwSignal::new(None);
     let preview_modal_open = RwSignal::new(false);
     let editor_open = RwSignal::new(false);
-    let lens_is_before = RwSignal::new(false);
     let dragging_compare = RwSignal::new(false);
     let preview_modal_bg = RwSignal::new(
         saved_cfg
@@ -925,7 +924,8 @@ fn App() -> impl IntoView {
     let before_clip_ref = NodeRef::<html::Div>::new();
     let compare_line_ref = NodeRef::<html::Div>::new();
     let lens_ref = NodeRef::<html::Div>::new();
-    let lens_img_ref = NodeRef::<html::Div>::new();
+    let lens_img_ref = NodeRef::<html::Img>::new();
+    let before_image_ref = NodeRef::<html::Img>::new();
     let after_image_ref = NodeRef::<html::Img>::new();
 
     let update_compare = move |value: f64| {
@@ -1731,20 +1731,24 @@ fn App() -> impl IntoView {
             }
             return;
         }
-        let (Some(stage_el), Some(shell_el), Some(lens_el), Some(lens_img_el), Some(after)) = (
+        let (
+            Some(stage_el),
+            Some(shell_el),
+            Some(lens_el),
+            Some(lens_img_el),
+            Some(before),
+            Some(after),
+        ) = (
             compare_ref.get(),
             preview_shell_ref.get(),
             lens_ref.get(),
             lens_img_ref.get(),
+            before_image_ref.get(),
             after_image_ref.get(),
-        ) else {
+        )
+        else {
             return;
         };
-        let natural_width = web_sys::HtmlImageElement::natural_width(&after) as f64;
-        let natural_height = web_sys::HtmlImageElement::natural_height(&after) as f64;
-        if natural_width <= 0.0 || natural_height <= 0.0 {
-            return;
-        }
         let stage = web_sys::Element::get_bounding_client_rect(
             stage_el.unchecked_ref::<web_sys::Element>(),
         );
@@ -1792,44 +1796,49 @@ fn App() -> impl IntoView {
             &format!("{}px", shell_y - lens_height / 2.0),
         );
 
+        let is_before = (x / stage_width) < (compare_value.get_untracked() as f64 / 100.0);
+        let (source, url) = if is_before {
+            (before, original_url.get_untracked().unwrap_or_default())
+        } else {
+            (after, preview_url.get_untracked().unwrap_or_default())
+        };
+        if url.is_empty() {
+            let _ = web_sys::CssStyleDeclaration::set_property(&style, "display", "none");
+            return;
+        }
+        let natural_width = web_sys::HtmlImageElement::natural_width(&source) as f64;
+        let natural_height = web_sys::HtmlImageElement::natural_height(&source) as f64;
+        if natural_width <= 0.0 || natural_height <= 0.0 {
+            let _ = web_sys::CssStyleDeclaration::set_property(&style, "display", "none");
+            return;
+        }
+        if web_sys::HtmlImageElement::src(&lens_img_el) != url {
+            web_sys::HtmlImageElement::set_src(&lens_img_el, &url);
+        }
         let zoom_value = zoom.get_untracked().parse::<f64>().unwrap_or(1.0);
         let fit = (stage_width / natural_width).min(stage_height / natural_height);
         let disp_w = (natural_width * fit * zoom_value).max(1.0);
         let disp_h = (natural_height * fit * zoom_value).max(1.0);
-        let rel_x = (x - (stage_width - disp_w) / 2.0) / disp_w;
-        let rel_y = (y - (stage_height - disp_h) / 2.0) / disp_h;
-        let mag = 3.0;
-        let mag_w = disp_w * mag;
-        let mag_h = disp_h * mag;
-
-        let is_before = (x / stage_width) < (compare_value.get_untracked() as f64 / 100.0);
-        lens_is_before.set(is_before);
-        let url = if is_before {
-            original_url.get_untracked().unwrap_or_default()
-        } else {
-            preview_url.get_untracked().unwrap_or_default()
-        };
-        let img_style =
+        let rel_x = ((x - (stage_width - disp_w) / 2.0) / disp_w).clamp(0.0, 1.0);
+        let rel_y = ((y - (stage_height - disp_h) / 2.0) / disp_h).clamp(0.0, 1.0);
+        let mag_w = disp_w * 3.0;
+        let mag_h = disp_h * 3.0;
+        let lens_image_style =
             web_sys::HtmlElement::style(lens_img_el.unchecked_ref::<web_sys::HtmlElement>());
-        let _ = web_sys::CssStyleDeclaration::set_property(
-            &img_style,
-            "background-image",
-            &format!("url(\"{url}\")"),
-        );
-        let _ = web_sys::CssStyleDeclaration::set_property(
-            &img_style,
-            "background-size",
-            &format!("{mag_w:.1}px {mag_h:.1}px"),
-        );
-        let _ = web_sys::CssStyleDeclaration::set_property(
-            &img_style,
-            "background-position",
-            &format!(
-                "{:.1}px {:.1}px",
-                lens_width / 2.0 - rel_x * mag_w,
-                lens_height / 2.0 - rel_y * mag_h
+        for (property, value) in [
+            ("width", format!("{mag_w:.1}px")),
+            ("height", format!("{mag_h:.1}px")),
+            (
+                "left",
+                format!("{:.1}px", (lens_width - 4.0) / 2.0 - rel_x * mag_w),
             ),
-        );
+            (
+                "top",
+                format!("{:.1}px", (lens_height - 4.0) / 2.0 - rel_y * mag_h),
+            ),
+        ] {
+            let _ = web_sys::CssStyleDeclaration::set_property(&lens_image_style, property, &value);
+        }
     };
 
     let hide_lens = move |_event: web_sys::PointerEvent| {
@@ -2360,7 +2369,7 @@ fn App() -> impl IntoView {
                                     }
                                 }/>
                             <div id="beforeClip" class="before-clip" node_ref=before_clip_ref>
-                                <img id="beforeImage" src=move || original_url.get().unwrap_or_else(|| PLACEHOLDER.to_string()) alt="Original image"/>
+                                <img id="beforeImage" node_ref=before_image_ref src=move || original_url.get().unwrap_or_else(|| PLACEHOLDER.to_string()) alt="Original image"/>
                             </div>
                             <div id="compareLine" class="compare-line" node_ref=compare_line_ref>
                                 <span class="compare-handle">"↔"</span>
@@ -2387,10 +2396,9 @@ fn App() -> impl IntoView {
                                 }/>
                         </div>
                     </div>
-                    <div id="lens" class="lens" node_ref=lens_ref>
-                        <div class="lens-img" node_ref=lens_img_ref></div>
-                        <span class="lens-crosshair" aria-hidden="true"></span>
-                        <span class="lens-label">{move || if lens_is_before.get() { "3x before" } else { "3x vector" }}</span>
+                    <div id="lens" class="lens" aria-hidden="true" node_ref=lens_ref>
+                        <img class="lens-img" node_ref=lens_img_ref alt=""/>
+                        <span class="lens-label">"3× zoom preview"</span>
                     </div>
                     <div id="downloads" class="downloads" class:hidden=move || !downloads_visible.get()>
                         <div class="export-row">
@@ -2407,16 +2415,19 @@ fn App() -> impl IntoView {
                             </button>
                             <button class="btn" on:click=move |_| download("svgz")>"SVGZ"</button>
                             <button class="btn" on:click=move |_| download("zip")>"ZIP"</button>
-                        <div id="shareDisclosure" class="share-section share-disclosure">
-                            <button id="shareTrigger" class="btn share-trigger" type="button"
+                        <div id="shareDisclosure" class="share-section share-disclosure"
+                            on:pointerdown=|event: web_sys::PointerEvent| event.stop_propagation()>
+                            <button id="shareTrigger" class="btn share-trigger" class:active=move || share_open.get() type="button"
                                 aria-expanded=move || share_open.get().to_string()
                                 aria-controls="shareActions"
                                 on:click=move |_| share_open.update(|open| *open = !*open)>
                                 "Share"
                             </button>
-                            <div id="shareActions" class="export-row share-row" class:hidden=move || !share_open.get()
+                            <div id="shareActions" class="share-menu" role="group" aria-label="Share actions" class:hidden=move || !share_open.get()
                                 on:click=|event: web_sys::MouseEvent| event.stop_propagation()>
+                                <div class="share-menu-group">
                                 <span class="share-group-heading share-copy-heading">"Copy"</span>
+                                <div class="share-menu-items">
                                 <button class="preset" type="button" on:click=move |_| {
                                     let Some(svg) = svg_text.get_untracked() else {
                                         return;
@@ -2452,7 +2463,11 @@ fn App() -> impl IntoView {
                                     <svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
                                     "Copy FireCraft Link"
                                 </button>
+                                </div>
+                                </div>
+                                <div class="share-menu-group">
                                 <span class="share-group-heading share-share-heading">"Share"</span>
+                                <div class="share-menu-items">
                                 <button id="qrTrigger" class="preset" type="button"
                                     disabled=move || svg_text.get().as_ref().map(|svg| {
                                         let name = output_svg_name(&source_name.get());
@@ -2471,7 +2486,11 @@ fn App() -> impl IntoView {
                                 }>
                                     "QR Code"
                                 </button>
+                                </div>
+                                </div>
+                                <div class="share-menu-group">
                                 <span class="share-group-heading share-firecraft-heading">"FireCraft"</span>
+                                <div class="share-menu-items">
                                 <button id="shareDevice" class="preset" type="button" on:click=move |_| {
                                     let Some(svg) = svg_text.get_untracked() else { return; };
                                     let name = output_svg_name(&source_name.get_untracked());
@@ -2483,6 +2502,8 @@ fn App() -> impl IntoView {
                                     <svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
                                     "Share via Device"
                                 </button>
+                                </div>
+                                </div>
                             </div>
                         </div>
                         </div>

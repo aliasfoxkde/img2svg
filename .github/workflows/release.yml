@@ -57,11 +57,17 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            immutable=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" --jq '.immutable')
+            if [ "$immutable" = "true" ]; then
+              echo "Release ${RELEASE_TAG} is immutable; GitHub Pages builds its version archive directly from the tag."
+              exit 0
+            fi
             echo "Updating existing release $RELEASE_TAG"
           else
-            gh release create "$RELEASE_TAG" --generate-notes --verify-tag
+            gh release create "$RELEASE_TAG" --draft --generate-notes --verify-tag
           fi
           gh release upload "$RELEASE_TAG" \
             "img2svg-web-${RELEASE_TAG}.zip" \
             "img2svg-web-${RELEASE_TAG}.zip.sha256" \
             --clobber
+          gh release edit "$RELEASE_TAG" --draft=false

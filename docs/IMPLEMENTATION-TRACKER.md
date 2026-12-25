@@ -2,26 +2,34 @@
 
 Last updated: 2026-12-25
 Branch: `main`
-Published base: `a40a8b30b100f23a953cf4861667e304fbd679fc`
+Published base: `ead2a664173edf71bbdfeffda5b9eccf9ba04517`
 
 This file is the live checklist for the current cleanup and UI work. A checked item has evidence recorded here. Unchecked work remains open; do not infer completion from a code change alone.
 
-## Current UI fix pass
+## Current audit checklist
 
-- [x] Publish a Pages release archive for every release ZIP asset and populate a version selector from the generated version manifest. Live manifest currently lists `v0.4.0` at `https://aliasfoxkde.github.io/img2svg/releases/v0.4.0/`.
-- [x] Bind preview zoom directly to reactive state and apply the zoom class to the compare canvas. Fit returns to 100%.
-- [x] Style Fit with the same 32px pill control, border, hover motion, and light/dark states as adjacent zoom controls; show its selected state consistently.
-- [x] Give the compare canvas full width so absolutely positioned images have a real layout box.
-- [x] Keep Share actions open while their controls run; outside click and Escape close the disclosure.
-- [x] Make other export format buttons fill the available card width with a compact responsive grid.
-- [x] Move “Remove redundant path segments” into Performance. It removes duplicate and exactly collinear segments only; curved segments, corners, fills, and holes remain protected.
-- [x] Clarify Performance descriptions. “Remove tiny details” defaults to 10; “Remove specks” defaults to `< 5 px²` and refreshes the SVG used by exports.
-- [x] Migrate existing version-1 local settings to version 2 and reset only those two defaults to 10 and 5. Other saved preferences are preserved.
-- [x] Improve Line polish spacing: consistent summary height, explanatory copy spacing, responsive control columns, aligned labels/sliders, and reset-button spacing.
-- [x] Remove the edit canvas border and shadow; add transparent/checker, light, dark, and custom background choices.
-- [x] Replace gradient heading text with a solid accent color.
-- [x] GitHub Actions built the CSR/WASM app and deployed commit `a40a8b30b100f23a953cf4861667e304fbd679fc`; run [51735972193](https://github.com/aliasfoxkde/img2svg/actions/runs/51735972193) succeeded.
-- [ ] Run browser E2E against the current app; hosted build and direct URL checks passed, but browser automation has not been run.
+- [ ] Restore Share as an anchored popup menu with working outside-click, Escape, copy, QR, and device-share actions.
+- [ ] Show the hover magnifier as a real 3× image preview, with a label that says “3× zoom preview.”
+- [ ] Match the SVG preview popup checkerboard to the small preview canvas.
+- [ ] Make Fit match adjacent zoom controls and verify zoom, Fit, and scale selection in a browser.
+- [ ] Enforce Performance defaults of 10 and `< 5 px²` for fresh settings, imported sample settings, and existing version-2 browser settings.
+- [ ] Keep the redundant-path checkbox at 16px and align its label and description.
+- [ ] Center the export scale controls below “Other export formats” and verify every listed format is supported by the Rust exporter.
+- [ ] Keep current app and release builds distinct: current `v0.5.0`, archived `v0.4.0` and earlier tags.
+- [ ] Add working PWA/offline support to the Rust CSR app and validate it in Chromium.
+- [ ] Build each published tag directly from Git for its unique Pages URL; old GitHub releases are immutable and cannot accept backfilled ZIP assets.
+- [ ] Pass CI and browser E2E for this exact source, publish tag `v0.5.0`, then verify every live version URL and the selector.
+- [ ] Audit the Cloudflare mirror; it returns HTTP 200 but currently serves the app fallback for `versions.json`.
+
+## Repository audit
+
+- [x] No open pull requests.
+- [x] The only non-main branch was already an ancestor of `main`; removed the merged local and remote branch.
+- [x] Reviewed failed release backfills: GitHub rejected uploads because releases `v0.1.0`–`v0.3.0` are immutable. Pages will build from tags instead.
+- [ ] Run Rust core/server/CLI/MCP tests and warnings-denied Clippy on the final source.
+- [ ] Add HTTP route integration tests and an end-to-end MCP stdio protocol test.
+- [ ] Configure the requested `main` ruleset after publishing the direct-push release work.
+- [ ] Complete the remaining topology, visual-corpus, memory-limit, and stage-performance checks listed below.
 
 ## Already published
 

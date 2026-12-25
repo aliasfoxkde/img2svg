@@ -2,7 +2,7 @@
 
 ## Use the hosted app
 
-Open [img2svg-aliasfoxkde.pages.dev](https://img2svg-aliasfoxkde.pages.dev/),
+Open [img2svg on GitHub Pages](https://aliasfoxkde.github.io/img2svg/),
 drop in an image or load a sample, pick a preset, and trace. Conversion happens
 in the browser; nothing is uploaded.
 
@@ -15,9 +15,12 @@ npm ci
 npm start
 ```
 
-Open <http://localhost:3000>. The dashboard serves the full-quality converter
+Open <http://localhost:3000>. This runs the legacy Node dashboard and serves the full-quality converter
 (Sharp by default) plus exports in every supported format, with an optional
 wasm-vips engine for comparison.
+
+To run the deployed Rust/WASM app locally, use `trunk serve` from `crates/web`
+or build `crates/web/dist` with `scripts/build-web.sh` and serve that directory.
 
 ## Build the browser apps
 

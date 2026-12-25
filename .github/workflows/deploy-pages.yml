@@ -43,21 +43,27 @@ jobs:
           sudo mv /tmp/trunk /usr/local/bin/
       - name: Build CSR app
         working-directory: crates/web
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
         run: trunk build --release --public-url ./
-      - name: Publish versioned release builds
+      - name: Build versioned release archives from tags
         env:
           GH_TOKEN: ${{ github.token }}
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
         run: |
           mkdir -p crates/web/dist/releases
           # The jq expression is single-quoted intentionally; GitHub expressions are not used here.
           # shellcheck disable=SC2016
-          tags=$(gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate --jq '.[] | . as $release | select($release.draft == false and $release.prerelease == false) | select(any($release.assets[]; .name == ("img2svg-web-" + $release.tag_name + ".zip"))) | $release.tag_name')
+          tags=$(gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')
           versions='[]'
           while IFS= read -r tag; do
             [ -n "$tag" ] || continue
-            archive="/tmp/img2svg-web-${tag}.zip"
-            gh release download "$tag" --pattern "img2svg-web-${tag}.zip" --dir /tmp
-            unzip -q -o "$archive" -d "crates/web/dist/releases/${tag}"
+            version_root="${RUNNER_TEMP}/img2svg-release-${tag}"
+            git worktree add --quiet --detach "$version_root" "$tag"
+            (cd "$version_root/crates/web" && trunk build --release --public-url ./)
+            mkdir -p "crates/web/dist/releases/${tag}"
+            cp -a "$version_root/crates/web/dist/." "crates/web/dist/releases/${tag}/"
+            git worktree remove --force "$version_root"
             versions=$(jq --arg tag "$tag" --arg url "https://aliasfoxkde.github.io/img2svg/releases/${tag}/" '. + [{"tag":$tag,"url":$url}]' <<< "$versions")
           done <<< "$tags"
           jq -n --arg current "${GITHUB_SHA}" --argjson releases "$versions" '{current:$current,releases:$releases}' > crates/web/dist/versions.json

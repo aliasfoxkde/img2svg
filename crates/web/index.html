@@ -91,5 +91,10 @@ self.onmessage = async (event) => {
       window.__traceWorkerUrl = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
     }
   </script>
+  <script>
+    if ("serviceWorker" in navigator && location.protocol !== "file:") {
+      navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
+    }
+  </script>
 </body>
 </html>

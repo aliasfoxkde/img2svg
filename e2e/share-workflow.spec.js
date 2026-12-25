@@ -20,7 +20,14 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
     }
   });
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.addInitScript(() => {
+    localStorage.setItem("img2svg-config", JSON.stringify({
+      version: 2,
+      settings: { simplify: 1, min_area: 0 },
+    }));
+  });
   await page.goto("/");
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller));
 
   await page.evaluate(async () => {
     const canvas = document.createElement("canvas");
@@ -60,15 +67,59 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   await expect(page.getByText("Performance", { exact: true })).toBeVisible();
   await expect(page.locator("#simplify")).toBeHidden();
   await expect(page.locator("#simplify")).toHaveValue("10");
+  await expect(page.locator("#minArea")).toHaveValue("5");
+  await page.getByText("Performance", { exact: true }).click();
+  await expect(page.locator("#simplify")).toBeVisible();
+  const redundantBox = await page.locator("#vectorPolish").boundingBox();
+  expect(redundantBox?.width).toBeGreaterThanOrEqual(15);
+  expect(redundantBox?.width).toBeLessThanOrEqual(18);
   await page.locator("#resolution").press("Home");
   await page.locator("#colors").press("Home");
   await page.locator("#trace").click();
   await expect(page.locator("#downloads")).toBeVisible({ timeout: 120_000 });
 
+  await page.locator(".toolbar-select").selectOption("3");
+  await expect(page.locator("#compare")).toHaveClass(/zoomed/);
+  await page.locator(".toolbar-fit-btn").click();
+  await expect(page.locator("#compare")).not.toHaveClass(/zoomed/);
+
+  const formatsHeading = await page.locator(".other-exports > h3").boundingBox();
+  const scaleControls = await page.locator(".other-exports .export-scale").boundingBox();
+  expect(formatsHeading).not.toBeNull();
+  expect(scaleControls).not.toBeNull();
+  expect(Math.abs((formatsHeading.x + formatsHeading.width / 2) - (scaleControls.x + scaleControls.width / 2))).toBeLessThan(2);
+  await expect(page.locator(".other-exports .export-tile")).toHaveCount(10);
+
+  const compareBox = await page.locator("#compare").boundingBox();
+  expect(compareBox).not.toBeNull();
+  await page.mouse.move(compareBox.x + compareBox.width * 0.75, compareBox.y + compareBox.height * 0.7);
+  await expect(page.locator("#lens")).toBeVisible();
+  await expect(page.locator(".lens-label")).toHaveText("3× zoom preview");
+  await expect.poll(() => page.locator(".lens-img").evaluate((image) => image.complete && image.naturalWidth > 0)).toBe(true);
+  const lensImageWidth = await page.locator(".lens-img").evaluate((image) => Number.parseFloat(getComputedStyle(image).width));
+  expect(lensImageWidth).toBeGreaterThan(compareBox.width);
+
+  await page.locator("#previewSvg").click();
+  const previewDialog = page.getByRole("dialog", { name: "SVG preview" });
+  await expect(previewDialog).toBeVisible();
+  const previewBackgrounds = await page.evaluate(() => {
+    const canvas = getComputedStyle(document.querySelector("#result"));
+    const modal = getComputedStyle(document.querySelector(".preview-modal-body"));
+    return [canvas.backgroundColor, canvas.backgroundImage, modal.backgroundColor, modal.backgroundImage];
+  });
+  expect(previewBackgrounds[0]).toBe(previewBackgrounds[2]);
+  expect(previewBackgrounds[1]).toBe(previewBackgrounds[3]);
+  await page.getByRole("button", { name: "Close preview" }).click();
+
   const disclosure = page.locator("#shareDisclosure");
   const trigger = disclosure.locator(":scope > #shareTrigger");
   await trigger.click();
   await expect(page.getByRole("button", { name: "Copy SVG" })).toBeVisible();
+  const popupBox = await page.locator("#shareActions").boundingBox();
+  const triggerBox = await trigger.boundingBox();
+  expect(popupBox).not.toBeNull();
+  expect(triggerBox).not.toBeNull();
+  expect(popupBox.y).toBeGreaterThanOrEqual(triggerBox.y + triggerBox.height);
   await page.screenshot({ path: testInfo.outputPath("share-desktop.png"), fullPage: true });
 
   const accessibility = await new AxeBuilder({ page })
@@ -147,6 +198,11 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   expect(createHash("sha256").update(downloadedSource).digest("hex")).toBe(
     createHash("sha256").update(await readFile(sample)).digest("hex"),
   );
+
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "img2svg" })).toBeVisible();
+  await context.setOffline(false);
 
   const largeImage = new PNG({ width: 1400, height: 900 });
   for (let y = 0; y < largeImage.height; y += 1) {

@@ -4,8 +4,8 @@ Convert raster images into editable SVG artwork, entirely in the browser. The ap
 
 ## Live demo
 
-- [img2svg-aliasfoxkde.pages.dev](https://img2svg-aliasfoxkde.pages.dev/) (Cloudflare Pages)
-- [aliasfoxkde.github.io/img2svg](https://aliasfoxkde.github.io/img2svg/) (GitHub Pages)
+- [GitHub Pages app](https://aliasfoxkde.github.io/img2svg/) (canonical Rust/WASM release)
+- [Cloudflare Pages mirror](https://img2svg-aliasfoxkde.pages.dev/) (deployment status is tracked separately)
 
 Documentation lives in the [Wiki](https://github.com/aliasfoxkde/img2svg/wiki) (sources in [`docs/wiki/`](docs/wiki/)) and [`docs/`](docs/). Current implementation status and validation are tracked in [docs/IMPLEMENTATION-TRACKER.md](docs/IMPLEMENTATION-TRACKER.md).
 
@@ -18,6 +18,7 @@ Documentation lives in the [Wiki](https://github.com/aliasfoxkde/img2svg/wiki) (
 - Automatic per-image settings, presets, before/after comparison slider, zoom, and a hover detail lens.
 - Real SVG gradients for smooth ramps.
 - History of recent traces, stored in the browser.
+- Installable PWA with an offline-cached app shell and browser-local conversion.
 - Export SVG, SVGZ, ZIP, PDF, EPS, DXF, PNG, JPG, WEBP, TIFF, and AVIF.
 - Copy complete SVG, CSS and standalone HTML, and create local FireCraft direct-link QR codes.
 - Share the current edited SVG through a lossless FireCraft URL or the browser's native share sheet.
@@ -46,6 +47,8 @@ cargo build -p img2svg-web --target wasm32-unknown-unknown --release
 ```
 
 `scripts/build-web.sh` runs the same build through Trunk when the host allows it.
+For live Rust/WASM development, run `trunk serve` from `crates/web` (usually
+<http://127.0.0.1:8080>).
 
 ## Run the legacy dashboard
 
@@ -54,7 +57,7 @@ npm ci
 npm start
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Node.js 20 or newer is required. It uses Sharp for conversion and supports the full export set.
+Open [http://localhost:3000](http://localhost:3000). Node.js 20 or newer is required. This is the separate legacy Node/Sharp dashboard, not the Rust/WASM app deployed on GitHub Pages.
 
 ## API, CLI and MCP
 
@@ -86,7 +89,7 @@ Engine parity for the legacy app: `npm run check:engines` starts a server, compa
 ## Deploy
 
 - GitHub Pages is published by `.github/workflows/deploy-pages.yml` (Trunk build of `crates/web`).
-- Each published web release is archived under `https://aliasfoxkde.github.io/img2svg/releases/<tag>/`; the in-app Version selector switches between those builds and the current app.
+- The current app and every stable release tag have distinct URLs under `https://aliasfoxkde.github.io/img2svg/` and `https://aliasfoxkde.github.io/img2svg/releases/<tag>/`. The selector labels the current build with its Cargo version and links to archived release builds.
 - Cloudflare Pages: `npx wrangler@4.176.0 pages deploy` with the `img2svg-aliasfoxkde` project.
 - CI (`.github/workflows/ci.yml`) runs formatting, Clippy with warnings denied, the Rust tests, and a JavaScript syntax check.
 
