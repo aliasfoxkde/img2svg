@@ -10,6 +10,7 @@ This file is the live checklist for the current cleanup and UI work. A checked i
 
 - [x] Publish a Pages release archive for every release ZIP asset and populate a version selector from the generated version manifest. Live manifest currently lists `v0.4.0` at `https://aliasfoxkde.github.io/img2svg/releases/v0.4.0/`.
 - [x] Bind preview zoom directly to reactive state and apply the zoom class to the compare canvas. Fit returns to 100%.
+- [x] Style Fit with the same 32px pill control, border, hover motion, and light/dark states as adjacent zoom controls; show its selected state consistently.
 - [x] Give the compare canvas full width so absolutely positioned images have a real layout box.
 - [x] Keep Share actions open while their controls run; outside click and Escape close the disclosure.
 - [x] Make other export format buttons fill the available card width with a compact responsive grid.
