@@ -8,6 +8,7 @@ This file is the live checklist for the current cleanup and UI work. A checked i
 
 ## Current UI fix pass
 
+- [ ] Publish a Pages release archive for every release asset and populate a version selector from the generated version manifest.
 - [x] Bind preview zoom directly to reactive state and apply the zoom class to the compare canvas. Fit returns to 100%.
 - [x] Give the compare canvas full width so absolutely positioned images have a real layout box.
 - [x] Keep Share actions open while their controls run; outside click and Escape close the disclosure.

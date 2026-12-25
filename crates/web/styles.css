@@ -167,6 +167,27 @@ input[type=range]:disabled {
   justify-content: flex-end;
 }
 
+.version-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #c7cadb;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.version-select {
+  max-width: 132px;
+  min-width: 90px;
+  padding: 6px 8px;
+  border: 1px solid #ffffff26;
+  border-radius: 9px;
+  background: #141821;
+  color: #f1f0f5;
+  font: inherit;
+  cursor: pointer;
+}
+
 .theme-toggle,
 .history-toggle,
 .github-link {

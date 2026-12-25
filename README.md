@@ -86,6 +86,7 @@ Engine parity for the legacy app: `npm run check:engines` starts a server, compa
 ## Deploy
 
 - GitHub Pages is published by `.github/workflows/deploy-pages.yml` (Trunk build of `crates/web`).
+- Each published web release is archived under `https://aliasfoxkde.github.io/img2svg/releases/<tag>/`; the in-app Version selector switches between those builds and the current app.
 - Cloudflare Pages: `npx wrangler@4.176.0 pages deploy` with the `img2svg-aliasfoxkde` project.
 - CI (`.github/workflows/ci.yml`) runs formatting, Clippy with warnings denied, the Rust tests, and a JavaScript syntax check.
 

@@ -741,8 +741,41 @@ struct SampleEntry {
     settings: Settings,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+struct ReleaseVersion {
+    tag: String,
+    url: String,
+}
+
+#[derive(Deserialize)]
+struct ReleaseManifest {
+    releases: Vec<ReleaseVersion>,
+}
+
 #[component]
 fn App() -> impl IntoView {
+    let release_versions = RwSignal::new(Vec::<ReleaseVersion>::new());
+    let versions_signal = release_versions;
+    spawn_local(async move {
+        let Ok(response) = JsFuture::from(window().fetch_with_str("./versions.json")).await else {
+            return;
+        };
+        let Ok(response) = response.dyn_into::<web_sys::Response>() else {
+            return;
+        };
+        let Ok(body) = response.text() else {
+            return;
+        };
+        let Ok(text) = JsFuture::from(body).await else {
+            return;
+        };
+        let Some(text) = text.as_string() else {
+            return;
+        };
+        if let Ok(manifest) = serde_json::from_str::<ReleaseManifest>(&text) {
+            versions_signal.set(manifest.releases);
+        }
+    });
     let saved_cfg = read_app_config().map(|mut config| {
         if config.version < 2 {
             config.settings.simplify = 10;
@@ -1904,6 +1937,22 @@ fn App() -> impl IntoView {
                     </div>
                 </div>
                 <div class="hero-actions">
+                    <label class="version-picker">"Version"
+                        <select class="version-select" aria-label="Switch app version"
+                            on:change=move |event| {
+                                if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
+                                    let target = web_sys::HtmlSelectElement::value(&select);
+                                    if !target.is_empty() {
+                                        let _ = web_sys::Location::set_href(&web_sys::Window::location(&window()), &target);
+                                    }
+                                }
+                            }>
+                            <option value="">"Current (v" {env!("CARGO_PKG_VERSION")} ")"</option>
+                            <For each=move || release_versions.get() key=|release| release.tag.clone() let(release)>
+                                <option value=release.url.clone()>{release.tag.clone()}</option>
+                            </For>
+                        </select>
+                    </label>
                     <a class="github-link" href="https://github.com/aliasfoxkde/img2svg" target="_blank" rel="noopener" title="Source on GitHub" aria-label="View source on GitHub"></a>
                     <a class="wiki-link" href="https://github.com/aliasfoxkde/img2svg/wiki" target="_blank" rel="noopener" title="Documentation Wiki" aria-label="Open documentation wiki">"?"</a>
                     <button class="theme-toggle" type="button" on:click=move |_| cycle_theme()>

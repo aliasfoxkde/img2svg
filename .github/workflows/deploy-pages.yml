@@ -3,6 +3,9 @@ name: Deploy GitHub Pages
 on:
   push:
     branches: [main]
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -14,6 +17,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -21,6 +25,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
       - name: Install Rust
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
         with:
@@ -37,6 +44,24 @@ jobs:
       - name: Build CSR app
         working-directory: crates/web
         run: trunk build --release --public-url ./
+      - name: Publish versioned release builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p crates/web/dist/releases
+          tags=$(gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate --jq '.[] | select(.draft == false and .prerelease == false) | select(any(.assets[]; .name == ("img2svg-web-" + .tag_name + ".zip"))) | .tag_name')
+          versions='[]'
+          while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            archive="/tmp/img2svg-web-${tag}.zip"
+            gh release download "$tag" --pattern "img2svg-web-${tag}.zip" --dir /tmp
+            unzip -q -o "$archive" -d "crates/web/dist/releases/${tag}"
+            versions=$(jq --arg tag "$tag" --arg url "https://aliasfoxkde.github.io/img2svg/releases/${tag}/" '. + [{"tag":$tag,"url":$url}]' <<< "$versions")
+          done <<< "$tags"
+          jq -n --arg current "${GITHUB_SHA}" --argjson releases "$versions" '{current:$current,releases:$releases}' > crates/web/dist/versions.json
+          while IFS= read -r tag; do
+            [ -n "$tag" ] && cp crates/web/dist/versions.json "crates/web/dist/releases/${tag}/versions.json"
+          done <<< "$tags"
       - name: Configure Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
       - name: Upload site artifact
