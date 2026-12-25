@@ -7,7 +7,7 @@ Convert raster images into editable SVG artwork, entirely in the browser. The ap
 - [img2svg-aliasfoxkde.pages.dev](https://img2svg-aliasfoxkde.pages.dev/) (Cloudflare Pages)
 - [aliasfoxkde.github.io/img2svg](https://aliasfoxkde.github.io/img2svg/) (GitHub Pages)
 
-Documentation lives in the [Wiki](https://github.com/aliasfoxkde/img2svg/wiki) (sources in [`docs/wiki/`](docs/wiki/)) and [`docs/`](docs/).
+Documentation lives in the [Wiki](https://github.com/aliasfoxkde/img2svg/wiki) (sources in [`docs/wiki/`](docs/wiki/)) and [`docs/`](docs/). Current implementation status and validation are tracked in [docs/IMPLEMENTATION-TRACKER.md](docs/IMPLEMENTATION-TRACKER.md).
 
 ## Features
 

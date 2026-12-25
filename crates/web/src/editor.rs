@@ -299,6 +299,7 @@ pub fn InputEditorModal(
     bg: RwSignal<String>,
     on_apply: Callback<(web_sys::Blob, String)>,
 ) -> impl IntoView {
+    let editor_bg_color = RwSignal::new("#ffffff".to_string());
     let canvas_ref = NodeRef::<html::Canvas>::new();
     let tool = RwSignal::new("eraser".to_string());
     let brush_size = RwSignal::new(24u32);
@@ -863,11 +864,21 @@ pub fn InputEditorModal(
                     </div>
                     <div class="preview-modal-actions">
                         <button class="preset" class:active=move || bg.get() == "checker" type="button"
-                            on:click=move |_| bg.set("checker".to_string())>"Checker"</button>
+                            on:click=move |_| bg.set("checker".to_string())>"Transparent"</button>
                         <button class="preset" class:active=move || bg.get() == "light" type="button"
                             on:click=move |_| bg.set("light".to_string())>"Light"</button>
                         <button class="preset" class:active=move || bg.get() == "dark" type="button"
                             on:click=move |_| bg.set("dark".to_string())>"Dark"</button>
+                        <label class="editor-bg-picker">"Custom"
+                            <input type="color" aria-label="Custom editor background color"
+                                prop:value=move || editor_bg_color.get()
+                                on:input=move |event| {
+                                    if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                        editor_bg_color.set(input.value());
+                                        bg.set("custom".to_string());
+                                    }
+                                }/>
+                        </label>
                         <button class="preset" type="button" title="Undo (Ctrl+Z)" disabled=move || undo_count.get() == 0 on:click=move |_| do_undo()>"Undo"</button>
                         <button class="preset" type="button" title="Redo (Ctrl+Y)" disabled=move || redo_count.get() == 0 on:click=move |_| do_redo()>"Redo"</button>
                         <button class="preset" type="button" on:click=reset_image>"Reset"</button>
@@ -1017,7 +1028,8 @@ pub fn InputEditorModal(
                         <button class="preset" type="button" on:click=invert_pixels>"Invert"</button>
                     </div>
                 </div>
-                <div class=move || format!("editor-body bg-{}", bg.get())>
+                <div class=move || format!("editor-body bg-{}", bg.get())
+                    style:background-color=move || if bg.get() == "custom" { editor_bg_color.get() } else { String::new() }>
                     <div class="editor-canvas-wrap">
                         <canvas node_ref=canvas_ref class="editor-canvas"
                             class:cursor-crop=move || tool.get() == "crop"

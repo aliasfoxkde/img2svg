@@ -612,7 +612,7 @@ struct AppConfig {
 }
 
 fn d_config_version() -> u32 {
-    1
+    2
 }
 fn d_export_scale() -> u32 {
     1
@@ -743,7 +743,15 @@ struct SampleEntry {
 
 #[component]
 fn App() -> impl IntoView {
-    let saved_cfg = read_app_config();
+    let saved_cfg = read_app_config().map(|mut config| {
+        if config.version < 2 {
+            config.settings.simplify = 10;
+            config.settings.min_area = 5;
+            config.version = 2;
+            save_app_config(&config);
+        }
+        config
+    });
     let initial_settings = saved_cfg
         .as_ref()
         .map(|c| c.settings.clamped())
@@ -940,15 +948,6 @@ fn App() -> impl IntoView {
         apply_theme();
     };
     apply_theme();
-
-    let set_zoom = move |value: f64| {
-        if let Some(element) = compare_ref.get() {
-            let style =
-                web_sys::HtmlElement::style(element.unchecked_ref::<web_sys::HtmlElement>());
-            let _ =
-                web_sys::CssStyleDeclaration::set_property(&style, "--zoom", &value.to_string());
-        }
-    };
 
     let apply_settings = move |settings: Settings| {
         colors.set(settings.quantize_k);
@@ -2043,7 +2042,17 @@ fn App() -> impl IntoView {
                             <label for="minArea">"Remove specks " <span id="minAreaValue">{move || if min_area.get() == 0 { "off".to_string() } else { format!("< {} px²", min_area.get()) }}</span></label>
                             <input id="minArea" type="range" min="0" max="50" prop:value=move || min_area.get().to_string()
                                 on:input=move |event| { if let Some(value) = range_input(event) { min_area.set(value); refresh_edits(); } }/>
-                            <div class="hint">"Drops traced shapes smaller than this area."</div>
+                            <div class="hint">"Removes filled traced components smaller than the selected area from the SVG and every export. Default: less than 5 px²."</div>
+                        </div>
+                        <div class="control vector-polish-control">
+                            <label for="vectorPolish"><input id="vectorPolish" type="checkbox" prop:checked=move || vector_polish_enabled.get()
+                                on:change=move |event| {
+                                    if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                        vector_polish_enabled.set(web_sys::HtmlInputElement::checked(&input));
+                                        refresh_edits();
+                                    }
+                                }/> "Remove redundant path segments"</label>
+                            <div class="hint">"Removes only duplicate and exactly collinear path segments. It preserves curves, corners, fills, holes, and appearance. Enable it to reduce path count and SVG size when redundant points are present."</div>
                         </div>
                     </details>
                     <details class="advanced">
@@ -2247,7 +2256,6 @@ fn App() -> impl IntoView {
                             <button class="toolbar-fit-btn" class:active=move || zoom.get() == "1" type="button" title="Fit preview"
                                 on:click=move |_| {
                                     zoom.set("1".to_string());
-                                    set_zoom(1.0);
                                 }>"Fit"</button>
                             <button class="icon-btn" type="button" title="Zoom in" aria-label="Zoom in"
                                 on:click=move |_| {
@@ -2258,7 +2266,6 @@ fn App() -> impl IntoView {
                                         _ => ("1", 1.0),
                                     };
                                     zoom.set(next.0.to_string());
-                                    set_zoom(next.1);
                                 }>
                                 <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <circle cx="11" cy="11" r="7"/>
@@ -2270,7 +2277,6 @@ fn App() -> impl IntoView {
                                     if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
                                         let value = web_sys::HtmlSelectElement::value(&select);
                                         zoom.set(value.clone());
-                                        set_zoom(value.parse::<f64>().unwrap_or(1.0));
                                     }
                                 }>
                                 <option value="1">"100%"</option>
@@ -2290,7 +2296,7 @@ fn App() -> impl IntoView {
                     <div class="preview-shell" node_ref=preview_shell_ref>
                     <div id="result" class="result">
                         <div id="empty" class="empty" class:hidden=move || preview_url.get().is_some()>"Your vector preview will appear here"</div>
-                        <div id="compare" class="compare" class:zoomed=move || zoom.get() != "1" class:hidden=move || preview_url.get().is_none()
+                        <div id="compare" class="compare" style:--zoom=move || zoom.get() class:zoomed=move || zoom.get() != "1" class:hidden=move || preview_url.get().is_none()
                             node_ref=compare_ref on:pointermove=on_compare_move on:pointerleave=hide_lens on:pointercancel=hide_lens>
                             <img id="afterImage" node_ref=after_image_ref
                                 src=move || preview_url.get().unwrap_or_else(|| PLACEHOLDER.to_string()) alt="Vector result"
@@ -2509,19 +2515,9 @@ fn App() -> impl IntoView {
                             </div>
                         </section>
                     </div>
-                    <details class="advanced">
+                    <details class="advanced line-polish">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/></svg>"Line polish"</span></summary>
-                        <div class="control vector-polish-control">
-                            <label for="vectorPolish"><input id="vectorPolish" type="checkbox" prop:checked=move || vector_polish_enabled.get()
-                                on:change=move |event| {
-                                    if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) {
-                                        vector_polish_enabled.set(web_sys::HtmlInputElement::checked(&input));
-                                        refresh_edits();
-                                    }
-                                }/> "Remove exactly redundant path segments"</label>
-                            <div class="hint">"Reversible, exact-only cleanup. Curves, corners, fills and holes are retained."</div>
-                        </div>
-                        <p class="hint">"Morphological cleanup of each traced layer (Potrace)."</p>
+                        <p class="hint">"Adjust line connections, stroke weight, and Potrace corner handling. Changes apply to the next trace."</p>
                         <div class="controls">
                             <div class="control">
                                 <label for="connectLines">"Connect lines " <span id="connectLinesValue">{move || format!("{} px", connect_lines.get())}</span></label>

@@ -1611,6 +1611,40 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #a8a29e; backgroun
   filter: drop-shadow(0 0 6px #f59e0b80);
 }
 
+.line-polish > summary {
+  min-height: 24px;
+}
+
+.line-polish > .hint {
+  margin: 10px 0 0;
+  line-height: 1.45;
+}
+
+.line-polish > .controls {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  align-items: start;
+  gap: 14px 18px;
+  margin-top: 14px;
+}
+
+.line-polish .control {
+  min-width: 0;
+}
+
+.line-polish .control label {
+  align-items: baseline;
+  gap: 8px;
+}
+
+.line-polish .control input[type="range"] {
+  display: block;
+  margin: 0;
+}
+
+.line-polish > .section-reset {
+  margin-top: 14px;
+}
+
 /* Bubbly, tactile buttons with interactive hover glow */
 .btn,
 .preset,
@@ -1993,6 +2027,25 @@ html:not(.dark) .footer-links a { color: #52525b; }
   cursor: pointer;
 }
 
+.editor-bg-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #c4c7d6;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.editor-bg-picker input {
+  width: 30px;
+  height: 28px;
+  padding: 2px;
+  border: 1px solid #ffffff24;
+  border-radius: 8px;
+  background: #1a1f33;
+  cursor: pointer;
+}
+
 .editor-body {
   flex: 1 1 auto;
   min-height: 0;
@@ -2011,11 +2064,16 @@ html:not(.dark) .footer-links a { color: #52525b; }
   background-position: 0 0, 0 10px, 10px -10px, -10px 0;
 }
 
+.editor-body.bg-custom {
+  background-image: none;
+}
+
 .editor-canvas-wrap {
   position: relative;
   display: inline-block;
   line-height: 0;
-  box-shadow: 0 12px 36px #00000055;
+  border: 0;
+  box-shadow: none;
 }
 
 .editor-canvas {
