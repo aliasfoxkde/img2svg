@@ -1863,7 +1863,7 @@ fn App() -> impl IntoView {
         region_gradients.set(false);
         zoom.set("1".to_string());
         compare_value.set(50);
-        set_zoom(1.0);
+        zoom.set("1".to_string());
         update_compare(50.0);
         refresh_edits();
     };
