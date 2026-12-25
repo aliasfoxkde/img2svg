@@ -773,7 +773,14 @@ fn App() -> impl IntoView {
             return;
         };
         if let Ok(manifest) = serde_json::from_str::<ReleaseManifest>(&text) {
-            versions_signal.set(manifest.releases);
+            let current_tag = format!("v{}", env!("CARGO_PKG_VERSION"));
+            versions_signal.set(
+                manifest
+                    .releases
+                    .into_iter()
+                    .filter(|release| release.tag != current_tag)
+                    .collect(),
+            );
         }
     });
     let saved_cfg = read_app_config().map(|mut config| {
