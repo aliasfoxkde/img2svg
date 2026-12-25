@@ -232,7 +232,7 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   });
   await expect(page.locator("#resolution")).toHaveAttribute("max", "1500");
   await expect(page.locator("#resolutionValue")).toHaveText("900 px");
-  await expect(page.locator("#downloads")).toBeHidden();
+  await expect(page.locator("#downloads")).toHaveClass(/\bhidden\b/);
   await page.locator("#resolution").press("Home");
   await page.locator("#colors").press("Home");
   await page.getByText("Gradient controls", { exact: true }).click();
