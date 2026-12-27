@@ -26,6 +26,81 @@ const PLACEHOLDER: &str = "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAA
 const MAX_FILE_SIZE: f64 = 10.0 * 1024.0 * 1024.0;
 const MAX_TRACE_RESOLUTION: u32 = 1500;
 
+fn quantizer_name(value: img2svg_core::settings::Quantizer) -> &'static str {
+    match value {
+        img2svg_core::settings::Quantizer::Histogram => "histogram",
+        img2svg_core::settings::Quantizer::Kmeans => "kmeans",
+        img2svg_core::settings::Quantizer::Oklab => "oklab",
+    }
+}
+
+fn parse_quantizer(value: &str) -> img2svg_core::settings::Quantizer {
+    match value {
+        "kmeans" => img2svg_core::settings::Quantizer::Kmeans,
+        "oklab" => img2svg_core::settings::Quantizer::Oklab,
+        _ => img2svg_core::settings::Quantizer::Histogram,
+    }
+}
+
+fn install_pwa_file_handler<C, D>(choose: C, detect: D)
+where
+    C: Fn(web_sys::Blob, String, f64) + Clone + 'static,
+    D: Fn(web_sys::Blob) + Clone + 'static,
+{
+    let Ok(launch_queue) = js_sys::Reflect::get(&window(), &JsValue::from_str("launchQueue"))
+    else {
+        return;
+    };
+    if launch_queue.is_null() || launch_queue.is_undefined() {
+        return;
+    }
+    let Ok(set_consumer) = js_sys::Reflect::get(&launch_queue, &JsValue::from_str("setConsumer"))
+    else {
+        return;
+    };
+    let Ok(set_consumer) = set_consumer.dyn_into::<js_sys::Function>() else {
+        return;
+    };
+    let callback = Closure::wrap(Box::new(move |params: JsValue| {
+        let Ok(files) = js_sys::Reflect::get(&params, &JsValue::from_str("files")) else {
+            return;
+        };
+        let Ok(files) = files.dyn_into::<js_sys::Array>() else {
+            return;
+        };
+        if files.length() == 0 {
+            return;
+        }
+        let handle = files.get(0);
+        let Ok(get_file) = js_sys::Reflect::get(&handle, &JsValue::from_str("getFile")) else {
+            return;
+        };
+        let Ok(get_file) = get_file.dyn_into::<js_sys::Function>() else {
+            return;
+        };
+        let Ok(file_promise) = get_file.call0(&handle) else {
+            return;
+        };
+        let choose = choose.clone();
+        let detect = detect.clone();
+        spawn_local(async move {
+            if let Ok(file) = JsFuture::from(js_sys::Promise::from(file_promise)).await {
+                let name = js_sys::Reflect::get(&file, &JsValue::from_str("name"))
+                    .ok()
+                    .and_then(|value| value.as_string())
+                    .unwrap_or_else(|| "Opened image".to_string());
+                let file: web_sys::File = file.unchecked_into();
+                let size = web_sys::Blob::size(file.unchecked_ref::<web_sys::Blob>());
+                let blob: web_sys::Blob = file.unchecked_into();
+                choose(blob.clone(), name, size);
+                detect(blob);
+            }
+        });
+    }) as Box<dyn FnMut(JsValue)>);
+    let _ = set_consumer.call1(&launch_queue, callback.as_ref());
+    callback.forget();
+}
+
 fn window() -> web_sys::Window {
     web_sys::window().expect("a browser window")
 }
@@ -838,16 +913,11 @@ fn App() -> impl IntoView {
     let seam_overlap = RwSignal::new(initial_settings.seam_overlap);
     let alphamax = RwSignal::new(initial_settings.alphamax);
     let turnpolicy = RwSignal::new(initial_settings.turnpolicy);
-    let quantizer = RwSignal::new(
-        if initial_settings.quantizer == img2svg_core::settings::Quantizer::Kmeans {
-            "kmeans".to_string()
-        } else {
-            "histogram".to_string()
-        },
-    );
+    let quantizer = RwSignal::new(quantizer_name(initial_settings.quantizer).to_string());
     let vivid = RwSignal::new(initial_settings.palette_mode == PaletteMode::Vivid);
     let max_color_layers = RwSignal::new(256u16);
     let remove_background = RwSignal::new(initial_settings.remove_background);
+    let recover_checkerboard = RwSignal::new(initial_settings.recover_checkerboard);
     let monochrome = RwSignal::new(initial_settings.monochrome);
     let gradient_mode = RwSignal::new(
         match initial_settings.gradient_mode {
@@ -1045,15 +1115,10 @@ fn App() -> impl IntoView {
         seam_overlap.set(settings.seam_overlap);
         alphamax.set(settings.alphamax);
         turnpolicy.set(settings.turnpolicy);
-        quantizer.set(
-            if settings.quantizer == img2svg_core::settings::Quantizer::Kmeans {
-                "kmeans".to_string()
-            } else {
-                "histogram".to_string()
-            },
-        );
+        quantizer.set(quantizer_name(settings.quantizer).to_string());
         vivid.set(settings.palette_mode == PaletteMode::Vivid);
         remove_background.set(settings.remove_background);
+        recover_checkerboard.set(settings.recover_checkerboard);
         monochrome.set(settings.monochrome);
         gradient_mode.set(
             match settings.gradient_mode {
@@ -1209,17 +1274,14 @@ fn App() -> impl IntoView {
         seam_overlap: seam_overlap.get_untracked(),
         alphamax: alphamax.get_untracked(),
         turnpolicy: turnpolicy.get_untracked(),
-        quantizer: if quantizer.get_untracked() == "kmeans" {
-            img2svg_core::settings::Quantizer::Kmeans
-        } else {
-            img2svg_core::settings::Quantizer::Histogram
-        },
+        quantizer: parse_quantizer(&quantizer.get_untracked()),
         palette_mode: if vivid.get_untracked() {
             PaletteMode::Vivid
         } else {
             PaletteMode::Balanced
         },
         remove_background: remove_background.get_untracked(),
+        recover_checkerboard: recover_checkerboard.get_untracked(),
         monochrome: monochrome.get_untracked(),
         tracer: if tracer.get_untracked() == "vtracer" {
             img2svg_core::settings::Tracer::Vtracer
@@ -1260,17 +1322,14 @@ fn App() -> impl IntoView {
             seam_overlap: seam_overlap.get(),
             alphamax: alphamax.get(),
             turnpolicy: turnpolicy.get(),
-            quantizer: if quantizer.get() == "kmeans" {
-                img2svg_core::settings::Quantizer::Kmeans
-            } else {
-                img2svg_core::settings::Quantizer::Histogram
-            },
+            quantizer: parse_quantizer(&quantizer.get()),
             palette_mode: if vivid.get() {
                 PaletteMode::Vivid
             } else {
                 PaletteMode::Balanced
             },
             remove_background: remove_background.get(),
+            recover_checkerboard: recover_checkerboard.get(),
             monochrome: monochrome.get(),
             tracer: if tracer.get() == "vtracer" {
                 img2svg_core::settings::Tracer::Vtracer
@@ -1509,6 +1568,8 @@ fn App() -> impl IntoView {
         downloads_visible.set(false);
         status.set((String::new(), false));
     };
+
+    install_pwa_file_handler(choose, detect);
 
     let load_sample: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
         if sample_loading.get_untracked() {
@@ -1983,6 +2044,7 @@ fn App() -> impl IntoView {
         set_preset("balanced");
         vivid.set(false);
         remove_background.set(false);
+        recover_checkerboard.set(false);
         monochrome.set(false);
         connect_lines.set(0);
         line_thickness.set(0);
@@ -2309,6 +2371,12 @@ fn App() -> impl IntoView {
                                 on:change=move |event| { if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) { remove_background.set(web_sys::HtmlInputElement::checked(&input)); } }/>
                             " Remove the background color touching image edges"
                         </label>
+                        <label class="checkrow">
+                            <input id="recoverCheckerboard" type="checkbox" prop:checked=move || recover_checkerboard.get()
+                                on:change=move |event| { if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) { recover_checkerboard.set(web_sys::HtmlInputElement::checked(&input)); } }/>
+                            " Recover baked-in checkerboard transparency"
+                        </label>
+                        <div class="hint" style="margin-left:24px">"Experimental: removes high-confidence gray checker cells enclosed by artwork. Pair with edge background removal for opaque screenshots."</div>
                         <div class="control" style="margin-top:14px">
                             <label for="tracer">"Tracer"</label>
                             <select id="tracer" class="btn" style="width:100%" prop:value=move || tracer.get()
@@ -2345,11 +2413,13 @@ fn App() -> impl IntoView {
                                 }>
                                 <option value="histogram">"Histogram · matches original converter"</option>
                                 <option value="kmeans">"K-means · iterative clustering"</option>
+                                <option value="oklab">"OKLab · perceptual color distance (experimental)"</option>
                             </select>
                         </div>
                         <button class="preset section-reset" type="button" on:click=move |_| {
                             monochrome.set(false);
                             remove_background.set(false);
+                            recover_checkerboard.set(false);
                             tracer.set("potrace".to_string());
                             vivid.set(false);
                             quantizer.set("histogram".to_string());
@@ -3228,10 +3298,10 @@ fn App() -> impl IntoView {
                                         tracer.set(next.to_string());
                                     }>{move || format!("Tracer: {}", tracer.get())}</button>
                                     <button class="preset" type="button" on:click=move |_| {
-                                        let next = if quantizer.get_untracked() == "kmeans" {
-                                            "histogram"
-                                        } else {
-                                            "kmeans"
+                                        let next = match quantizer.get_untracked().as_str() {
+                                            "histogram" => "kmeans",
+                                            "kmeans" => "oklab",
+                                            _ => "histogram",
                                         };
                                         quantizer.set(next.to_string());
                                     }>{move || format!("Quantizer: {}", quantizer.get())}</button>

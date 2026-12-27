@@ -22,6 +22,7 @@ pub enum Quantizer {
     #[default]
     Histogram,
     Kmeans,
+    Oklab,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -84,6 +85,9 @@ pub struct Settings {
     pub palette_mode: PaletteMode,
     #[serde(default)]
     pub remove_background: bool,
+    /// Remove high-confidence, baked-in gray checkerboard cells before edge background removal.
+    #[serde(default)]
+    pub recover_checkerboard: bool,
     #[serde(default)]
     pub monochrome: bool,
     #[serde(default)]
@@ -119,7 +123,7 @@ pub struct Settings {
     /// Potrace turn policy (0 black, 1 white, 2 left, 3 right, 4 minority, 5 majority, 6 random).
     #[serde(default = "d_turnpolicy")]
     pub turnpolicy: u8,
-    /// Color quantization algorithm (`histogram` matches the original NPM converter).
+    /// Color quantization algorithm (`histogram` matches the original NPM converter; `oklab` is experimental).
     #[serde(default)]
     pub quantizer: Quantizer,
     /// Invert input luminance before tracing (useful for white-on-black artwork).
@@ -155,6 +159,7 @@ impl Default for Settings {
             cleanup: 0,
             palette_mode: PaletteMode::Balanced,
             remove_background: false,
+            recover_checkerboard: false,
             monochrome: false,
             tracer: Tracer::default(),
             connect_lines: 0,
@@ -190,6 +195,7 @@ impl Settings {
             cleanup: self.cleanup.clamp(0, 10),
             palette_mode: self.palette_mode,
             remove_background: self.remove_background,
+            recover_checkerboard: self.recover_checkerboard,
             monochrome: self.monochrome,
             tracer: self.tracer,
             connect_lines: self.connect_lines.clamp(0, 4),
@@ -240,6 +246,16 @@ mod tests {
         assert_eq!(settings.simplify, 10);
         assert_eq!(settings.min_area, 5);
         assert!(!settings.invert);
+        assert!(!settings.recover_checkerboard);
+    }
+
+    #[test]
+    fn new_experimental_settings_round_trip_through_shared_json_schema() {
+        let parsed: Settings =
+            serde_json::from_str(r#"{"recover_checkerboard":true,"quantizer":"oklab"}"#).unwrap();
+        assert!(parsed.recover_checkerboard);
+        assert_eq!(parsed.quantizer, Quantizer::Oklab);
+        assert!(parsed.clamped().recover_checkerboard);
     }
 
     #[test]

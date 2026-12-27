@@ -102,6 +102,17 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   await expect(page.locator("#colors")).toHaveValue("8");
   await page.getByRole("button", { name: "Balanced" }).click();
   await expect(page.locator("#monochrome")).not.toBeChecked();
+  await page.getByText("Color controls", { exact: true }).click();
+  await expect(page.locator("#recoverCheckerboard")).not.toBeChecked();
+  await page.locator("#recoverCheckerboard").check();
+  await page.locator("#quantizer").selectOption("oklab");
+  await expect.poll(() => page.evaluate(() => {
+    const config = JSON.parse(localStorage.getItem("img2svg-config"));
+    return [config.settings.recover_checkerboard, config.settings.quantizer];
+  })).toEqual([true, "oklab"]);
+  await page.getByRole("button", { name: "Reset color controls" }).click();
+  await expect(page.locator("#recoverCheckerboard")).not.toBeChecked();
+  await expect(page.locator("#quantizer")).toHaveValue("histogram");
   const outlinedImage = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 120;
@@ -368,4 +379,48 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   const tracedSvg = await readFile(await tracedDownload.path(), "utf8");
   expect(tracedSvg).toMatch(/viewBox="0 0 500 321"/);
   expect(externalRequests).toEqual([]);
+});
+
+test("installed PWA launch files enter the local source pipeline", async ({ page }, testInfo) => {
+  const appOrigin = new URL(testInfo.project.use.baseURL).origin;
+  const externalRequests = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).origin !== appOrigin) externalRequests.push(request.url());
+  });
+  const manifest = JSON.parse(await readFile("crates/web/manifest.webmanifest", "utf8"));
+  expect(manifest.file_handlers?.[0]?.accept?.["image/*"]).toContain(".png");
+  expect(manifest.file_handlers?.[0]?.accept?.["image/svg+xml"]).toContain(".svg");
+  await page.addInitScript(() => {
+    localStorage.setItem("img2svg-config", JSON.stringify({
+      version: 4,
+      settings: { quantizer: "oklab", gradient_mode: "off", quantize_k: 2 },
+    }));
+    Object.defineProperty(window, "launchQueue", {
+      configurable: true,
+      value: { setConsumer(consumer) { window.__img2svgLaunchConsumer = consumer; } },
+    });
+  });
+  await page.goto("/");
+  await page.waitForFunction(() => typeof window.__img2svgLaunchConsumer === "function");
+  await page.evaluate(async () => {
+    const source = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="#e44332"/></svg>';
+    const file = new File([source], "opened-from-os.svg", { type: "image/svg+xml" });
+    await window.__img2svgLaunchConsumer({ files: [{ getFile: async () => file }] });
+  });
+  await expect(page.locator("#drop")).toContainText("opened-from-os.svg");
+  await expect(page.locator("#drop .thumb")).toBeVisible();
+  await page.getByText("Color controls", { exact: true }).click();
+  await page.locator("#quantizer").selectOption("oklab");
+  await page.locator("#trace").click();
+  await expect(page.locator("#downloads")).toBeVisible({ timeout: 120_000 });
+  expect(externalRequests).toEqual([]);
+});
+
+test("image picker remains available when PWA launchQueue is unsupported", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "launchQueue", { configurable: true, value: undefined });
+  });
+  await page.goto("/");
+  await expect(page.locator("#file")).toHaveCount(1);
+  await expect(page.locator("#drop")).toBeVisible();
 });

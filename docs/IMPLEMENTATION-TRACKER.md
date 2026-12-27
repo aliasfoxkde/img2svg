@@ -1,6 +1,6 @@
 # Implementation tracker
 
-Last updated: 2026-12-26
+Last updated: 2026-12-27
 Branch: `main`
 Published base: `96db780` (`v0.5.1`)
 
@@ -112,4 +112,53 @@ This file is the live checklist for the current cleanup and UI work. A checked i
 2. Add a source-image palette fixture set covering anti-aliased edges, transparent pixels, JPEG noise, and gradients. Current maximum uses quantizer palette buckets, so noisy sources can legitimately reach the 256-layer ceiling.
 3. Run a visual corpus review for Potrace and VTracer at low and maximum layer counts, with explicit thin black outlines, nested holes, and near-black colors. The synthetic regression guards one outline case, not all topology combinations.
 4. Keep the general repo audit items above open until each has its own evidence; this pass does not close server/MCP route coverage, physical QR scans, memory caps, or hosting configuration follow-ups.
+
+## Comparative implementation plan (2026-12-27)
+
+This tranche implements the concrete engineering findings from the source-level audit of other raster-to-vector projects. The current branch's `v0.5.1` release remains the rollback point.
+
+### Phase 1 — measurable trace quality
+
+- [x] Add a deterministic Rust quality-benchmark command over the built-in sample corpus; keep focused synthetic fixtures in the core regression suite.
+- [x] Render SVG output at source dimensions and report source/output byte size, path count, PSNR, global SSIM, and localized high-error tiles for the active VTracer path.
+- [x] Pin the input corpus and command in docs; record a baseline before any algorithm change.
+- **Gate:** repeated runs produce the same metrics and engine selection; corrupt/unsupported images are reported without aborting the corpus.
+
+### Phase 2 — checkerboard recovery experiment
+
+- [x] Add an opt-in core preprocessing mode for checkerboards baked into JPEG/opaque images; leave ordinary edge-background removal unchanged.
+- [x] Add generated JPEG fixtures for three grid pitch/phase combinations, enclosed checker patches, and white artwork details; add a non-grid pale-background false-positive fixture.
+- [x] Surface the opt-in in the Rust web UI and the shared serialized Settings used by CLI/API/MCP.
+- **Gate:** only confidently identified checkerboard pixels become transparent; false-positive fixtures remain pixel-identical; benchmark must show no material regression on the existing sample corpus.
+
+### Phase 3 — perceptual quantizer comparison
+
+- [x] Implement an opt-in deterministic OKLab quantizer while preserving current histogram and RGB k-means modes.
+- [x] Compare all quantizers on identical corpus/settings using Phase 1 metrics and the existing photographic/JPEG samples.
+- [x] Document the comparison: Histogram leads median PSNR and localized error; K-means leads median SSIM slightly; OKLab does not dominate and remains experimental.
+- **Gate:** native/WASM parity, deterministic output, transparent-pixel preservation, outline and rare-color checks, and a recorded metric comparison.
+
+### Phase 4 — installed-PWA file opening
+
+- [x] Add image file handlers to the web manifest and consume launch files when the browser exposes the File Handling API.
+- [x] Reuse the existing source-file pipeline; keep the regular picker/drop flow as the fallback.
+- [x] Add browser tests for launch-file delivery, ordinary picker fallback, and no extra network upload.
+- **Gate:** no worker or server dependency; launched file appears as the selected source and can be traced normally; both current and versioned release builds include the handler.
+
+### Already satisfied / intentionally not reworked
+
+- [x] VTracer 1.0 `Hierarchical::Cutout` maps to its shared-boundary Mosaic compositor. Existing trace seam behavior is already using the upstream shared-boundary path; do not add the other project's unwired overlap dilation.
+
+### Current progress
+
+- [x] Record source-level findings and the implementation gates above.
+- [x] Add `crates/core/examples/quality_bench.rs`; it emits source/output bytes, path count, PSNR, global SSIM, and high-error 16×16 tile fraction. The checked-in Histogram baseline is [`quality-baseline-v0.5.1.csv`](benchmarks/quality-baseline-v0.5.1.csv), with 26/26 samples completed before the opt-in algorithm changes.
+- [x] Record benchmark comparison method: use each manifest sample's settings and override only the quantizer (`histogram`, `kmeans`, or `oklab`). Resize the source with Lanczos3 to rendered SVG dimensions and composite both images over white for metrics. Tile score is a localized error signal, not semantic missing-object coverage.
+- Benchmark command from the repository root: `cargo run -p img2svg-core --example quality_bench -- crates/web/samples histogram` (replace `histogram` with `kmeans` or `oklab`; append `--recover-checkerboard` to enable that experiment for the corpus). It exits nonzero if any corpus sample fails.
+- Comparative medians (26 samples): Histogram 25.758 dB PSNR / 0.97040 SSIM / 1.758% high-error tiles; K-means 25.617 / 0.97294 / 2.137%; OKLab 25.584 / 0.97139 / 2.278%. Histogram leads PSNR and localized error, K-means leads SSIM slightly, and OKLab does not dominate; keep Histogram default and OKLab experimental.
+- Full outputs: [`Histogram`](benchmarks/quality-histogram-v0.5.1.csv), [`K-means`](benchmarks/quality-kmeans-v0.5.1.csv), [`OKLab`](benchmarks/quality-oklab-v0.5.1.csv), and [`checkerboard recovery enabled`](benchmarks/quality-checkerboard-v0.5.1.csv).
+- [x] Phase 1: two complete Histogram runs match all 26 baseline rows; corrupt-sample handling is fail-clear by construction.
+- [x] Phase 2: three pitch/phase JPEG fixtures and false-positive checks pass; forcing recovery on all 26 current samples produces identical SVG sizes, path counts, and fidelity metrics.
+- [x] Phase 3: three 26-sample quantizer CSVs recorded; Histogram remains default and OKLab remains experimental.
+- [ ] Phase 4: implementation complete; run PWA launch/fallback browser checks and verify versioned manifest output.
 

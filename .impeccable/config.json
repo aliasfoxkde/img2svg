@@ -50,6 +50,18 @@
         ],
         "createdAt": "2026-12-19T18:39:15.950Z",
         "reason": "The detector reads a background-clip utility from the shared compiled stylesheet, but neither HTML surface uses gradient-clipped text."
+      },
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-27T09:11:50.406Z",
+        "reason": "Existing repository stylesheet uses Inter as its body UI face with system fallbacks; this is an established tool interface choice and the finding identifies no legibility defect."
+      },
+      {
+        "rule": "overused-font",
+        "value": "plus jakarta sans",
+        "createdAt": "2026-12-27T09:11:54.648Z",
+        "reason": "Existing repository stylesheet assigns Plus Jakarta Sans to headings and controls as the display role paired with the body UI face; the taste warning identifies no functional typography defect."
       }
     ]
   }

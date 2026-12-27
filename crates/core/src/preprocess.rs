@@ -243,6 +243,164 @@ pub fn remove_edge_background(image: &mut RgbaImage) -> [u8; 3] {
     [red as u8, green as u8, blue as u8]
 }
 
+struct CheckerboardCandidate {
+    pitch: usize,
+    phase_x: usize,
+    phase_y: usize,
+    colors: [[u8; 3]; 2],
+    first_is_even: bool,
+    confidence: f64,
+}
+
+fn recover_checkerboard_background(image: &mut RgbaImage) -> bool {
+    let (width, height) = (image.width, image.height);
+    if width < 24 || height < 24 {
+        return false;
+    }
+    let color_at = |x: usize, y: usize| {
+        let offset = (y * width + x) * 4;
+        [
+            image.data[offset],
+            image.data[offset + 1],
+            image.data[offset + 2],
+        ]
+    };
+    let near = |actual: [u8; 3], expected: [u8; 3]| {
+        actual
+            .iter()
+            .zip(expected)
+            .all(|(a, b)| a.abs_diff(b) <= 14)
+    };
+    let neutral = |color: [u8; 3]| {
+        let low = *color.iter().min().unwrap_or(&0);
+        let high = *color.iter().max().unwrap_or(&0);
+        high - low <= 16 && low >= 96
+    };
+
+    let mut best: Option<CheckerboardCandidate> = None;
+    let max_pitch = (width.min(height) / 4).min(64);
+    for pitch in 4..=max_pitch {
+        let sample_step = (pitch / 4).max(1);
+        for phase_y in 0..pitch {
+            let sample_y = (pitch / 2 + pitch - phase_y) % pitch;
+            for phase_x in 0..pitch {
+                let sample_x = (pitch / 2 + pitch - phase_x) % pitch;
+                let a = color_at(sample_x, sample_y);
+                let b = color_at(sample_x + pitch, sample_y);
+                let brightness_gap = a[0].abs_diff(b[0]);
+                if !neutral(a) || !neutral(b) || !(24..=104).contains(&brightness_gap) {
+                    continue;
+                }
+                let a_is_even =
+                    ((sample_x + phase_x) / pitch + (sample_y + phase_y) / pitch) % 2 == 0;
+                let mut matches = 0usize;
+                let mut border = 0usize;
+                for x in (0..width).step_by(sample_step) {
+                    for y in [0, height - 1] {
+                        let even = ((x + phase_x) / pitch + (y + phase_y) / pitch) % 2 == 0;
+                        let expected = if even == a_is_even { a } else { b };
+                        matches += usize::from(near(color_at(x, y), expected));
+                        border += 1;
+                    }
+                }
+                for y in (1..height.saturating_sub(1)).step_by(sample_step) {
+                    for x in [0, width - 1] {
+                        let even = ((x + phase_x) / pitch + (y + phase_y) / pitch) % 2 == 0;
+                        let expected = if even == a_is_even { a } else { b };
+                        matches += usize::from(near(color_at(x, y), expected));
+                        border += 1;
+                    }
+                }
+                let confidence = matches as f64 / border as f64;
+                if confidence >= 0.72
+                    && best
+                        .as_ref()
+                        .is_none_or(|current| confidence > current.confidence)
+                {
+                    best = Some(CheckerboardCandidate {
+                        pitch,
+                        phase_x,
+                        phase_y,
+                        colors: [a, b],
+                        first_is_even: a_is_even,
+                        confidence,
+                    });
+                }
+            }
+        }
+    }
+    let Some(CheckerboardCandidate {
+        pitch,
+        phase_x,
+        phase_y,
+        colors: [a, b],
+        first_is_even: a_is_even,
+        ..
+    }) = best
+    else {
+        return false;
+    };
+
+    // Checker colors form separate cell-sized components. Erase only enclosed,
+    // small components; the ordinary edge flood keeps ownership of the canvas border.
+    let count = width * height;
+    let mut candidate = vec![false; count];
+    for y in 0..height {
+        for x in 0..width {
+            let even = ((x + phase_x) / pitch + (y + phase_y) / pitch) % 2 == 0;
+            let expected = if even == a_is_even { a } else { b };
+            let index = y * width + x;
+            candidate[index] = image.data[index * 4 + 3] >= 16 && near(color_at(x, y), expected);
+        }
+    }
+    let mut visited = vec![false; count];
+    let max_component = count / 4;
+    let mut changed = false;
+    for start in 0..count {
+        if !candidate[start] || visited[start] {
+            continue;
+        }
+        let mut queue = vec![start];
+        visited[start] = true;
+        let mut component = Vec::new();
+        let mut touches_edge = false;
+        let mut cursor = 0;
+        while cursor < queue.len() {
+            let index = queue[cursor];
+            cursor += 1;
+            component.push(index);
+            let x = index % width;
+            let y = index / width;
+            touches_edge |= x == 0 || y == 0 || x + 1 == width || y + 1 == height;
+            let mut add_neighbor = |neighbor: usize| {
+                if candidate[neighbor] && !visited[neighbor] {
+                    visited[neighbor] = true;
+                    queue.push(neighbor);
+                }
+            };
+            if x > 0 {
+                add_neighbor(index - 1);
+            }
+            if x + 1 < width {
+                add_neighbor(index + 1);
+            }
+            if y > 0 {
+                add_neighbor(index - width);
+            }
+            if y + 1 < height {
+                add_neighbor(index + width);
+            }
+        }
+        if !touches_edge && component.len() <= max_component {
+            for index in component {
+                image.data[index * 4 + 3] = 0;
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
 fn color_key(r: u8, g: u8, b: u8) -> (u8, u8, u8) {
     (r >> 3, g >> 3, b >> 3)
 }
@@ -313,10 +471,10 @@ fn palette_for(
             weight as f64
         }
     };
-    let mut centers: Vec<[f64; 3]> = vec![sample_center(samples[0].0)];
+    let mut centers: Vec<[f64; 3]> = vec![sample_center(samples[0].0, quantizer)];
     let mut nearest: Vec<f64> = samples
         .iter()
-        .map(|sample| distance_sq(sample.0, centers[0]))
+        .map(|sample| distance_sq(sample.0, centers[0], quantizer))
         .collect();
     while centers.len() < count {
         let mut best = 0usize;
@@ -331,9 +489,9 @@ fn palette_for(
         if best_score <= 0.0 {
             break;
         }
-        let center = sample_center(samples[best].0);
+        let center = sample_center(samples[best].0, quantizer);
         for (index, sample) in samples.iter().enumerate() {
-            nearest[index] = nearest[index].min(distance_sq(sample.0, center));
+            nearest[index] = nearest[index].min(distance_sq(sample.0, center, quantizer));
         }
         centers.push(center);
     }
@@ -342,15 +500,16 @@ fn palette_for(
     // belong to it, removing the histogram grid's bias toward its bucket edges.
     // Histogram mode keeps the seeded histogram centers as-is (matching the
     // original converter); K-means refines them iteratively.
-    if quantizer == Quantizer::Kmeans {
+    if matches!(quantizer, Quantizer::Kmeans | Quantizer::Oklab) {
         for _ in 0..8 {
             let mut sums = vec![[0.0f64; 3]; centers.len()];
             let mut weights = vec![0u64; centers.len()];
             for sample in &samples {
-                let index = nearest_index(sample.0, &centers);
+                let index = nearest_index(sample.0, &centers, quantizer);
+                let point = sample_center(sample.0, quantizer);
                 let weight = sample.1 as f64;
                 for channel in 0..3 {
-                    sums[index][channel] += sample.0[channel] as f64 * weight;
+                    sums[index][channel] += point[channel] * weight;
                 }
                 weights[index] += sample.1;
             }
@@ -377,10 +536,14 @@ fn palette_for(
     // the rest are ranked by how many pixels they explain (background first).
     let mut merged: Vec<[f64; 3]> = Vec::new();
     for center in centers {
-        if let Some(entry) = merged
-            .iter_mut()
-            .find(|entry| distance_between(**entry, center) < 12.0 * 12.0)
-        {
+        if let Some(entry) = merged.iter_mut().find(|entry| {
+            let threshold = if quantizer == Quantizer::Oklab {
+                0.0004
+            } else {
+                12.0 * 12.0
+            };
+            distance_between(**entry, center) < threshold
+        }) {
             for channel in 0..3 {
                 entry[channel] = (entry[channel] + center[channel]) / 2.0;
             }
@@ -399,10 +562,17 @@ fn palette_for(
             ];
             let weight = samples
                 .iter()
-                .filter(|sample| nearest_index(sample.0, &merged) == index)
+                .filter(|sample| nearest_index(sample.0, &merged, quantizer) == index)
                 .map(|sample| sample.1)
                 .sum();
-            (color, weight)
+            (
+                if quantizer == Quantizer::Oklab {
+                    oklab_to_rgb(*center)
+                } else {
+                    color
+                },
+                weight,
+            )
         })
         .collect();
     palette.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
@@ -410,15 +580,62 @@ fn palette_for(
     palette.into_iter().map(|entry| entry.0).collect()
 }
 
-fn sample_center(color: [u8; 3]) -> [f64; 3] {
-    [color[0] as f64, color[1] as f64, color[2] as f64]
+fn sample_center(color: [u8; 3], quantizer: Quantizer) -> [f64; 3] {
+    if quantizer == Quantizer::Oklab {
+        rgb_to_oklab(color)
+    } else {
+        [color[0] as f64, color[1] as f64, color[2] as f64]
+    }
 }
 
-fn distance_sq(color: [u8; 3], center: [f64; 3]) -> f64 {
-    let dr = color[0] as f64 - center[0];
-    let dg = color[1] as f64 - center[1];
-    let db = color[2] as f64 - center[2];
+fn distance_sq(color: [u8; 3], center: [f64; 3], quantizer: Quantizer) -> f64 {
+    let point = sample_center(color, quantizer);
+    let dr = point[0] - center[0];
+    let dg = point[1] - center[1];
+    let db = point[2] - center[2];
     dr * dr + dg * dg + db * db
+}
+
+fn rgb_to_oklab(color: [u8; 3]) -> [f64; 3] {
+    let linear = color.map(|value| {
+        let value = value as f64 / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    let l = 0.4122214708 * linear[0] + 0.5363325363 * linear[1] + 0.0514459929 * linear[2];
+    let m = 0.2119034982 * linear[0] + 0.6806995451 * linear[1] + 0.1073969566 * linear[2];
+    let s = 0.0883024619 * linear[0] + 0.2817188376 * linear[1] + 0.6299787005 * linear[2];
+    let l = l.cbrt();
+    let m = m.cbrt();
+    let s = s.cbrt();
+    [
+        0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+        1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+    ]
+}
+
+fn oklab_to_rgb(color: [f64; 3]) -> [u8; 3] {
+    let l = (color[0] + 0.3963377774 * color[1] + 0.2158037573 * color[2]).powi(3);
+    let m = (color[0] - 0.1055613458 * color[1] - 0.0638541728 * color[2]).powi(3);
+    let s = (color[0] - 0.0894841775 * color[1] - 1.2914855480 * color[2]).powi(3);
+    let linear = [
+        4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+        -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+        -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+    ];
+    linear.map(|value| {
+        let value = value.clamp(0.0, 1.0);
+        let srgb = if value <= 0.0031308 {
+            value * 12.92
+        } else {
+            1.055 * value.powf(1.0 / 2.4) - 0.055
+        };
+        (srgb * 255.0).round().clamp(0.0, 255.0) as u8
+    })
 }
 
 fn distance_between(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -428,11 +645,11 @@ fn distance_between(a: [f64; 3], b: [f64; 3]) -> f64 {
     dr * dr + dg * dg + db * db
 }
 
-fn nearest_index(color: [u8; 3], centers: &[[f64; 3]]) -> usize {
+fn nearest_index(color: [u8; 3], centers: &[[f64; 3]], quantizer: Quantizer) -> usize {
     let mut best = 0;
     let mut best_distance = f64::INFINITY;
     for (index, center) in centers.iter().enumerate() {
-        let distance = distance_sq(color, *center);
+        let distance = distance_sq(color, *center, quantizer);
         if distance < best_distance {
             best_distance = distance;
             best = index;
@@ -466,6 +683,9 @@ pub fn prepare(mut input: RgbaImage, settings: &Settings) -> Result<Prepared> {
     adjust_input(&mut input, &settings);
     blur(&mut input, settings.cleanup as f32 * 0.3);
     resize(&mut input, settings.resolution);
+    if settings.recover_checkerboard {
+        recover_checkerboard_background(&mut input);
+    }
     let background = if settings.remove_background {
         Some(remove_edge_background(&mut input))
     } else {
@@ -595,6 +815,11 @@ pub fn prepare_layers(mut input: RgbaImage, settings: &Settings) -> Result<Prepa
     adjust_input(&mut input, &settings);
     blur(&mut input, settings.cleanup as f32 * 0.3);
     resize(&mut input, settings.resolution);
+    let recovered_checkerboard =
+        settings.recover_checkerboard && recover_checkerboard_background(&mut input);
+    if recovered_checkerboard && settings.remove_background {
+        remove_edge_background(&mut input);
+    }
     let gradient = detect_with_options(&input, GradientOptions::from_settings(&settings));
     let palette = palette_for(
         &input,
@@ -659,6 +884,151 @@ mod tests {
 
     fn image(width: usize, height: usize, pixels: &[[u8; 4]]) -> RgbaImage {
         RgbaImage::new(width, height, pixels.concat()).unwrap()
+    }
+
+    #[test]
+    fn checkerboard_recovery_removes_enclosed_grid_cells_and_keeps_white_art() {
+        let (width, height, pitch) = (96usize, 96usize, 12usize);
+        let mut pixels = Vec::with_capacity(width * height);
+        for y in 0..height {
+            for x in 0..width {
+                let gray = if (x / pitch + y / pitch) % 2 == 0 {
+                    190
+                } else {
+                    230
+                };
+                pixels.push([gray, gray, gray, 255]);
+            }
+        }
+        for y in 20..76 {
+            for x in 20..76 {
+                if !(24..72).contains(&x) || !(24..72).contains(&y) {
+                    pixels[y * width + x] = [20, 20, 20, 255];
+                }
+            }
+        }
+        for y in 40..56 {
+            for x in 40..56 {
+                pixels[y * width + x] = [255, 255, 255, 255];
+            }
+        }
+        let mut raster = image(width, height, &pixels);
+        assert!(recover_checkerboard_background(&mut raster));
+        assert_eq!(raster.data[(30 * width + 30) * 4 + 3], 0);
+        assert_eq!(raster.data[(45 * width + 45) * 4 + 3], 255);
+        assert_eq!(raster.data[3], 255); // Edge pixels remain for the ordinary border flood.
+    }
+
+    #[test]
+    fn checkerboard_recovery_leaves_flat_pale_background_untouched() {
+        let mut raster = image(48, 48, &[[214, 214, 214, 255]; 48 * 48]);
+        let before = raster.clone();
+        assert!(!recover_checkerboard_background(&mut raster));
+        assert_eq!(raster, before);
+    }
+
+    #[test]
+    fn checkerboard_recovery_handles_offset_jpeg_grid_and_preserves_white_art() {
+        use image::ImageEncoder;
+
+        let (width, height) = (96usize, 96usize);
+        for (pitch, phase_x, phase_y) in [(8usize, 0usize, 0usize), (12, 5, 7), (20, 13, 9)] {
+            let mut pixels = Vec::with_capacity(width * height);
+            for y in 0..height {
+                for x in 0..width {
+                    let gray = if ((x + phase_x) / pitch + (y + phase_y) / pitch) % 2 == 0 {
+                        190
+                    } else {
+                        230
+                    };
+                    pixels.push([gray, gray, gray, 255]);
+                }
+            }
+            for y in 20..76 {
+                for x in 20..76 {
+                    if !(24..72).contains(&x) || !(24..72).contains(&y) {
+                        pixels[y * width + x] = [20, 20, 20, 255];
+                    }
+                }
+            }
+            for y in 40..56 {
+                for x in 40..56 {
+                    pixels[y * width + x] = [255, 255, 255, 255];
+                }
+            }
+            let source = image(width, height, &pixels).to_buffer();
+            let rgb: Vec<u8> = source
+                .pixels()
+                .flat_map(|pixel| pixel.0[..3].iter().copied())
+                .collect();
+            let mut jpeg = Vec::new();
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 96)
+                .write_image(
+                    &rgb,
+                    width as u32,
+                    height as u32,
+                    image::ExtendedColorType::Rgb8,
+                )
+                .unwrap();
+            let mut decoded = crate::native::decode(&jpeg).unwrap();
+            let sample_x = (24..72)
+                .find(|x| (x + phase_x) % pitch == pitch / 2)
+                .unwrap();
+            let sample_y = (24..72)
+                .find(|y| (y + phase_y) % pitch == pitch / 2)
+                .unwrap();
+            let sample_x = if (40..56).contains(&sample_x) {
+                sample_x + pitch
+            } else {
+                sample_x
+            };
+            let sample_y = if (40..56).contains(&sample_y) {
+                sample_y + pitch
+            } else {
+                sample_y
+            };
+            let checker_index = (sample_y * width + sample_x) as u32;
+            let white_index = (45 * width + 45) as u32;
+            let prepared = prepare_layers(
+                decoded.clone(),
+                &Settings {
+                    remove_background: true,
+                    recover_checkerboard: true,
+                    ..Settings::default()
+                },
+            )
+            .unwrap();
+            assert!(
+                prepared
+                    .layers
+                    .iter()
+                    .all(|layer| !layer.contains(&checker_index)),
+                "pitch={pitch}"
+            );
+            assert!(prepared.layers.iter().all(|layer| !layer.contains(&0)));
+            assert!(
+                prepared
+                    .layers
+                    .iter()
+                    .any(|layer| layer.contains(&white_index)),
+                "pitch={pitch}"
+            );
+            assert!(
+                recover_checkerboard_background(&mut decoded),
+                "pitch={pitch}"
+            );
+            assert_eq!(
+                decoded.data[(sample_y * width + sample_x) * 4 + 3],
+                0,
+                "pitch={pitch}"
+            );
+            assert_eq!(
+                decoded.data[(45 * width + 45) * 4 + 3],
+                255,
+                "pitch={pitch}"
+            );
+            assert_eq!(decoded.data[3], 255, "pitch={pitch}");
+        }
     }
 
     #[test]
@@ -1134,6 +1504,37 @@ mod tests {
         // K-means centers move toward cluster means; histogram keeps bucket means.
         assert!(kmeans[0][0] >= 10 && kmeans[0][0] <= 12);
         assert!(kmeans[1][0] >= 238 && kmeans[1][0] <= 240);
+    }
+
+    #[test]
+    fn oklab_quantizer_is_deterministic_and_keeps_palette_in_srgb_range() {
+        let mut pixels = Vec::new();
+        for _ in 0..20 {
+            pixels.extend([[232, 42, 35, 255], [28, 82, 211, 255], [244, 231, 88, 255]]);
+        }
+        let source = image(10, 6, &pixels);
+        let first = palette_for(&source, 2, PaletteMode::Balanced, false, Quantizer::Oklab);
+        let second = palette_for(&source, 2, PaletteMode::Balanced, false, Quantizer::Oklab);
+        assert_eq!(first, second);
+        assert_eq!(first.len(), 2);
+        assert!(first.iter().all(|color| *color != [0, 0, 0]));
+    }
+
+    #[test]
+    fn oklab_conversion_round_trips_srgb_primaries_and_neutrals() {
+        for color in [
+            [0, 0, 0],
+            [255, 255, 255],
+            [255, 0, 0],
+            [0, 255, 0],
+            [0, 0, 255],
+            [128, 128, 128],
+        ] {
+            let converted = oklab_to_rgb(rgb_to_oklab(color));
+            for (actual, expected) in converted.into_iter().zip(color) {
+                assert!(actual.abs_diff(expected) <= 1, "{color:?} -> {converted:?}");
+            }
+        }
     }
 
     #[test]

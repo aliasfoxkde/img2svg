@@ -49,3 +49,5 @@ The tiny-detail filter removes isolated specks; it can also affect thin marks an
 ## Privacy
 
 Images are processed locally and are never uploaded. The hosted app stores history and settings in your browser only; clear site data to remove them.
+
+When installed as a PWA, supported browsers can open image files from the operating system's file menu or file manager. Browsers without the File Handling API keep using the normal file picker and drag-and-drop controls.
