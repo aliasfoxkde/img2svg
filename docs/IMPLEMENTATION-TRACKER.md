@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-26
 Branch: `main`
-Published base: `7f8c154` (latest source before this audit)
+Published base: `ea7b665` (`v0.5.0`)
 
 This file is the live checklist for the current cleanup and UI work. A checked item has evidence recorded here. Unchecked work remains open; do not infer completion from a code change alone.
 
@@ -15,10 +15,10 @@ This file is the live checklist for the current cleanup and UI work. A checked i
 - [x] Enforce Performance defaults of 10 and `< 5 px²` for fresh settings, imported sample settings, and existing version-2 browser settings.
 - [x] Keep the redundant-path checkbox at 16px and align its label and description.
 - [x] Center the export scale controls below “Other export formats” and verify every listed format is supported by the Rust exporter.
-- [ ] Keep current app and release builds distinct: current `v0.5.0`, archived `v0.4.0` and earlier tags.
+- [x] Keep the current app and release archives aligned: `v0.5.0` is tagged from the deployed source; `v0.4.0` and earlier tags remain separately archived.
 - [x] Add working PWA/offline support to the Rust CSR app and validate it in Chromium.
-- [ ] Build each published tag directly from Git for its unique Pages URL; old GitHub releases are immutable and cannot accept backfilled ZIP assets.
-- [ ] Pass CI and browser E2E for this exact source, publish tag `v0.5.0`, then verify every live version URL and the selector.
+- [x] Build each published tag directly from Git for its unique Pages URL; old GitHub releases are immutable and cannot accept backfilled ZIP assets.
+- [x] Pass CI and browser E2E for this source, publish tag `v0.5.0`, and verify the live app and selector.
 - [ ] Audit the Cloudflare mirror; it returns HTTP 200 but currently serves the app fallback for `versions.json`.
 
 ## Repository audit
@@ -76,7 +76,7 @@ This file is the live checklist for the current cleanup and UI work. A checked i
 - [x] Add a 5-color black-outline raster regression fixture and an E2E check for outline pixels when the palette slider reaches its image-specific maximum.
 - [x] Display the final SVG's exact UTF-8 byte length as the estimated SVG export size.
 - [x] Verify the FireCraft direct-link payload decodes byte-for-byte to the final copied SVG in browser E2E. The receiver's parser and final on-page rendering still need a live cross-repository acceptance fixture; do not claim that visual interoperability is proven by transport integrity alone.
-- [ ] After validation, publish the changes and verify the deployed app and its version selector.
+- [x] Publish the changes and verify the deployed app and its version selector.
 
 ### Validation receipt
 
@@ -87,6 +87,8 @@ This file is the live checklist for the current cleanup and UI work. A checked i
 - `npm test`: 7 passed.
 - `npm run test:e2e`: 1 browser workflow passed, including offline reload and lossless FireCraft URL payload check.
 - `cargo fmt --all -- --check` and `git diff --check`: passed.
+- GitHub CI run [52050970430](https://github.com/aliasfoxkde/img2svg/actions/runs/52050970430) passed; release run [52051357911](https://github.com/aliasfoxkde/img2svg/actions/runs/52051357911) published `v0.5.0` and its ZIP/checksum; Pages run [52051650429](https://github.com/aliasfoxkde/img2svg/actions/runs/52051650429) succeeded.
+- Live verification: root app, `/releases/v0.5.0/`, `versions.json`, `samples/manifest.json`, and `sw.js` returned HTTP 200. `versions.json` lists `v0.5.0` through `v0.1.0` with unique release URLs.
 
 ### Remaining gaps and next steps
 
