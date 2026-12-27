@@ -242,7 +242,7 @@ mod tests {
             for x in 0..width {
                 let border = (10..110).contains(&x)
                     && (10..70).contains(&y)
-                    && (x < 14 || x >= 106 || y < 14 || y >= 66);
+                    && (!(14..106).contains(&x) || !(14..66).contains(&y));
                 let color = if border {
                     [0, 0, 0, 255]
                 } else if (14..45).contains(&x) && (14..66).contains(&y) {
