@@ -10,7 +10,7 @@
   `npx wrangler@4.176.0 pages deploy` (Cloudflare Pages).
 - CI: `.github/workflows/ci.yml` runs rustfmt, clippy with `-D warnings`, the Rust tests and a
   JavaScript syntax check.
-- Current branch: `main` at `b9978ad` (drifted sentinel edge colors rejected before snapping).
+- Current branch: `main` at `7f8c154` before the 2026-12-26 palette/sample/PWA audit; see [IMPLEMENTATION-TRACKER.md](IMPLEMENTATION-TRACKER.md) for the working-tree delta and evidence.
 
 ## Audit findings (this pass)
 

@@ -12,16 +12,18 @@ Documentation lives in the [Wiki](https://github.com/aliasfoxkde/img2svg/wiki) (
 ## Features
 
 - Two tracing engines: Potrace (per-color binary masks, the default) and VTracer (smooth color regions).
-- Up to 256 colors, trace resolution, smoothing, simplification, cleanup, palette mode (balanced or vivid), and edge-background removal.
+- Color-layer count is capped to the source image's detected palette (up to 256 colors), with trace resolution, smoothing, cleanup, palette mode (balanced or vivid), and edge-background removal.
 - Line polish (connect lines, line thickness) and post-processing (speck removal, coordinate precision, brightness, contrast, saturation, hue).
 - Color-layer editor: recolor, hide, merge, or delete each traced color.
 - Automatic per-image settings, presets, before/after comparison slider, zoom, and a hover detail lens.
 - Real SVG gradients for smooth ramps.
 - History of recent traces, stored in the browser.
 - Installable PWA with an offline-cached app shell and browser-local conversion.
+- Browse the complete built-in sample catalog; the palette control reports an image-specific maximum.
 - Export SVG, SVGZ, ZIP, PDF, EPS, DXF, PNG, JPG, WEBP, TIFF, and AVIF.
 - Copy complete SVG, CSS and standalone HTML, and create local FireCraft direct-link QR codes.
 - Share the current edited SVG through a lossless FireCraft URL or the browser's native share sheet.
+- Show the generated SVG's UTF-8 file size before export.
 - Import PNG, JPG, WEBP, GIF, AVIF, BMP, TIFF, SVG, and JPEG XL (on demand).
 
 ## Repository layout

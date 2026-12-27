@@ -6,6 +6,8 @@ use crate::settings::{GradientMode, PaletteMode, Settings, Tracer};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ImageProfile {
     pub resolution: u32,
+    /// Total distinct 5-bit RGB buckets used by the palette builder.
+    pub distinct_color_buckets: usize,
     /// Distinct 5-bit color buckets needed to cover 95% of visible pixels.
     pub color_buckets: usize,
     /// Share of pixels belonging to the most common bucket.
@@ -142,6 +144,7 @@ pub fn profile(image: &RgbaImage) -> ImageProfile {
         ((width.max(height).clamp(500, 900) as f64 / 100.0).round() as u32 * 100).clamp(500, 900);
     ImageProfile {
         resolution,
+        distinct_color_buckets: histogram.len(),
         color_buckets,
         dominant_share: dominant as f64 / visible as f64,
         edge_density: edges as f64 / pairs.max(1) as f64,
@@ -288,6 +291,17 @@ mod tests {
         assert!(settings.monochrome);
         assert!(settings.quantize_k <= 6);
         assert_eq!(settings.simplify, 10);
+    }
+
+    #[test]
+    fn profile_reports_all_palette_colors_not_only_the_common_95_percent() {
+        let img = image(30, 10, |x, _| match x / 10 {
+            0 => [0, 0, 0, 255],
+            1 => [128, 128, 128, 255],
+            _ => [255, 255, 255, 255],
+        });
+
+        assert_eq!(profile(&img).distinct_color_buckets, 3);
     }
 
     #[test]

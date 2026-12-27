@@ -25,6 +25,7 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
       version: 3,
       settings: { simplify: 1, min_area: 0 },
     }));
+    Object.defineProperty(window, "Worker", { configurable: true, value: undefined });
   });
   await page.goto("/");
   await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller));
@@ -85,6 +86,14 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   await expect(page.locator("#simplify")).toHaveValue("10");
   await expect(page.locator("#minArea")).toHaveValue("5");
   await expect(page.locator("#vectorPolish")).not.toBeChecked();
+  await page.getByText("Performance", { exact: true }).click();
+  await page.locator(".sample-library > summary").click();
+  await expect(page.locator(".sample-card")).toHaveCount(26);
+  await page.getByRole("button", { name: /Spring bird/ }).click();
+  await expect(page.locator("#drop")).toContainText("Spring bird · Flat color illustration");
+  await page.getByText("Performance", { exact: true }).click();
+  await expect(page.locator("#simplify")).toHaveValue("10");
+  await page.getByText("Performance", { exact: true }).click();
   await page.getByRole("button", { name: "B&W" }).click();
   await expect(page.locator("#monochrome")).toBeChecked();
   await expect(page.locator("#colors")).toHaveValue("2");
@@ -93,10 +102,58 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   await expect(page.locator("#colors")).toHaveValue("8");
   await page.getByRole("button", { name: "Balanced" }).click();
   await expect(page.locator("#monochrome")).not.toBeChecked();
-  await page.locator("#resolution").press("Home");
+  const outlinedImage = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 120;
+    canvas.height = 80;
+    const context = canvas.getContext("2d");
+    const image = context.createImageData(canvas.width, canvas.height);
+    for (let y = 0; y < canvas.height; y += 1) {
+      for (let x = 0; x < canvas.width; x += 1) {
+        const inFrame = x >= 10 && x < 110 && y >= 10 && y < 70;
+        const border = inFrame && (x < 14 || x >= 106 || y < 14 || y >= 66);
+        const color = border ? [0, 0, 0] :
+          x < 44 && y >= 14 && y < 66 ? [220, 20, 20] :
+          x < 76 && y >= 14 && y < 66 ? [20, 40, 220] :
+          x < 106 && y >= 14 && y < 66 ? [20, 180, 60] : [245, 245, 245];
+        const offset = (y * canvas.width + x) * 4;
+        image.data.set([...color, 255], offset);
+      }
+    }
+    context.putImageData(image, 0, 0);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  await page.locator("#file").setInputFiles({
+    name: "outlined-color-blocks.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(outlinedImage, "base64"),
+  });
+  await expect(page.locator("#colors")).toHaveAttribute("max", "5");
   await page.locator("#colors").press("Home");
+  await expect(page.locator("#colors")).toHaveValue("2");
+  await page.locator("#colors").press("End");
+  await expect(page.locator("#colors")).toHaveValue("5");
+  await page.locator("#resolution").press("Home");
   await page.locator("#trace").click();
   await expect(page.locator("#downloads")).toBeVisible({ timeout: 120_000 });
+  await expect(page.locator("#svgSizeEstimate")).toContainText("Estimated SVG file size:");
+  await page.locator("#shareTrigger").click();
+  await page.getByRole("button", { name: "Copy SVG" }).click();
+  const outlinedSvg = await page.evaluate(() => navigator.clipboard.readText());
+  const outlinePixels = await page.evaluate(async (svg) => {
+    const image = new Image();
+    image.src = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0);
+    const isBlack = (x, y) => [...context.getImageData(x, y, 1, 1).data].slice(0, 3).every((channel) => channel < 32);
+    return [isBlack(12, 40), isBlack(60, 12)];
+  }, outlinedSvg);
+  expect(outlinedSvg).toContain('fill="#000000"');
+  expect(outlinePixels).toEqual([true, true]);
 
   await page.locator(".toolbar-select").selectOption("3");
   await expect(page.locator("#compare")).toHaveClass(/zoomed/);
@@ -121,7 +178,7 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   const lensCapture = PNG.sync.read(await page.locator("#lens").screenshot());
   const lensCenter = (Math.floor(lensCapture.height / 2) * lensCapture.width + Math.floor(lensCapture.width / 2)) * 4;
   const lensCenterColor = [...lensCapture.data.subarray(lensCenter, lensCenter + 3)];
-  expect(lensCenterColor).toEqual([39, 132, 208]);
+  expect(lensCenterColor.every((channel, index) => Math.abs(channel - [20, 180, 60][index]) <= 1)).toBe(true);
 
   await page.locator("#previewSvg").click();
   const previewDialog = page.getByRole("dialog", { name: "SVG preview" });
@@ -188,6 +245,10 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   await expect(page.getByRole("status")).toContainText("FireCraft link copied");
   const directURL = await page.evaluate(() => navigator.clipboard.readText());
   expect(directURL).toMatch(/^https:\/\/aliasfoxkde\.github\.io\/FireCraft\/app\/#import-svg-b64=/);
+  const encodedSvg = new URL(directURL).hash.match(/(?:#|&)import-svg-b64=([^&]*)/);
+  expect(encodedSvg).not.toBeNull();
+  const decodedSvg = Buffer.from(encodedSvg[1], "base64url").toString("utf8");
+  expect(decodedSvg).toBe(outlinedSvg);
 
   const qrButton = page.getByRole("button", { name: "QR Code" });
   await expect(qrButton).toBeEnabled();
@@ -229,9 +290,20 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
     createHash("sha256").update(await readFile(sample)).digest("hex"),
   );
 
+  const precachedUrls = await page.evaluate(async () => {
+    const names = await caches.keys();
+    return (await Promise.all(names.map(async (name) => {
+      const requests = await (await caches.open(name)).keys();
+      return requests.map((request) => request.url);
+    }))).flat();
+  });
+  expect(precachedUrls).toContain("http://127.0.0.1:4180/");
+  expect(precachedUrls.some((url) => /styles-[\da-f]+\.css$/.test(url))).toBe(true);
+  expect(precachedUrls.some((url) => /img2svg-web-[\da-f]+\.js$/.test(url))).toBe(true);
+  expect(precachedUrls.some((url) => /img2svg-web-[\da-f]+_bg\.wasm$/.test(url))).toBe(true);
   await context.setOffline(true);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "img2svg" })).toBeVisible();
+  await expect(page.locator("#sample")).toBeVisible();
   await context.setOffline(false);
 
   const largeImage = new PNG({ width: 1400, height: 900 });

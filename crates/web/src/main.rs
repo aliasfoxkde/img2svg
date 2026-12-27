@@ -10,13 +10,14 @@ use img2svg_core::auto::suggest_settings;
 use img2svg_core::edit::{apply_edits, unique_fills, Adjustments, LayerEdit};
 use img2svg_core::mask::{erode, grow, grow_within};
 use img2svg_core::svg::parse_color;
-use img2svg_core::{export, vectorize, ExportFormat, PaletteMode, RgbaImage, Settings};
+use img2svg_core::{export, ExportFormat, PaletteMode, RgbaImage, Settings};
 use leptos::html;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::{spawn_local, JsFuture};
@@ -388,6 +389,22 @@ async fn decode_source(
     }
 }
 
+fn color_layer_limit(image: &RgbaImage) -> u16 {
+    img2svg_core::auto::profile(image)
+        .distinct_color_buckets
+        .clamp(2, 256) as u16
+}
+
+fn format_file_size(bytes: usize) -> String {
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KiB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.2} MiB", bytes as f64 / (1024.0 * 1024.0))
+    }
+}
+
 async fn decode_with_browser(
     blob: &web_sys::Blob,
     resolution: u32,
@@ -405,30 +422,35 @@ async fn trace_blob(
 ) -> Result<img2svg_core::Traced, String> {
     let (width, height, data) = decode_source(&blob, settings.resolution).await?;
     let settings_json = serde_json::to_string(&settings).map_err(|error| error.to_string())?;
-    match trace_in_worker(width, height, &data, &settings_json) {
-        Ok(promise) => {
-            let value = JsFuture::from(promise).await.map_err(|error| {
-                error
-                    .as_string()
-                    .unwrap_or_else(|| "Tracing failed.".to_string())
-            })?;
-            let svg = value
+    let value = match trace_in_worker(width, height, &data, &settings_json) {
+        Ok(promise) => JsFuture::from(promise).await.map_err(|error| {
+            error
                 .as_string()
-                .ok_or_else(|| "Tracing failed.".to_string())?;
-            Ok(img2svg_core::Traced {
-                svg,
-                width,
-                height,
-                path_count: 0,
-            })
-        }
+                .unwrap_or_else(|| "Tracing failed.".to_string())
+        })?,
         Err(_) => {
-            // Workers are unavailable: trace on the main thread instead.
-            let image = RgbaImage::new(width as usize, height as usize, data)
-                .map_err(|error| error.to_string())?;
-            vectorize(image, &settings).map_err(|error| error.to_string())
+            // Keep the fallback on the same Potrace/VTracer and cleanup path as
+            // the worker. Calling core::vectorize here silently ignored the
+            // selected tracer and skipped the web-only output normalization.
+            let svg = trace_image(width, height, &data, &settings_json)
+                .await
+                .map_err(|error| {
+                    error
+                        .as_string()
+                        .unwrap_or_else(|| "Tracing failed.".to_string())
+                })?;
+            JsValue::from_str(&svg)
         }
-    }
+    };
+    let svg = value
+        .as_string()
+        .ok_or_else(|| "Tracing failed.".to_string())?;
+    Ok(img2svg_core::Traced {
+        svg,
+        width,
+        height,
+        path_count: 0,
+    })
 }
 
 struct TraceWorker {
@@ -824,6 +846,7 @@ fn App() -> impl IntoView {
         },
     );
     let vivid = RwSignal::new(initial_settings.palette_mode == PaletteMode::Vivid);
+    let max_color_layers = RwSignal::new(256u16);
     let remove_background = RwSignal::new(initial_settings.remove_background);
     let monochrome = RwSignal::new(initial_settings.monochrome);
     let gradient_mode = RwSignal::new(
@@ -891,7 +914,16 @@ fn App() -> impl IntoView {
     let source_menu_position = RwSignal::new((0.0f64, 0.0f64));
     let sample_loading = RwSignal::new(false);
     let previous_sample_id: RwSignal<Option<String>> = RwSignal::new(None);
+    let selected_sample_id = RwSignal::new(String::new());
     let sample_manifest: RwSignal<Vec<SampleEntry>> = RwSignal::new(Vec::new());
+    let sample_catalog = sample_manifest;
+    spawn_local(async move {
+        if let Ok(text) = fetch_text("./samples/manifest.json").await {
+            if let Ok(manifest) = serde_json::from_str::<Vec<SampleEntry>>(&text) {
+                sample_catalog.set(manifest);
+            }
+        }
+    });
     let preset = RwSignal::new("balanced".to_string());
     let compare_value = RwSignal::new(50u32);
     let zoom = RwSignal::new("1".to_string());
@@ -997,7 +1029,7 @@ fn App() -> impl IntoView {
     apply_theme();
 
     let apply_settings = move |settings: Settings| {
-        colors.set(settings.quantize_k);
+        colors.set(settings.quantize_k.min(max_color_layers.get_untracked()));
         resolution.set(settings.resolution.min(MAX_TRACE_RESOLUTION));
         smooth.set(settings.smoothing);
         simplify.set(settings.simplify);
@@ -1315,8 +1347,21 @@ fn App() -> impl IntoView {
         spawn_local(async move {
             if let Ok((width, height, data)) = decode_source(&blob, MAX_TRACE_RESOLUTION).await {
                 if let Ok(image) = RgbaImage::new(width as usize, height as usize, data) {
-                    if selection_version.get_untracked() == version && read_settings() == snapshot {
+                    if selection_version.get_untracked() == version {
+                        let layer_limit = color_layer_limit(&image);
+                        max_color_layers.set(layer_limit);
+                        colors.update(|current| *current = (*current).min(layer_limit));
+                    }
+                    let mut expected_snapshot = snapshot.clone();
+                    expected_snapshot.quantize_k = expected_snapshot
+                        .quantize_k
+                        .min(max_color_layers.get_untracked());
+                    if selection_version.get_untracked() == version
+                        && read_settings() == expected_snapshot
+                    {
                         let mut suggested = suggest_settings(&image);
+                        suggested.quantize_k =
+                            suggested.quantize_k.min(max_color_layers.get_untracked());
                         // Auto-detected defaults stay at or below 900 px; the slider goes to 1500.
                         suggested.resolution = suggested.resolution.min(900);
                         let summary = match suggested.gradient_mode {
@@ -1457,18 +1502,28 @@ fn App() -> impl IntoView {
             }
         }
         selection_version.update(|version| *version += 1);
+        max_color_layers.set(256);
+        selected_sample_id.set(String::new());
         source_name.set(format!("{name} · {:.2} MB", size / 1024.0 / 1024.0));
         selected_file.set(Some(blob));
         downloads_visible.set(false);
         status.set((String::new(), false));
     };
 
-    let load_sample = move || {
+    let load_sample: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
         if sample_loading.get_untracked() {
             return;
         }
         sample_loading.set(true);
-        status.set(("Loading a random sample…".to_string(), false));
+        let requested_id = selected_sample_id.get_untracked();
+        status.set((
+            if requested_id.is_empty() {
+                "Loading a random sample…".to_string()
+            } else {
+                "Loading sample…".to_string()
+            },
+            false,
+        ));
         let version = selection_version.get_untracked();
         let snapshot = read_settings();
         spawn_local(async move {
@@ -1480,19 +1535,27 @@ fn App() -> impl IntoView {
                     sample_manifest.set(manifest);
                 }
                 let manifest = sample_manifest.get_untracked();
-                let previous = previous_sample_id.get_untracked();
-                let choices: Vec<&SampleEntry> = manifest
-                    .iter()
-                    .filter(|sample| Some(&sample.id) != previous.as_ref())
-                    .collect();
-                let index = (js_sys::Math::random() * choices.len() as f64) as usize;
-                let sample = choices
-                    .get(index)
-                    .copied()
-                    .or_else(|| manifest.first())
-                    .ok_or_else(|| "No sample images are installed.".to_string())?
-                    .clone();
+                let sample = if requested_id.is_empty() {
+                    let previous = previous_sample_id.get_untracked();
+                    let choices: Vec<&SampleEntry> = manifest
+                        .iter()
+                        .filter(|sample| Some(&sample.id) != previous.as_ref())
+                        .collect();
+                    let index = (js_sys::Math::random() * choices.len() as f64) as usize;
+                    choices
+                        .get(index)
+                        .copied()
+                        .or_else(|| manifest.first())
+                        .cloned()
+                } else {
+                    manifest
+                        .iter()
+                        .find(|sample| sample.id == requested_id)
+                        .cloned()
+                }
+                .ok_or_else(|| "The requested sample is unavailable.".to_string())?;
                 previous_sample_id.set(Some(sample.id.clone()));
+                selected_sample_id.set(sample.id.clone());
                 let path = sample
                     .file
                     .split('/')
@@ -1521,9 +1584,23 @@ fn App() -> impl IntoView {
                 if selection_version.get_untracked() != version {
                     return Ok(());
                 }
-                choose(blob, filename, bytes.len() as f64);
+                choose(blob.clone(), filename, bytes.len() as f64);
+                selected_sample_id.set(sample.id.clone());
                 if read_settings() == snapshot {
-                    apply_settings(sample.settings.clone());
+                    let mut settings = sample.settings.clone();
+                    settings.simplify = 10;
+                    apply_settings(settings);
+                }
+                let selected_version = selection_version.get_untracked();
+                if let Ok((width, height, data)) = decode_source(&blob, MAX_TRACE_RESOLUTION).await
+                {
+                    if selection_version.get_untracked() == selected_version {
+                        if let Ok(image) = RgbaImage::new(width as usize, height as usize, data) {
+                            let limit = color_layer_limit(&image);
+                            max_color_layers.set(limit);
+                            colors.update(|current| *current = (*current).min(limit));
+                        }
+                    }
                 }
                 source_name.set(format!("{} · {}", sample.name, sample.category));
                 status.set((
@@ -1538,7 +1615,7 @@ fn App() -> impl IntoView {
             }
             sample_loading.set(false);
         });
-    };
+    });
 
     let trace = move || {
         if tracing.get_untracked() {
@@ -1890,7 +1967,7 @@ fn App() -> impl IntoView {
             "greyscale" => (8u16, 700u32, 20u8, 10u8, 0u8),
             _ => (8u16, 700u32, 20u8, 10u8, 0u8),
         };
-        colors.set(settings.0);
+        colors.set(settings.0.min(max_color_layers.get_untracked()));
         resolution.set(settings.1.min(MAX_TRACE_RESOLUTION));
         smooth.set(settings.2);
         simplify.set(settings.3);
@@ -1941,7 +2018,9 @@ fn App() -> impl IntoView {
     };
 
     // Kick off the initial sample after the first render.
-    let initial = Closure::once_into_js(load_sample);
+    let initial_load_sample = Arc::clone(&load_sample);
+    let random_sample = Arc::clone(&load_sample);
+    let initial = Closure::once_into_js(move || initial_load_sample());
     let _ = web_sys::Window::set_timeout_with_callback_and_timeout_and_arguments_0(
         &window(),
         initial.unchecked_ref::<js_sys::Function>(),
@@ -2082,6 +2161,39 @@ fn App() -> impl IntoView {
                             </div>
                         </div>
                     })}
+                    <details class="sample-library">
+                        <summary>
+                            "Browse all samples ("
+                            <span>{move || sample_manifest.get().len()}</span>
+                            ")"
+                        </summary>
+                        <div class="sample-grid" aria-label="Sample images">
+                            <For
+                                each=move || sample_manifest.get()
+                                key=|sample| sample.id.clone()
+                                children=move |sample| {
+                                    let encoded_path = sample.file.split('/').map(|part| {
+                                        js_sys::encode_uri_component(part).as_string().unwrap_or_else(|| part.to_string())
+                                    }).collect::<Vec<_>>().join("/");
+                                    let image_url = format!("./samples/{encoded_path}");
+                                    let selected_id = sample.id.clone();
+                                    let button_id = selected_id.clone();
+                                    let sample_name = sample.name.clone();
+                                    let sample_category = sample.category.clone();
+                                    let load_sample = load_sample.clone();
+                                    view! {
+                                        <button class="sample-card" class:active=move || selected_sample_id.get() == selected_id
+                                            type="button" title=sample.description
+                                            on:click=move |_| { selected_sample_id.set(button_id.clone()); load_sample(); }>
+                                            <img src=image_url alt="" loading="lazy"/>
+                                            <span>{sample_name}</span>
+                                            <small>{sample_category}</small>
+                                        </button>
+                                    }
+                                }
+                            />
+                        </div>
+                    </details>
                     <div class="preset-label">
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8Z"/></svg>
                         "Quick Presets"
@@ -2098,7 +2210,7 @@ fn App() -> impl IntoView {
                     <div class="controls">
                         <div class="control">
                             <label for="colors">"Color layers " <span id="colorsValue">{move || colors.get()}</span></label>
-                            <input id="colors" type="range" min="2" max="256" prop:value=move || colors.get().to_string()
+                            <input id="colors" type="range" min="2" max=move || max_color_layers.get().to_string() prop:value=move || colors.get().to_string()
                                 on:input=move |event| { if let Some(value) = range_input(event) { colors.set(value as u16); preset.set(String::new()); } }/>
                         </div>
                         <div class="control">
@@ -2308,7 +2420,7 @@ fn App() -> impl IntoView {
                             <svg class="btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M6 4l14 8-14 8V4Z"/></svg>
                             "Trace Image"
                         </button>
-                        <button id="sample" class="btn" disabled=move || sample_loading.get() on:click=move |_| load_sample()>"Load Random Sample"</button>
+                        <button id="sample" class="btn" disabled=move || sample_loading.get() on:click=move |_| { selected_sample_id.set(String::new()); random_sample(); }>{move || if sample_loading.get() { "Loading sample…" } else { "Load Random Sample" }}</button>
                         <button id="detect" class="btn" disabled=move || selected_file.get().is_none() || tracing.get()
                             on:click=move |_| { if let Some(blob) = selected_file.get_untracked() { detect(blob); } }>"Detect Settings"</button>
                     </div>
@@ -2578,6 +2690,11 @@ fn App() -> impl IntoView {
                         </Show>
                         <section class="export-section other-exports">
                             <h3>"Other export formats"</h3>
+                            <p id="svgSizeEstimate" class="file-size-estimate">
+                                "Estimated SVG file size: "
+                                {move || svg_text.get().map(|svg| format_file_size(svg.len())).unwrap_or_else(|| "—".to_string())}
+                                " · raster exports vary by format and scale"
+                            </p>
                             <div class="export-scale">
                                 <label for="exportScale">"Raster scale"</label>
                                 <select id="exportScale" class="btn" prop:value=move || export_scale.get().to_string()

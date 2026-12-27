@@ -1,22 +1,22 @@
 # Implementation tracker
 
-Last updated: 2026-12-25
+Last updated: 2026-12-26
 Branch: `main`
-Published base: `ead2a664173edf71bbdfeffda5b9eccf9ba04517`
+Published base: `7f8c154` (latest source before this audit)
 
 This file is the live checklist for the current cleanup and UI work. A checked item has evidence recorded here. Unchecked work remains open; do not infer completion from a code change alone.
 
 ## Current audit checklist
 
-- [ ] Restore Share as an anchored popup menu with working outside-click, Escape, copy, QR, and device-share actions.
-- [ ] Show the hover magnifier as a real 3× image preview, with a label that says “3× zoom preview.”
-- [ ] Match the SVG preview popup checkerboard to the small preview canvas.
-- [ ] Make Fit match adjacent zoom controls and verify zoom, Fit, and scale selection in a browser.
-- [ ] Enforce Performance defaults of 10 and `< 5 px²` for fresh settings, imported sample settings, and existing version-2 browser settings.
-- [ ] Keep the redundant-path checkbox at 16px and align its label and description.
-- [ ] Center the export scale controls below “Other export formats” and verify every listed format is supported by the Rust exporter.
+- [x] Restore Share as an anchored popup menu with working outside-click, Escape, copy, QR, and device-share actions.
+- [x] Show the hover magnifier as a real 3× image preview, with a label that says “3× zoom preview.”
+- [x] Match the SVG preview popup checkerboard to the small preview canvas.
+- [x] Make Fit match adjacent zoom controls and verify zoom, Fit, and scale selection in a browser.
+- [x] Enforce Performance defaults of 10 and `< 5 px²` for fresh settings, imported sample settings, and existing version-2 browser settings.
+- [x] Keep the redundant-path checkbox at 16px and align its label and description.
+- [x] Center the export scale controls below “Other export formats” and verify every listed format is supported by the Rust exporter.
 - [ ] Keep current app and release builds distinct: current `v0.5.0`, archived `v0.4.0` and earlier tags.
-- [ ] Add working PWA/offline support to the Rust CSR app and validate it in Chromium.
+- [x] Add working PWA/offline support to the Rust CSR app and validate it in Chromium.
 - [ ] Build each published tag directly from Git for its unique Pages URL; old GitHub releases are immutable and cannot accept backfilled ZIP assets.
 - [ ] Pass CI and browser E2E for this exact source, publish tag `v0.5.0`, then verify every live version URL and the selector.
 - [ ] Audit the Cloudflare mirror; it returns HTTP 200 but currently serves the app fallback for `versions.json`.
@@ -64,5 +64,34 @@ This file is the live checklist for the current cleanup and UI work. A checked i
 - [x] `cargo +1.100.1 fmt --all -- --check` passed.
 - [x] `git diff --check` passed.
 - [x] Earlier source tranche: `cargo test --locked -p img2svg-core -p img2svg-server -p img2svg-mcp` passed (185/3/3 before the last two tests).
-- [ ] Web wasm build and browser checks for the current UI edits are pending.
+- [x] Release WASM build and Trunk bundle passed after the current edits.
+- [x] Chromium E2E passed: all 26 sample entries, Performance defaults, image-specific palette maximum, black outline pixels, no-Worker trace, SVG size, lossless FireCraft URL bytes, preview/zoom/exports, and offline reload.
+
+## Palette, samples, and FireCraft audit (2026-12-26)
+
+- [x] Limit the Color Layers slider to the number of distinct 5-bit RGB palette buckets in the decoded source (clamped to the UI-supported 2–256 range); clamp settings after image detection and sample load.
+- [x] Make the sample browser enumerate the manifest, and add a repository test that compares the manifest against every shipped sample asset.
+- [x] Force the requested Performance → Remove tiny details default (10) when applying built-in sample settings; preserve the existing `< 5 px²` minimum-area default.
+- [x] Make the no-Worker browser path call the same web trace pipeline as the Worker path, including Potrace selection and web post-processing.
+- [x] Add a 5-color black-outline raster regression fixture and an E2E check for outline pixels when the palette slider reaches its image-specific maximum.
+- [x] Display the final SVG's exact UTF-8 byte length as the estimated SVG export size.
+- [x] Verify the FireCraft direct-link payload decodes byte-for-byte to the final copied SVG in browser E2E. The receiver's parser and final on-page rendering still need a live cross-repository acceptance fixture; do not claim that visual interoperability is proven by transport integrity alone.
+- [ ] After validation, publish the changes and verify the deployed app and its version selector.
+
+### Validation receipt
+
+- `cargo test --locked -p img2svg-core`: 189 passed, 1 ignored benchmark.
+- `cargo test --locked -p img2svg-web --bin img2svg-web`: 7 passed.
+- `cargo build --locked -p img2svg-web --target wasm32-unknown-unknown --release`: passed.
+- `trunk build --release --public-url ./`: passed.
+- `npm test`: 7 passed.
+- `npm run test:e2e`: 1 browser workflow passed, including offline reload and lossless FireCraft URL payload check.
+- `cargo fmt --all -- --check` and `git diff --check`: passed.
+
+### Remaining gaps and next steps
+
+1. Capture a deterministic SVG that currently imports incorrectly in FireCraft, then test that exact artifact through the direct-link and postMessage paths and compare rendered pixels in FireCraft. The existing converter-side tests prove payload integrity, not receiver-side visual correctness.
+2. Add a source-image palette fixture set covering anti-aliased edges, transparent pixels, JPEG noise, and gradients. Current maximum uses quantizer palette buckets, so noisy sources can legitimately reach the 256-layer ceiling.
+3. Run a visual corpus review for Potrace and VTracer at low and maximum layer counts, with explicit thin black outlines, nested holes, and near-black colors. The synthetic regression guards one outline case, not all topology combinations.
+4. Keep the general repo audit items above open until each has its own evidence; this pass does not close server/MCP route coverage, physical QR scans, memory caps, or hosting configuration follow-ups.
 

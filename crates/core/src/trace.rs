@@ -235,6 +235,55 @@ mod tests {
     }
 
     #[test]
+    fn max_color_layers_keeps_black_outline_geometry() {
+        let (width, height) = (120usize, 80usize);
+        let mut data = vec![0u8; width * height * 4];
+        for y in 0..height {
+            for x in 0..width {
+                let border = (10..110).contains(&x)
+                    && (10..70).contains(&y)
+                    && (x < 14 || x >= 106 || y < 14 || y >= 66);
+                let color = if border {
+                    [0, 0, 0, 255]
+                } else if (14..45).contains(&x) && (14..66).contains(&y) {
+                    [220, 20, 20, 255]
+                } else if (45..76).contains(&x) && (14..66).contains(&y) {
+                    [20, 40, 220, 255]
+                } else if (76..106).contains(&x) && (14..66).contains(&y) {
+                    [20, 180, 60, 255]
+                } else {
+                    [245, 245, 245, 255]
+                };
+                let offset = (y * width + x) * 4;
+                data[offset..offset + 4].copy_from_slice(&color);
+            }
+        }
+        let image = RgbaImage::new(width, height, data).unwrap();
+        let traced = vectorize(
+            image,
+            &Settings {
+                tracer: crate::settings::Tracer::Vtracer,
+                gradient_mode: crate::settings::GradientMode::Off,
+                quantize_k: 5,
+                simplify: 1,
+                ..Settings::default()
+            },
+        )
+        .unwrap();
+        let rendered = crate::raster::rasterize(&traced.svg, 1).unwrap();
+        let is_black = |x: usize, y: usize| {
+            let offset = (y * rendered.width + x) * 4;
+            rendered.data[offset..offset + 3]
+                .iter()
+                .all(|channel| *channel < 32)
+        };
+
+        assert!(traced.svg.contains("fill=\"#000000\""));
+        assert!(is_black(12, 40));
+        assert!(is_black(60, 12));
+    }
+
+    #[test]
     fn stronger_speckle_filter_drops_isolated_dots_and_keeps_main_shape() {
         let (width, height) = (120usize, 120usize);
         let mut data = vec![255u8; width * height * 4];

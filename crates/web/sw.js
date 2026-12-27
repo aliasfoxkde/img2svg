@@ -1,28 +1,58 @@
 const CACHE_PREFIX = "img2svg-rust-pwa-";
-const CACHE_NAME = `${CACHE_PREFIX}v1`;
+const CACHE_NAME = `${CACHE_PREFIX}v2`;
 const SHELL_FILES = [
-  "./",
   "./manifest.webmanifest",
   "./icon.svg",
-  "./styles.css",
-  "./img2svg-web.js",
-  "./img2svg-web_bg.wasm",
   "./vendor/potrace-wasm.js",
   "./samples/manifest.json",
 ];
 
+async function precacheShell(cache) {
+  const scope = new URL(self.registration.scope);
+  const indexUrl = new URL("./", scope);
+  const requests = new Set([indexUrl.href]);
+  for (const path of SHELL_FILES) requests.add(new URL(path, scope).href);
+
+  try {
+    const indexRequest = new Request(indexUrl, { cache: "reload" });
+    const response = await fetch(indexRequest);
+    if (response.ok) {
+      await cache.put(indexRequest, response.clone());
+      const html = await response.text();
+      const references = [
+        ...html.matchAll(/(?:src|href)=["']([^"']+)["']/g),
+        ...html.matchAll(/["']([^"']+\.wasm)(?:\?[^"']*)?["']/g),
+      ];
+      for (const match of references) {
+        try {
+          const asset = new URL(match[1], indexUrl);
+          if (asset.origin === scope.origin && asset.pathname.startsWith(scope.pathname)) {
+            requests.add(asset.href);
+          }
+        } catch {
+          // Ignore inline data URLs and malformed references.
+        }
+      }
+    }
+  } catch {
+    // Keep the worker installable if the app shell is temporarily unavailable.
+  }
+
+  await Promise.all([...requests].map(async (url) => {
+    try {
+      const request = new Request(url, { cache: "reload" });
+      const response = await fetch(request);
+      if (response.ok) await cache.put(request, response);
+    } catch {
+      // Optional assets may be unavailable while the service worker installs.
+    }
+  }));
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    await Promise.all(SHELL_FILES.map(async (path) => {
-      const request = new Request(new URL(path, self.registration.scope), { cache: "reload" });
-      try {
-        const response = await fetch(request);
-        if (response.ok) await cache.put(request, response);
-      } catch {
-        // Keep the worker installable when an optional asset is temporarily unavailable.
-      }
-    }));
+    await precacheShell(cache);
     await self.skipWaiting();
   })());
 });
