@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-26
 Branch: `main`
-Published base: `ea7b665` (`v0.5.0`)
+Published base: `96db780` (`v0.5.1`)
 
 This file is the live checklist for the current cleanup and UI work. A checked item has evidence recorded here. Unchecked work remains open; do not infer completion from a code change alone.
 
@@ -15,10 +15,10 @@ This file is the live checklist for the current cleanup and UI work. A checked i
 - [x] Enforce Performance defaults of 10 and `< 5 px²` for fresh settings, imported sample settings, and existing version-2 browser settings.
 - [x] Keep the redundant-path checkbox at 16px and align its label and description.
 - [x] Center the export scale controls below “Other export formats” and verify every listed format is supported by the Rust exporter.
-- [x] Keep the current app and release archives aligned: `v0.5.0` is tagged from the deployed source; `v0.4.0` and earlier tags remain separately archived.
+- [x] Keep the current app and release archives aligned: `v0.5.1` is tagged from the deployed source; `v0.5.0` and earlier tags remain separately archived.
 - [x] Add working PWA/offline support to the Rust CSR app and validate it in Chromium.
 - [x] Build each published tag directly from Git for its unique Pages URL; old GitHub releases are immutable and cannot accept backfilled ZIP assets.
-- [x] Pass CI and browser E2E for this source, publish tag `v0.5.0`, and verify the live app and selector.
+- [x] Pass CI and browser E2E for this source, publish tag `v0.5.1`, and verify the live app and selector.
 - [ ] Audit the Cloudflare mirror; it returns HTTP 200 but currently serves the app fallback for `versions.json`.
 
 ## Repository audit
@@ -103,7 +103,8 @@ This file is the live checklist for the current cleanup and UI work. A checked i
 - `HOST_BUILD_LEASE_ACTIVE=1 trunk build --release --public-url ./`: passed.
 - `npm run test:e2e -- --reporter=line`: passed, including 320, 390, and 768 px layout checks.
 - `cargo fmt --all -- --check` and `git diff --check`: passed.
-- Assigned to `v0.5.1` so the live app and version dropdown entry will point to the same artifact; release and Pages deployment are pending CI.
+- Published as `v0.5.1`; live root and `/releases/v0.5.1/` serve matching JavaScript/WASM asset names. `versions.json` returns HTTP 200 and maps `v0.5.1` to its unique release URL.
+- GitHub CI [52054681069](https://github.com/aliasfoxkde/img2svg/actions/runs/52054681069), Release [52055000259](https://github.com/aliasfoxkde/img2svg/actions/runs/52055000259), and Pages [52055254036](https://github.com/aliasfoxkde/img2svg/actions/runs/52055254036) all passed.
 
 ### Remaining gaps and next steps
 
