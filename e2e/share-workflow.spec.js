@@ -271,6 +271,36 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   await expect(dialog).toBeHidden();
   await expect(page.locator("#qrTrigger")).toBeFocused();
 
+  for (const width of [320, 390, 768]) {
+    await page.setViewportSize({ width, height: 844 });
+    const mobileLayout = await page.evaluate(() => {
+      const rect = (selector) => {
+        const element = document.querySelector(selector);
+        const box = element?.getBoundingClientRect();
+        return box && { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height };
+      };
+      return {
+        viewport: window.innerWidth,
+        documentWidth: document.documentElement.scrollWidth,
+        title: rect(".hero h1"),
+        tagline: rect(".hero .tagline"),
+        heroActions: rect(".hero-actions"),
+        previewCard: rect(".preview-card"),
+        previewTitle: rect(".preview-card h2"),
+        previewToolbar: rect(".preview-card .preview-toolbar"),
+        overflowing: [...document.querySelectorAll("body *")].map((element) => {
+          const box = element.getBoundingClientRect();
+          return { tag: element.tagName, className: typeof element.className === "string" ? element.className : "", id: element.id, right: Math.round(box.right), width: Math.round(box.width) };
+        }).filter((element) => element.right > window.innerWidth + 1).slice(-12),
+      };
+    });
+    expect(mobileLayout.documentWidth, `horizontal overflow at ${width}px: ${JSON.stringify(mobileLayout.overflowing)}`).toBeLessThanOrEqual(width);
+    expect(mobileLayout.tagline.width, `compressed tagline at ${width}px`).toBeGreaterThan(100);
+    expect(mobileLayout.heroActions.top, `header actions overlap brand at ${width}px`).toBeGreaterThanOrEqual(mobileLayout.title.bottom);
+    expect(mobileLayout.previewToolbar.left, `preview toolbar outside card at ${width}px`).toBeGreaterThanOrEqual(mobileLayout.previewCard.left);
+    expect(mobileLayout.previewToolbar.right, `preview toolbar outside card at ${width}px`).toBeLessThanOrEqual(mobileLayout.previewCard.right);
+    expect(mobileLayout.previewToolbar.top, `preview toolbar overlaps title at ${width}px`).toBeGreaterThanOrEqual(mobileLayout.previewTitle.bottom);
+  }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: testInfo.outputPath("share-mobile.png"), fullPage: true });
   const shareBox = await page.locator("#shareActions").boundingBox();

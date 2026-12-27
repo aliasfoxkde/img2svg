@@ -2447,7 +2447,7 @@ fn App() -> impl IntoView {
                         <div class="progress-bar"></div>
                     </div>
                 </section>
-                <section class="card">
+                <section class="card preview-card">
                     <div class="card-head card-head-split">
                         <div class="card-head-main">
                             <span class="card-icon card-icon-preview" aria-hidden="true">

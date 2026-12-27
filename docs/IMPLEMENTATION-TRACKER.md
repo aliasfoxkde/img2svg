@@ -90,6 +90,21 @@ This file is the live checklist for the current cleanup and UI work. A checked i
 - GitHub CI run [52050970430](https://github.com/aliasfoxkde/img2svg/actions/runs/52050970430) passed; release run [52051357911](https://github.com/aliasfoxkde/img2svg/actions/runs/52051357911) published `v0.5.0` and its ZIP/checksum; Pages run [52051650429](https://github.com/aliasfoxkde/img2svg/actions/runs/52051650429) succeeded.
 - Live verification: root app, `/releases/v0.5.0/`, `versions.json`, `samples/manifest.json`, and `sw.js` returned HTTP 200. `versions.json` lists `v0.5.0` through `v0.1.0` with unique release URLs.
 
+## Mobile layout audit (2026-12-26)
+
+- [x] Fix the narrow header: keep the title/tagline readable and wrap the version picker and action buttons beneath the brand.
+- [x] Stack the preview title and toolbar on tablet and mobile widths; wrap toolbar controls inside the card.
+- [x] Stack and wrap footer content on phones to prevent page-level horizontal scrolling.
+- [x] Add browser geometry checks at 320, 390, and 768 CSS pixels for horizontal overflow, compressed tagline, and preview header collisions.
+- [x] Inspect the 390 px browser screenshot after the regression passed.
+
+### Validation receipt
+
+- `HOST_BUILD_LEASE_ACTIVE=1 trunk build --release --public-url ./`: passed.
+- `npm run test:e2e -- --reporter=line`: passed, including 320, 390, and 768 px layout checks.
+- `cargo fmt --all -- --check` and `git diff --check`: passed.
+- Assigned to `v0.5.1` so the live app and version dropdown entry will point to the same artifact; release and Pages deployment are pending CI.
+
 ### Remaining gaps and next steps
 
 1. Capture a deterministic SVG that currently imports incorrectly in FireCraft, then test that exact artifact through the direct-link and postMessage paths and compare rendered pixels in FireCraft. The existing converter-side tests prove payload integrity, not receiver-side visual correctness.

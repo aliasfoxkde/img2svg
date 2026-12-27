@@ -2413,20 +2413,115 @@ html:not(.dark) .editor-label {
 @media (max-width: 900px) {
   body { overflow: auto; }
   .wrap { height: auto; }
+  .grid { grid-template-columns: 1fr; }
+  .preview-card .card-head-split {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .preview-card .card-head-main,
+  .preview-card .preview-toolbar {
+    width: 100%;
+  }
+  .preview-card .preview-toolbar {
+    flex-wrap: wrap;
+  }
 }
 
 @media (max-width: 760px) {
-  .grid { grid-template-columns: 1fr; }
   .hero { padding-top: 32px; }
   .controls { gap: 10px; }
   .result { height: 280px; }
 }
 
 @media (max-width: 720px) {
+  .app-footer {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .footer-brand,
+  .footer-links {
+    flex-wrap: wrap;
+  }
   .hero-actions {
     position: static;
-    justify-content: center;
-    margin-top: 12px;
+    flex: 1 0 100%;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    margin-top: 2px;
+  }
+  .hero {
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 18px 0 14px;
+  }
+  .hero-brand {
+    width: 100%;
+    align-items: flex-start;
+  }
+  .hero-copy {
+    flex: 1;
+  }
+  .hero .tagline {
+    max-width: 48ch;
+    line-height: 1.45;
+  }
+  .version-picker {
+    max-width: 100%;
+  }
+  .version-select {
+    max-width: min(132px, 36vw);
+    min-width: 0;
+  }
+  .card {
+    padding: 18px;
+  }
+  .preview-card .card-head-split {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .preview-card .card-head-main {
+    width: 100%;
+  }
+  .preview-card .preview-toolbar {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  .preview-card .toolbar-select {
+    min-width: 68px;
+  }
+}
+
+@media (max-width: 420px) {
+  .wrap {
+    width: calc(100% - 20px);
+  }
+  .hero-brand {
+    gap: 10px;
+  }
+  .brand-mark svg {
+    width: 32px;
+    height: 32px;
+  }
+  .hero h1 {
+    font-size: 27px;
+  }
+  .hero-actions {
+    gap: 6px;
+  }
+  .theme-toggle,
+  .history-toggle {
+    padding-inline: 9px;
+  }
+  .card {
+    padding: 14px;
+    border-radius: 14px;
+  }
+  .preview-card .preview-toolbar {
+    gap: 8px;
   }
 }
 
