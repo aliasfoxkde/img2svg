@@ -58,12 +58,18 @@ jobs:
           versions='[]'
           while IFS= read -r tag; do
             [ -n "$tag" ] || continue
-            version_root="${RUNNER_TEMP}/img2svg-release-${tag}"
-            git worktree add --quiet --detach "$version_root" "$tag"
-            (cd "$version_root/crates/web" && trunk build --release --public-url ./)
             mkdir -p "crates/web/dist/releases/${tag}"
-            cp -a "$version_root/crates/web/dist/." "crates/web/dist/releases/${tag}/"
-            git worktree remove --force "$version_root"
+            archive_dir="${RUNNER_TEMP}/img2svg-release-archive-${tag}"
+            mkdir -p "$archive_dir"
+            if gh release download "$tag" --pattern "img2svg-web-${tag}.zip" --dir "$archive_dir"; then
+              unzip -q "$archive_dir/img2svg-web-${tag}.zip" -d "crates/web/dist/releases/${tag}"
+            else
+              version_root="${RUNNER_TEMP}/img2svg-release-${tag}"
+              git worktree add --quiet --detach "$version_root" "$tag"
+              (cd "$version_root/crates/web" && trunk build --release --public-url ./)
+              cp -a "$version_root/crates/web/dist/." "crates/web/dist/releases/${tag}/"
+              git worktree remove --force "$version_root"
+            fi
             versions=$(jq --arg tag "$tag" --arg url "https://aliasfoxkde.github.io/img2svg/releases/${tag}/" '. + [{"tag":$tag,"url":$url}]' <<< "$versions")
           done <<< "$tags"
           jq -n --arg current "${GITHUB_SHA}" --argjson releases "$versions" '{current:$current,releases:$releases}' > crates/web/dist/versions.json
