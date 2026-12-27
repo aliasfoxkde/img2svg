@@ -143,7 +143,7 @@ This tranche implements the concrete engineering findings from the source-level 
 - [x] Add image file handlers to the web manifest and consume launch files when the browser exposes the File Handling API.
 - [x] Reuse the existing source-file pipeline; keep the regular picker/drop flow as the fallback.
 - [x] Add browser tests for launch-file delivery, ordinary picker fallback, and no extra network upload.
-- **Gate:** no worker or server dependency; launched file appears as the selected source and can be traced normally; both current and versioned release builds include the handler.
+- **Gate:** no worker or server dependency; launched file appears as the selected source and can be traced normally; both current and versioned release builds include the handler. Browser tests pass and live manifests return HTTP 200.
 
 ### Already satisfied / intentionally not reworked
 
@@ -160,5 +160,13 @@ This tranche implements the concrete engineering findings from the source-level 
 - [x] Phase 1: two complete Histogram runs match all 26 baseline rows; corrupt-sample handling is fail-clear by construction.
 - [x] Phase 2: three pitch/phase JPEG fixtures and false-positive checks pass; forcing recovery on all 26 current samples produces identical SVG sizes, path counts, and fidelity metrics.
 - [x] Phase 3: three 26-sample quantizer CSVs recorded; Histogram remains default and OKLab remains experimental.
-- [ ] Phase 4: implementation complete; run PWA launch/fallback browser checks and verify versioned manifest output.
+- [x] Phase 4: PWA launch/fallback browser checks pass; GitHub Pages and Cloudflare current manifests return HTTP 200; all seven versioned GitHub Pages URLs return HTTP 200.
+
+### Release and hosting receipt
+
+- Release `v0.6.0` is published with the web bundle and SHA-256 checksum. CI and release workflows passed.
+- GitHub Pages deploy run [52161279997](https://github.com/aliasfoxkde/img2svg/actions/runs/52161279997) passed after reusing release bundles where available and building older tags that lack artifacts.
+- Live current app: [GitHub Pages](https://aliasfoxkde.github.io/img2svg/) and [Cloudflare Pages](https://img2svg-aliasfoxkde.pages.dev/). Both version manifests and PWA manifests return HTTP 200.
+- The version selector lists `v0.6.0`, `v0.5.1`, `v0.5.0`, `v0.4.0`, `v0.3.0`, `v0.2.0`, and `v0.1.0`; each version directory returned HTTP 200 in the live check.
+- The Pages workflow prefers the exact web bundle attached to each release and builds from the tag only when no bundle exists. This avoids rebuilding published artifacts on every site deployment.
 
