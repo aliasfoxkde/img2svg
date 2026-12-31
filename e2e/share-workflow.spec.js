@@ -43,12 +43,35 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   await page.locator("#drop").click({ button: "right" });
   const sourceMenu = page.getByRole("menu", { name: "Source image actions" });
   await expect(sourceMenu).toBeVisible();
+  const menuStyle = await sourceMenu.evaluate((element) => ({
+    background: getComputedStyle(element).backgroundColor,
+    width: element.getBoundingClientRect().width,
+    shadow: getComputedStyle(element).boxShadow,
+  }));
+  expect(menuStyle.background).not.toBe("rgba(0, 0, 0, 0)");
+  expect(menuStyle.width).toBeGreaterThan(180);
+  expect(menuStyle.shadow).not.toBe("none");
   const sourceAccessibility = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag2aaa", "wcag21aa", "wcag21aaa"])
     .analyze();
   expect(sourceAccessibility.violations).toEqual([]);
   await page.getByRole("menuitem", { name: "Paste image from clipboard" }).click();
   await expect(page.locator("#drop .thumb")).toBeVisible();
+  await page.locator("#editInput").click();
+  const editorDialog = page.getByRole("dialog", { name: "Edit input image" });
+  await expect(editorDialog).toBeVisible();
+  const editorClose = page.getByRole("button", { name: "Close editor" });
+  const editorBox = await editorDialog.boundingBox();
+  const closeBox = await editorClose.boundingBox();
+  expect(editorBox).not.toBeNull();
+  expect(closeBox).not.toBeNull();
+  expect(closeBox.x + closeBox.width).toBeGreaterThan(editorBox.x + editorBox.width - 48);
+  expect(closeBox.y).toBeLessThan(editorBox.y + 54);
+  await editorClose.click();
+  await expect(page.locator(".editor-backdrop")).not.toHaveClass(/\bopen\b/);
+  await page.locator("#editInput").click();
+  await page.locator(".editor-backdrop").click({ position: { x: 8, y: 8 } });
+  await expect(page.locator(".editor-backdrop")).not.toHaveClass(/\bopen\b/);
   await page.locator("#drop").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Copy source image as PNG" }).click();
   await expect(page.getByRole("status")).toContainText("Source image copied as PNG");
@@ -139,7 +162,7 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
     mimeType: "image/png",
     buffer: Buffer.from(outlinedImage, "base64"),
   });
-  await page.getByText("General", { exact: true }).click();
+  await page.getByText("⚙️ General", { exact: true }).click();
   await expect(page.locator("#colors")).toHaveAttribute("max", "5");
   await page.locator("#colors").press("Home");
   await expect(page.locator("#colors")).toHaveValue("2");
@@ -315,7 +338,7 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
     });
     expect(mobileLayout.documentWidth, `horizontal overflow at ${width}px: ${JSON.stringify(mobileLayout.overflowing)}`).toBeLessThanOrEqual(width);
     expect(mobileLayout.tagline.width, `compressed tagline at ${width}px`).toBeGreaterThan(100);
-    expect(mobileLayout.heroActions.top, `header actions overlap brand at ${width}px`).toBeGreaterThanOrEqual(mobileLayout.title.bottom);
+    expect(mobileLayout.heroActions.left, `header icons overlap title at ${width}px`).toBeGreaterThanOrEqual(mobileLayout.title.right - 2);
     expect(mobileLayout.previewToolbar.left, `preview toolbar outside card at ${width}px`).toBeGreaterThanOrEqual(mobileLayout.previewCard.left);
     expect(mobileLayout.previewToolbar.right, `preview toolbar outside card at ${width}px`).toBeLessThanOrEqual(mobileLayout.previewCard.right);
     expect(mobileLayout.previewToolbar.top, `preview toolbar overlaps title at ${width}px`).toBeGreaterThanOrEqual(mobileLayout.previewTitle.bottom);
@@ -329,6 +352,7 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   const closeShare = page.getByRole("button", { name: "Close Share popup" });
   if (await closeShare.isVisible()) await closeShare.click();
 
+  await page.getByRole("tab", { name: "Source Image" }).click();
   await page.locator("#file").setInputFiles(sample);
   await page.locator("#drop").click({ button: "right" });
   const sourceDownloadPromise = page.waitForEvent("download");
@@ -371,10 +395,12 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
     mimeType: "image/png",
     buffer: PNG.sync.write(largeImage),
   });
+  await page.getByText("⚙️ General", { exact: true }).click();
   await expect(page.locator("#resolution")).toHaveAttribute("max", "1500");
   await expect(page.locator("#resolutionValue")).toHaveText("900 px");
   await expect(page.locator("#downloads")).toHaveClass(/\bhidden\b/);
   await page.locator("#resolution").press("Home");
+  await expect(page.locator("#resolution")).toHaveValue("500");
   await page.locator("#colors").press("Home");
   await page.getByText("Gradient controls", { exact: true }).click();
   await page.locator("#gradientMode").selectOption("off");
@@ -387,6 +413,79 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   const tracedSvg = await readFile(await tracedDownload.path(), "utf8");
   expect(tracedSvg).toMatch(/viewBox="0 0 500 321"/);
   expect(externalRequests).toEqual([]);
+});
+
+test("mobile panels switch after tracing and controls stay on compact single rows", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const sourceTab = page.getByRole("tab", { name: "Source Image" });
+  const previewTab = page.getByRole("tab", { name: "Vector Preview" });
+  const general = page.locator("details.general-settings");
+  await expect(general).not.toHaveAttribute("open", "");
+  await expect(page.getByText("⚙️ General", { exact: true })).toBeVisible();
+  await expect(sourceTab).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#sourcePanel")).toBeVisible();
+  await expect(page.locator("#vectorPanel")).toBeHidden();
+
+  await previewTab.click();
+  await expect(page.locator("#vectorPanel")).toBeVisible();
+  await expect(page.locator("#sourcePanel")).toBeHidden();
+  await sourceTab.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(previewTab).toBeFocused();
+  await expect(previewTab).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Home");
+  await expect(sourceTab).toBeFocused();
+  await sourceTab.click();
+  await expect(page.locator("#sourcePanel")).toBeVisible();
+
+  await page.locator(".wrap").dispatchEvent("pointerdown", { pointerId: 71, pointerType: "touch", clientX: 385, clientY: 220 });
+  await page.locator(".wrap").dispatchEvent("pointerup", { pointerId: 71, pointerType: "touch", clientX: 260, clientY: 226 });
+  await expect(page.locator("#historyDrawer")).toHaveClass(/\bopen\b/);
+  await expect(page.locator("#historyDrawer")).toHaveAttribute("aria-hidden", "false");
+  await page.locator("#historyToggle").click();
+  await expect(page.locator("#historyDrawer")).not.toHaveClass(/\bopen\b/);
+
+  const trace = page.locator("#trace");
+  await expect(trace).toBeEnabled({ timeout: 20_000 });
+  await trace.click();
+  await expect(previewTab).toHaveAttribute("aria-selected", "true", { timeout: 90_000 });
+  await expect(page.locator("#vectorPanel")).toBeVisible();
+  await expect(page.locator("#afterImage")).toBeVisible();
+
+  const layout = await page.evaluate(() => ({
+    width: document.documentElement.scrollWidth,
+    viewport: innerWidth,
+    presetHeight: document.querySelector(".preset-row").getBoundingClientRect().height,
+    actionHeight: document.querySelector(".hero-actions").getBoundingClientRect().height,
+    columns: getComputedStyle(document.querySelector(".other-exports .export-row")).gridTemplateColumns.split(" ").length,
+    footerDirection: getComputedStyle(document.querySelector(".app-footer")).flexDirection,
+    footerBrandTop: document.querySelector(".footer-brand").getBoundingClientRect().top,
+    footerLinksTop: document.querySelector(".footer-links").getBoundingClientRect().top,
+    headerPosition: getComputedStyle(document.querySelector(".hero-actions")).position,
+    headerControlCount: document.querySelector(".hero-actions").children.length,
+    actionButtonTops: ["#trace", "#sample", "#detect"].map((selector) => document.querySelector(selector).getBoundingClientRect().top),
+  }));
+  expect(layout.width).toBeLessThanOrEqual(layout.viewport);
+  expect(layout.columns).toBe(4);
+  expect(layout.presetHeight).toBeLessThan(52);
+  expect(layout.actionHeight).toBeLessThan(52);
+  expect(layout.footerDirection).toBe("row");
+  expect(Math.abs(layout.footerLinksTop - layout.footerBrandTop)).toBeLessThan(4);
+  expect(layout.headerPosition).toBe("absolute");
+  expect(layout.headerControlCount).toBe(5);
+  expect(Math.max(...layout.actionButtonTops) - Math.min(...layout.actionButtonTops)).toBeLessThan(2);
+
+  await page.setViewportSize({ width: 320, height: 720 });
+  const narrowLayout = await page.evaluate(() => ({
+    width: document.documentElement.scrollWidth,
+    viewport: innerWidth,
+    columns: getComputedStyle(document.querySelector(".other-exports .export-row")).gridTemplateColumns.split(" ").length,
+    footerDirection: getComputedStyle(document.querySelector(".app-footer")).flexDirection,
+  }));
+  expect(narrowLayout.width).toBeLessThanOrEqual(narrowLayout.viewport);
+  expect(narrowLayout.columns).toBe(3);
+  expect(narrowLayout.footerDirection).toBe("row");
 });
 
 test("installed PWA launch files enter the local source pipeline", async ({ page }, testInfo) => {

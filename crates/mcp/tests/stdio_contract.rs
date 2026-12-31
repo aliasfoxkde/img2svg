@@ -6,7 +6,7 @@ use std::thread;
 
 #[test]
 fn stdio_transcript_covers_lifecycle_notifications_errors_and_conversion() {
-    let image = include_bytes!("../../../samples/pattern/circle-pattern.jpg");
+    let image = include_bytes!("../../../samples/gradients/rainbow-gradient.jpg");
     let encoded = base64::engine::general_purpose::STANDARD.encode(image);
     let transcript = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize"}).to_string(),
@@ -15,7 +15,7 @@ fn stdio_transcript_covers_lifecycle_notifications_errors_and_conversion() {
         json!({"jsonrpc":"2.0","method":"ping"}).to_string(),
         json!({"jsonrpc":"2.0","id":4,"method":"missing"}).to_string(),
         json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{
-            "name":"convert_image","arguments":{"image_base64":encoded,"settings":{"quantize_k":3}}
+            "name":"convert_image","arguments":{"image_base64":encoded,"settings":{"tracer":"layered_color","gradient_mode":"auto"}}
         }})
         .to_string(),
         "{".to_string(),
@@ -63,5 +63,6 @@ fn stdio_transcript_covers_lifecycle_notifications_errors_and_conversion() {
         .expect("conversion result contains SVG text");
     assert!(svg.starts_with("<svg"));
     assert!(svg.contains("</svg>"));
+    assert!(svg.contains("<linearGradient "));
     assert_eq!(responses[5]["error"]["code"], -32700);
 }

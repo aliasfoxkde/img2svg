@@ -25,6 +25,7 @@ The tiny-detail filter removes isolated specks; it can also affect thin marks an
 ## Color controls
 
 - **Palette selection**: Balanced keeps common colors; Vivid favors colors that look distinct.
+- **Tracer**: Layered Color · experimental segments edge-aware shapes before palette quantization and fits an independent SVG linear or radial gradient to each qualifying smooth region. Ordinary solid regions stay editable paths. It is available in the browser and through the shared Rust settings as `tracer: "layered_color"`.
 - **Monochrome**: trace a single-ink result.
 - **Remove background**: auto-suggested only for opaque images with a very uniform, strongly matching border. You can turn it on or off manually.
 - **Input contrast, brightness, and threshold**: optional pre-processing controls.

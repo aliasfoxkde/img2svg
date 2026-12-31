@@ -883,7 +883,7 @@ pub fn InputEditorModal(
                         <button class="preset" type="button" title="Redo (Ctrl+Y)" disabled=move || redo_count.get() == 0 on:click=move |_| do_redo()>"Redo"</button>
                         <button class="preset" type="button" on:click=reset_image>"Reset"</button>
                         <button class="btn primary" type="button" on:click=apply_edit>"Apply to Source"</button>
-                        <button class="history-close" type="button" aria-label="Close editor" on:click=move |_| open.set(false)>"×"</button>
+                        <button class="history-close editor-close" type="button" aria-label="Close editor" title="Close editor" on:click=move |_| open.set(false)>"×"</button>
                     </div>
                 </div>
                 <div class="editor-toolbar">
