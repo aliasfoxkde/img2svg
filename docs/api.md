@@ -1,6 +1,6 @@
 # API and automation interfaces
 
-All interfaces call `img2svg-core`, so image decoding, tracing, settings and exports use the same Rust implementation as the CSR app. The static GitHub Pages and Cloudflare Pages app does not host this API; run `img2svg-server` on a machine you control to enable HTTP requests.
+All interfaces call `img2svg-core`, so image decoding, tracing, settings and exports use the same Rust implementation as the CSR app. The static GitHub Pages app does not host this API; run `img2svg-server` on a machine you control to enable HTTP requests.
 
 ## HTTP API
 

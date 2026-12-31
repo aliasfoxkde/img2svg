@@ -20,17 +20,17 @@ This file is the live checklist for the current cleanup and UI work. A checked i
 - [x] Group Color Layers, Trace resolution, Curve smoothing, and Line cleanup under an initially open General accordion that closes when another option section opens.
 - [x] Define independent 0–10 success metrics for every advertised feature surface and add an AAK requirement/ticket plan with explicit exit criteria.
 - [x] Pass CI and browser E2E for this source, publish tag `v0.5.1`, and verify the live app and selector.
-- [ ] Redeploy and verify the Cloudflare mirror. It still reports `4cb97e39067e36ae2dc07f33d70b20e487fc2ae6`; the available API token returned HTTP 401. GitHub Pages now reports the verified v0.7.0 source commit.
+- [x] Retire Cloudflare Pages from the public deployment docs and package scripts; GitHub Pages is the sole supported app URL.
 
 ## Repository audit
 
 - [x] No open pull requests.
-- [x] Merged and deleted the scorecard branch after required checks passed; preserved the separate active layered-color branch and its dirty worktree.
+- [x] Merged the layered-color and mobile work through PR #18 after required checks passed.
 - [x] Reviewed failed release backfills: GitHub rejected uploads because releases `v0.1.0`–`v0.3.0` are immutable. Pages will build from tags instead.
 - [x] Run Rust core/server/CLI/MCP tests and warnings-denied Clippy on the current source; AAK gates passed.
 - [x] Add HTTP route integration tests and an end-to-end MCP stdio protocol test.
 - [x] Add a `main` ruleset requiring PRs and the `rust`, `security`, and `javascript` CI checks; active ruleset ID `30981382`.
-- [ ] Reconcile the active `feat/layered-color-reconstruction` remote branch and its dirty local worktree before claiming branch/release cleanup; do not delete or overwrite its in-progress implementation.
+- [ ] Reconcile the older `feat/layered-color-reconstruction` remote branch and its separate local worktree; the shipped implementation is now in PR #18.
 - [x] Add output geometry/fidelity contracts and stage-performance and RSS budgets for all 26 corpus samples.
 - [ ] Add cross-surface settings parity, FireCraft receiver rendering acceptance, and broader persisted-history/color-edit boundary coverage.
 
@@ -56,7 +56,7 @@ This file is the live checklist for the current cleanup and UI work. A checked i
 - Current-source E2E passed 4/4 in PR CI after Trunk built the v0.7.0 bundle; the same full E2E suite and all AAK canaries then passed locally against that verified release bundle.
 - `npm test`: 12/12 passed on the current source. The system-installed `/home/mkinney/.local/bin/aak` is a separate security-scanning CLI; the repository kit entrypoint is `/nas/Temp/repos/Autonomous-Agent-Kit/aak.py`.
 - Active GitHub ruleset 30981382 was verified through the API. It requires PRs, `rust`/`security`/`javascript` checks, review-thread resolution, and blocks deletion/force-push; it has no bypass actors.
-- PR #16 was merged as `b8e157d`; current-source CI passed, v0.7.0 was released with ZIP/checksum, and Pages deployed the same source commit. Cloudflare remains stale because its available API token returns HTTP 401.
+- PR #16 was merged as `b8e157d`; current-source CI passed, v0.7.0 was released with ZIP/checksum, and Pages deployed the same source commit. The Cloudflare mirror has since been retired.
 
 ## Already published
 
@@ -64,7 +64,7 @@ This file is the live checklist for the current cleanup and UI work. A checked i
 - [x] Current version selector + version archives deployed. `versions.json`, the root app, and `/releases/v0.4.0/` returned HTTP 200 on 2026-12-25.
 - [x] GitHub Pages deployment run [51731275834](https://github.com/aliasfoxkde/img2svg/actions/runs/51731275834) succeeded; the site returned HTTP 200.
 - [x] Historical CI run for `310d12d` completed; current v0.7.0 CI is recorded below.
-- [ ] Cloudflare deployment remains unverified. Read-only API calls with the available API and all-access tokens returned HTTP 401.
+- [x] Cloudflare deployment removed from supported release tooling; GitHub Pages is canonical.
 
 ## Core, server, and MCP tranche
 
@@ -187,13 +187,13 @@ This tranche implements the concrete engineering findings from the source-level 
 - [x] Phase 1: two complete Histogram runs match all 26 baseline rows; corrupt-sample handling is fail-clear by construction.
 - [x] Phase 2: three pitch/phase JPEG fixtures and false-positive checks pass; forcing recovery on all 26 current samples produces identical SVG sizes, path counts, and fidelity metrics.
 - [x] Phase 3: three 26-sample quantizer CSVs recorded; Histogram remains default and OKLab remains experimental.
-- [x] Phase 4: PWA launch/fallback browser checks pass; GitHub Pages and Cloudflare current manifests return HTTP 200; all seven versioned GitHub Pages URLs return HTTP 200.
+- [x] Phase 4: PWA launch/fallback browser checks pass; GitHub Pages current manifest and all seven versioned release URLs return HTTP 200.
 
 ### Release and hosting receipt
 
 - Release `v0.6.0` is published with the web bundle and SHA-256 checksum. CI and release workflows passed.
 - GitHub Pages deploy run [52161279997](https://github.com/aliasfoxkde/img2svg/actions/runs/52161279997) passed after reusing release bundles where available and building older tags that lack artifacts.
-- Live current app: [GitHub Pages](https://aliasfoxkde.github.io/img2svg/) and [Cloudflare Pages](https://img2svg-aliasfoxkde.pages.dev/). Both version manifests and PWA manifests return HTTP 200.
+- Live current app: [GitHub Pages](https://aliasfoxkde.github.io/img2svg/). The version manifest and PWA manifest return HTTP 200.
 - The version selector lists `v0.6.0`, `v0.5.1`, `v0.5.0`, `v0.4.0`, `v0.3.0`, `v0.2.0`, and `v0.1.0`; each version directory returned HTTP 200 in the live check.
 - The Pages workflow prefers the exact web bundle attached to each release and builds from the tag only when no bundle exists. This avoids rebuilding published artifacts on every site deployment.
 

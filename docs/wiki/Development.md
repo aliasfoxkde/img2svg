@@ -57,7 +57,6 @@ SVG (resvg), PNG, JPEG, WebP, TIFF, and GIF stay enabled. See
 ## Release and deployment
 
 - GitHub Pages: `.github/workflows/deploy-pages.yml` (Trunk build of `crates/web`).
-- Cloudflare Pages: `npx wrangler@4.176.0 pages deploy <dist> --project-name img2svg-aliasfoxkde`.
 - CI: `.github/workflows/ci.yml` runs formatting, Clippy with warnings denied, the Rust tests, and a JavaScript syntax check.
 - Releases: `.github/workflows/release.yml`.
 

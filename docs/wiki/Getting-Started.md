@@ -37,13 +37,11 @@ scripts/assemble-web-dist.sh
 
 The output lands in `crates/web/dist`. Serve it over HTTP (a service worker and
 ES modules do not work from `file://`), for example with
-`npx wrangler@4.176.0 pages dev crates/web/dist`.
+`python3 -m http.server 4180 --bind 127.0.0.1 --directory crates/web/dist`.
 
 ### Legacy PWA (`site/`)
 
-```sh
-npx wrangler@4.176.0 pages dev site
-```
+Use `npm start` to run the legacy dashboard locally.
 
 ## First trace
 

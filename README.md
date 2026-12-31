@@ -5,7 +5,6 @@ Convert raster images into editable SVG artwork, entirely in the browser. The ap
 ## Live demo
 
 - [GitHub Pages app](https://aliasfoxkde.github.io/img2svg/) (canonical Rust/WASM release)
-- [Cloudflare Pages mirror](https://img2svg-aliasfoxkde.pages.dev/) (deployment status is tracked separately)
 
 Documentation lives in the [Wiki](https://github.com/aliasfoxkde/img2svg/wiki) (sources in [`docs/wiki/`](docs/wiki/)) and [`docs/`](docs/). Current implementation status and validation are tracked in [docs/IMPLEMENTATION-TRACKER.md](docs/IMPLEMENTATION-TRACKER.md).
 
@@ -93,7 +92,6 @@ Engine parity for the legacy app: `npm run check:engines` starts a server, compa
 
 - GitHub Pages is published by `.github/workflows/deploy-pages.yml` (Trunk build of `crates/web`).
 - The current app and every stable release tag have distinct URLs under `https://aliasfoxkde.github.io/img2svg/` and `https://aliasfoxkde.github.io/img2svg/releases/<tag>/`. The selector labels the current build with its Cargo version and links to archived release builds.
-- Cloudflare Pages: `npx wrangler@4.176.0 pages deploy` with the `img2svg-aliasfoxkde` project.
 - CI (`.github/workflows/ci.yml`) runs formatting, Clippy with warnings denied, the Rust tests, and a JavaScript syntax check.
 
 ## Samples and privacy

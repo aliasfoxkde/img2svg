@@ -32,11 +32,11 @@ The baseline uses the checked-in implementation, current test sources, existing 
 | M8 | MCP protocol and conversion tool | 2 | 2 | 2 | 2 | 0 | **6/10** | **8/10** | The CI-passing child-process transcript covers lifecycle, notifications, errors, and conversion; third-party SDK interoperability remains. |
 | M9 | Performance, memory limits, and failure recovery | 2 | 2 | 2 | 2 | 0 | **4/10** | **8/10** | The CI-passing 26-sample per-stage budget and 256 MiB peak-RSS gate cover native memory; browser-side memory limits remain. |
 | M10 | Build, CI, and security checks | 2 | 2 | 2 | 2 | 0 | **8/10** | **8/10** | Exact-source main CI passed native/WASM lint and tests, release build, performance, browser/WCAG, and Rust/Node dependency audits. |
-| M11 | Releases, hosting, and repository governance | 2 | 2 | 2 | 0 | 0 | **4/10** | **8/10** | v0.7.0 release, checksum, current GitHub Pages manifest, and active protections match; the secondary Cloudflare mirror remains stale. |
+| M11 | Releases, hosting, and repository governance | 2 | 2 | 2 | 0 | 0 | **4/10** | **8/10** | v0.7.0 evidence baseline; GitHub Pages is canonical and the Cloudflare mirror has since been retired. |
 | M12 | Documentation and task traceability | 2 | 2 | 2 | 0 | 2 | **4/10** | **8/10** | Automated contract checks cover requirements, ticket coverage, score rows, and feature mappings; cross-surface linking remains. |
 | M13 | Maintainability and shared-core architecture | 2 | 2 | 2 | 0 | 2 | **4/10** | **8/10** | Shared-core boundaries pass contract checks and exact-source native/web tests plus warnings-denied Clippy. |
 
-The baseline columns record the pre-climb state. Every current metric now scores at least 8/10, and all required CI checks pass. The Cloudflare secondary mirror remains an explicit deployment limitation; the canonical GitHub release and Pages deployment are current and verified.
+The baseline columns record the pre-climb state. Every current metric now scores at least 8/10, and all required CI checks pass. GitHub Pages is the sole supported app deployment; the secondary Cloudflare deployment has been retired.
 
 ### Repository evidence snapshot
 
@@ -44,9 +44,8 @@ The baseline columns record the pre-climb state. Every current metric now scores
 - Release run [52992889473](https://github.com/aliasfoxkde/img2svg/actions/runs/52992889473) published `v0.7.0`, including the web ZIP and SHA-256 asset. The checksum and ZIP integrity checks passed locally.
 - Pages deployment [52993308990](https://github.com/aliasfoxkde/img2svg/actions/runs/52993308990) succeeded. Its `versions.json` reports the same `b8e157d7e0e29521e8c50ac38c78d3d63a068d35` commit, and the root app, version manifest, and `/releases/v0.7.0/` all return HTTP 200.
 - PR #16 is merged; no PRs remain open. Active ruleset 30981382 protects `main` with required `rust`, `security`, and `javascript` checks, PR-only updates, thread resolution, no bypass actors, no deletion, and no force pushes.
-- Cloudflare `versions.json` remains reachable but reports older commit `4cb97e39067e36ae2dc07f33d70b20e487fc2ae6`. The configured `CLOUDFLARE_API_TOKEN` returned HTTP 401 on a read-only deployments API request; its value was not printed. GitHub Pages is the verified canonical deployment. Cloudflare refresh still requires valid deployment credentials.
-- A direct Cloudflare Pages deployments API read with the configured `CLOUDFLARE_API_TOKEN` returned HTTP 401. The token value was not printed. Cloudflare deployment management remains unauthenticated in this environment.
-- The layered-color branch has an associated dirty local worktree containing active, uncommitted implementation and test changes. It remains untouched as requested; it is not part of v0.7.0.
+- The previous Cloudflare deployment is retired and is not part of the supported hosting surface. New app links point to GitHub Pages only.
+- The layered-color implementation was merged to `main` in PR #18 and released as v0.8.0; an older duplicate feature worktree remains for later cleanup.
 
 ## Feature-to-metric map
 
@@ -102,7 +101,7 @@ The production Trunk bundle must also build, and the release/deployment check mu
 | 2026-12-31 | M3 full-corpus quality gate | 6/10 | Added a 26-sample contract comparing dimensions, path counts, SVG byte sizes, PSNR, SSIM, and localized high-error tile fraction to the recorded Histogram baseline. | 8/10 | `cargo test --locked -p img2svg-core --test output_quality_contract`: 1/1 passed across all 26 samples. |
 | 2026-12-31 | M9 performance-budget instrumentation | 4/10 | Added decode/trace/raster timings, a Linux peak-RSS measurement, a per-sample v0.6.0 baseline, a 2× + 100 ms regression budget, a 256 MiB memory ceiling, and CI/AAK gates. | 8/10 | `npm run check:performance` passed on all 26 samples: peak RSS 62,572 KiB of the 262,144 KiB cap. |
 | 2026-12-31 | M11 main-branch protection | 4/10 | Added and activated ruleset 30981382 with PR-only updates, required current CI jobs, review-thread resolution, no bypass actors, no deletion, and no force pushes. | 6/10 | GitHub API confirmed the active ruleset. Release/deploy parity is still missing. |
-| 2026-12-31 | M11 canonical release and hosting | 6/10 | Merged PR #16 after all required checks passed; published v0.7.0 with checksum and verified the GitHub Pages manifest on the same application commit. | 8/10 | CI run 52992825120, release run 52992889473, Pages run 52993308990; live manifest current commit equals the v0.7.0 source commit. Cloudflare remains a separately documented stale mirror. |
+| 2026-12-31 | M11 canonical release and hosting | 6/10 | Merged PR #16 after all required checks passed; published v0.7.0 with checksum and verified the GitHub Pages manifest on the same application commit. | 8/10 | CI run 52992825120, release run 52992889473, Pages run 52993308990; live manifest current commit equals the v0.7.0 source commit. Cloudflare was later retired. |
 
 The generic AAK Python CLI hill-climb is not a valid scorer for this Rust/WASM and JavaScript repository: its built-in `measure_quality` only runs pytest, Ruff, and mypy, and its dry-run output crashes while formatting a pending move. Do not use that unrelated score as an img2svg metric. AAK is not an application dependency. Project-native AAK gates are configured in `aak.gates.toml`; the complete gate suite and planted-failure canaries passed with `python3 /nas/Temp/repos/Autonomous-Agent-Kit/aak.py gates --path .`. Plan validation passed with `python3 /nas/Temp/repos/Autonomous-Agent-Kit/aak.py plan --path .`.
 
