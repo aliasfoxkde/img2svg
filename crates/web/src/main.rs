@@ -828,6 +828,8 @@ struct HistoryItem {
     svg: String,
 }
 
+type PanGesture = (i32, f64, f64, f64, f64);
+
 fn local_storage() -> Option<web_sys::Storage> {
     web_sys::Window::local_storage(&window()).ok().flatten()
 }
@@ -1016,7 +1018,7 @@ fn App() -> impl IntoView {
     let zoom = RwSignal::new("1".to_string());
     let pan_mode = RwSignal::new(false);
     let pan_offset = RwSignal::new((0.0_f64, 0.0_f64));
-    let pan_start: RwSignal<Option<(i32, f64, f64, f64, f64)>> = RwSignal::new(None);
+    let pan_start: RwSignal<Option<PanGesture>> = RwSignal::new(None);
     let export_scale = RwSignal::new(
         saved_cfg
             .as_ref()
