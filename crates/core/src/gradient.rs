@@ -654,13 +654,7 @@ pub(crate) fn detect_region(
         let start = options.angle_deg.map(f64::to_radians).unwrap_or(0.0);
         let steps = if options.angle_deg.is_some() { 1 } else { 18 };
         for index in 0..steps {
-            let angle = start
-                + (if options.angle_deg.is_some() {
-                    std::f64::consts::PI
-                } else {
-                    std::f64::consts::PI
-                }) * index as f64
-                    / steps.max(1) as f64;
+            let angle = start + std::f64::consts::PI * index as f64 / steps.max(1) as f64;
             let (sin, cos) = angle.sin_cos();
             if let Some((fit, stops)) = score(&samples, |s| s.x * cos + s.y * sin, 12) {
                 if fit > linear.0 {
