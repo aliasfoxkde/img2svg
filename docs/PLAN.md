@@ -6,8 +6,7 @@
   `crates/server` (axum API), `crates/jxl-decode` (on-demand JXL wasm).
 - Legacy Node surface: `server.mjs`, `site/`, `engine/` with the Sharp engine and the opt-in
   wasm-vips engine; `npm run check:wasm-parity` compares both engines.
-- Deployment: `.github/workflows/deploy-pages.yml` (GitHub Pages) and
-  `npx wrangler@4.176.0 pages deploy` (Cloudflare Pages).
+- Deployment: `.github/workflows/deploy-pages.yml` (GitHub Pages).
 - CI: `.github/workflows/ci.yml` runs rustfmt, clippy with `-D warnings`, the Rust tests and a
   JavaScript syntax check.
 - Current branch: `main` at `7f8c154` before the 2026-12-26 palette/sample/PWA audit; see [IMPLEMENTATION-TRACKER.md](IMPLEMENTATION-TRACKER.md) for the working-tree delta and evidence.

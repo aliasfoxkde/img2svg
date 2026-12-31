@@ -4,7 +4,7 @@ img2svg turns raster images into clean, color-layered SVG. It quantizes the
 image into a palette, traces each color mask with Potrace, and stacks the layers
 back into an editable vector file. Everything runs on your device.
 
-- Live demo: [img2svg-aliasfoxkde.pages.dev](https://img2svg-aliasfoxkde.pages.dev/)
+- Live demo: [aliasfoxkde.github.io/img2svg](https://aliasfoxkde.github.io/img2svg/)
 - Source: [github.com/aliasfoxkde/img2svg](https://github.com/aliasfoxkde/img2svg)
 
 ## Pages
