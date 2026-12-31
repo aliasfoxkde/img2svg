@@ -4,7 +4,10 @@ const baseURL = "http://127.0.0.1:4180";
 
 export default defineConfig({
   testDir: "./e2e",
-  fullyParallel: true,
+  // The WASM conversion and image-decode flows are CPU intensive. Serial
+  // browser runs keep startup and resource-bound assertions deterministic.
+  fullyParallel: false,
+  workers: 1,
   reporter: [["list"], ["html", { outputFolder: "playwright-report", open: "never" }]],
   use: {
     baseURL,

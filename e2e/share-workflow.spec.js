@@ -139,6 +139,7 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
     mimeType: "image/png",
     buffer: Buffer.from(outlinedImage, "base64"),
   });
+  await page.getByText("General", { exact: true }).click();
   await expect(page.locator("#colors")).toHaveAttribute("max", "5");
   await page.locator("#colors").press("Home");
   await expect(page.locator("#colors")).toHaveValue("2");
@@ -148,6 +149,13 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   await page.locator("#trace").click();
   await expect(page.locator("#downloads")).toBeVisible({ timeout: 120_000 });
   await expect(page.locator("#svgSizeEstimate")).toContainText("Estimated SVG file size:");
+  await page.locator("#historyToggle").click();
+  const historyDialog = page.getByRole("dialog", { name: "History" });
+  await expect(historyDialog).toBeVisible();
+  await expect(historyDialog.locator(".history-entry")).toHaveCount(1);
+  await historyDialog.locator(".history-open").click();
+  await expect(historyDialog).toBeHidden();
+  await expect(page.locator("#downloads")).toBeVisible();
   await page.locator("#shareTrigger").click();
   await page.getByRole("button", { name: "Copy SVG" }).click();
   const outlinedSvg = await page.evaluate(() => navigator.clipboard.readText());
@@ -402,6 +410,9 @@ test("installed PWA launch files enter the local source pipeline", async ({ page
   });
   await page.goto("/");
   await page.waitForFunction(() => typeof window.__img2svgLaunchConsumer === "function");
+  // Let the first-run sample finish before simulating an OS file launch. This
+  // exercises launch handling after startup work and avoids racing two sources.
+  await expect(page.locator("#status")).toContainText("Recommended settings loaded", { timeout: 30_000 });
   await page.evaluate(async () => {
     const source = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="#e44332"/></svg>';
     const file = new File([source], "opened-from-os.svg", { type: "image/svg+xml" });
@@ -409,7 +420,7 @@ test("installed PWA launch files enter the local source pipeline", async ({ page
   });
   await expect(page.locator("#drop")).toContainText("opened-from-os.svg");
   await expect(page.locator("#drop .thumb")).toBeVisible();
-  await page.getByText("Color controls", { exact: true }).click();
+  await page.getByText("General", { exact: true }).click();
   await page.locator("#quantizer").selectOption("oklab");
   await page.locator("#trace").click();
   await expect(page.locator("#downloads")).toBeVisible({ timeout: 120_000 });
