@@ -15,10 +15,54 @@ test("General settings starts open and collapses when another option opens", asy
   await expect(general).not.toHaveAttribute("open", "");
   await expect(page.locator("#colors")).toBeHidden();
 
-  await page.getByText("⚙️ General", { exact: true }).click();
+  await page.locator("details.general-settings > summary").click();
   await expect(general).toHaveAttribute("open", "");
   await expect(page.locator("#colors")).toBeVisible();
   await expect(page.locator("#tracer option[value=layered_color]")).toHaveText(/Layered Color · experimental/);
+  const reset = page.getByRole("button", { name: "Reset defaults" });
+  await expect(reset).toBeVisible();
+  await expect(reset).toHaveText("");
+  await expect(page.locator("details.general-settings .summary-icon")).toBeVisible();
+});
+
+test("mobile workspace uses the panel tabs and keeps Edit inside the source preview", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+
+  await expect(page.getByRole("tab", { name: "Source Image" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Vector Preview" })).toBeVisible();
+  await expect(page.locator(".source-card h2")).toBeHidden();
+  await expect(page.locator(".preview-card h2")).toBeHidden();
+  await expect(page.locator(".source-drop-wrap #editInput")).toBeAttached();
+  const edit = page.getByRole("button", { name: "Edit source image" });
+  await expect(edit).toBeVisible();
+  await expect(edit).toHaveText("");
+  await expect(page.locator(".source-drop-wrap #drop")).toBeVisible();
+  const sourceRandom = page.getByRole("button", { name: "Load random sample" });
+  await expect(sourceRandom).toBeVisible();
+  await expect(sourceRandom).toBeEnabled({ timeout: 20_000 });
+  const initialSample = await page.locator("#drop strong").innerText();
+  await sourceRandom.click();
+  await expect(page.locator("#drop strong")).not.toHaveText(initialSample, { timeout: 20_000 });
+  await expect(page.locator("details.general-settings > summary .summary-icon")).toHaveCSS("color", "rgb(251, 191, 36)");
+  await expect(page.locator(".hero-actions .desktop-action-label").first()).toBeHidden();
+});
+
+test("desktop header keeps its labels and each panel has an independent accordion", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+
+  await expect(page.locator(".hero-actions .desktop-action-label").first()).toBeVisible();
+  await expect(page.locator(".hero-actions .version-picker .desktop-action-label")).toHaveText("Version");
+  await expect(page.locator(".hero-actions .history-toggle .desktop-action-label")).toHaveText("History");
+  await expect(page.locator("#sourceRandom")).toBeHidden();
+
+  const sourcePerformance = page.locator("#sourcePanel details.advanced").filter({ hasText: "Performance" });
+  const previewPolish = page.locator("#vectorPanel details.line-polish");
+  await sourcePerformance.locator("summary").click();
+  await previewPolish.locator("summary").click();
+  await expect(sourcePerformance).toHaveAttribute("open", "");
+  await expect(previewPolish).toHaveAttribute("open", "");
 });
 
 test("Layered Color traces a gradient as an SVG gradient fill", async ({ page }) => {
