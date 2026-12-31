@@ -1,7 +1,7 @@
 # Implementation tracker
 
 Last updated: 2026-12-31
-Published app source: `b8e157d7e0e29521e8c50ac38c78d3d63a068d35` (`v0.7.0`)
+Published app source: `3c29f4b2c2f716b5ba5f69e7c73b7c2a84a9e1f5` (`v0.8.0`)
 
 This file is the live checklist for the current cleanup and UI work. A checked item has evidence recorded here. Unchecked work remains open; do not infer completion from a code change alone.
 
@@ -21,6 +21,8 @@ This file is the live checklist for the current cleanup and UI work. A checked i
 - [x] Define independent 0–10 success metrics for every advertised feature surface and add an AAK requirement/ticket plan with explicit exit criteria.
 - [x] Pass CI and browser E2E for this source, publish tag `v0.5.1`, and verify the live app and selector.
 - [x] Retire Cloudflare Pages from the public deployment docs and package scripts; GitHub Pages is the sole supported app URL.
+- [x] Add Layered Color · experimental to the app and shared Rust settings, with independent per-shape SVG gradients.
+- [x] Complete mobile layout refinements and deploy the v0.8.0 app to GitHub Pages; verify the live selector and mobile tabs.
 
 ## Repository audit
 
