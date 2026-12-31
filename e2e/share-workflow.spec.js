@@ -420,6 +420,7 @@ test("installed PWA launch files enter the local source pipeline", async ({ page
   });
   await expect(page.locator("#drop")).toContainText("opened-from-os.svg");
   await expect(page.locator("#drop .thumb")).toBeVisible();
+  await page.getByText("Color controls", { exact: true }).click();
   await page.locator("#quantizer").selectOption("oklab");
   await page.locator("#trace").click();
   await expect(page.locator("#downloads")).toBeVisible({ timeout: 120_000 });
