@@ -24,7 +24,7 @@ test("every documented requirement has exactly one valid AAK ticket", () => {
   }
 });
 
-test("the success scorecard keeps all thirteen metrics scored from zero through ten", () => {
+test("the current scorecard keeps every one of its thirteen metrics at eight or better", () => {
   const rows = metrics.split("\n").filter((line) => /^\| M\d{1,2} \|/.test(line));
   const ids = rows.map((line) => line.match(/^\| (M\d{1,2}) \|/)[1]);
   assert.deepEqual(ids, Array.from({ length: 13 }, (_, index) => `M${index + 1}`));
@@ -33,6 +33,7 @@ test("the success scorecard keeps all thirteen metrics scored from zero through 
     const scores = [...row.matchAll(/\*\*(\d+)\/10\*\*/g)].map((match) => Number(match[1]));
     assert.equal(scores.length, 2, `${ids[rows.indexOf(row)]} needs baseline and current scores`);
     assert.ok(scores.every((score) => score >= 0 && score <= 10));
+    assert.ok(scores[1] >= 8, `${ids[rows.indexOf(row)]} is below the release target`);
   }
 });
 
