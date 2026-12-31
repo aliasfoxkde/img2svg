@@ -2269,29 +2269,32 @@ fn App() -> impl IntoView {
                         <button class="preset" class:active=move || preset.get() == "greyscale" on:click=move |_| set_preset("greyscale")>"Greyscale"</button>
                         <button id="resetDefaults" class="preset section-reset" on:click=move |_| reset_defaults()>"Reset defaults"</button>
                     </div>
-                    <div class="controls">
-                        <div class="control">
-                            <label for="colors">"Color layers " <span id="colorsValue">{move || colors.get()}</span></label>
-                            <input id="colors" type="range" min="2" max=move || max_color_layers.get().to_string() prop:value=move || colors.get().to_string()
-                                on:input=move |event| { if let Some(value) = range_input(event) { colors.set(value as u16); preset.set(String::new()); } }/>
+                    <details class="advanced general-settings" name="options-accordion" open>
+                        <summary><span class="summary-title">"General"</span></summary>
+                        <div class="controls">
+                            <div class="control">
+                                <label for="colors">"Color layers " <span id="colorsValue">{move || colors.get()}</span></label>
+                                <input id="colors" type="range" min="2" max=move || max_color_layers.get().to_string() prop:value=move || colors.get().to_string()
+                                    on:input=move |event| { if let Some(value) = range_input(event) { colors.set(value as u16); preset.set(String::new()); } }/>
+                            </div>
+                            <div class="control">
+                                <label for="resolution">"Trace resolution " <span id="resolutionValue">{move || format!("{} px", resolution.get())}</span></label>
+                                <input id="resolution" type="range" min="500" max="1500" step="100" prop:value=move || resolution.get().to_string()
+                                    on:input=move |event| { if let Some(value) = range_input(event) { resolution.set(value); preset.set(String::new()); } }/>
+                            </div>
+                            <div class="control">
+                                <label for="smooth">"Curve smoothing " <span id="smoothValue">{move || smooth.get()}</span></label>
+                                <input id="smooth" type="range" min="1" max="100" prop:value=move || smooth.get().to_string()
+                                    on:input=move |event| { if let Some(value) = range_input(event) { smooth.set(value as u8); preset.set(String::new()); } }/>
+                            </div>
+                            <div class="control">
+                                <label for="cleanup">"Line cleanup " <span id="cleanupValue">{move || cleanup.get()}</span></label>
+                                <input id="cleanup" type="range" min="0" max="10" prop:value=move || cleanup.get().to_string()
+                                    on:input=move |event| { if let Some(value) = range_input(event) { cleanup.set(value as u8); preset.set(String::new()); } }/>
+                                <div class="hint">"Soften noisy edges before tracing."</div>
+                            </div>
                         </div>
-                        <div class="control">
-                            <label for="resolution">"Trace resolution " <span id="resolutionValue">{move || format!("{} px", resolution.get())}</span></label>
-                            <input id="resolution" type="range" min="500" max="1500" step="100" prop:value=move || resolution.get().to_string()
-                                on:input=move |event| { if let Some(value) = range_input(event) { resolution.set(value); preset.set(String::new()); } }/>
-                        </div>
-                        <div class="control">
-                            <label for="smooth">"Curve smoothing " <span id="smoothValue">{move || smooth.get()}</span></label>
-                            <input id="smooth" type="range" min="1" max="100" prop:value=move || smooth.get().to_string()
-                                on:input=move |event| { if let Some(value) = range_input(event) { smooth.set(value as u8); preset.set(String::new()); } }/>
-                        </div>
-                        <div class="control">
-                            <label for="cleanup">"Line cleanup " <span id="cleanupValue">{move || cleanup.get()}</span></label>
-                            <input id="cleanup" type="range" min="0" max="10" prop:value=move || cleanup.get().to_string()
-                                on:input=move |event| { if let Some(value) = range_input(event) { cleanup.set(value as u8); preset.set(String::new()); } }/>
-                            <div class="hint">"Soften noisy edges before tracing."</div>
-                        </div>
-                    </div>
+                    </details>
                     <details class="advanced" name="options-accordion">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>"Performance"</span></summary>
                         <div class="control">

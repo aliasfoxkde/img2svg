@@ -1,0 +1,41 @@
+[[gate]]
+name = "format"
+cmd = "cargo fmt --all -- --check"
+canary_path = "crates/core/tests/aak_format_canary.rs"
+canary_text = "fn unformatted(){let value=1;let _=value;}\n"
+
+[[gate]]
+name = "lint"
+cmd = "cargo clippy --locked -p img2svg-core -p img2svg-server -p img2svg-cli -p img2svg-mcp --all-targets -- -D warnings"
+canary_path = "crates/core/tests/aak_lint_canary.rs"
+canary_text = "fn broken(\n"
+
+[[gate]]
+name = "test"
+cmd = "npm test"
+canary_path = "tests/aak_canary.test.mjs"
+canary_text = "import test from 'node:test';\ntest('planted AAK canary fails', () => { throw new Error('expected canary failure'); });\n"
+
+[[gate]]
+name = "rust-test"
+cmd = "cargo test --locked -p img2svg-core -p img2svg-server -p img2svg-cli -p img2svg-mcp"
+canary_path = "crates/core/tests/aak_test_canary.rs"
+canary_text = "fn broken(\n"
+
+[[gate]]
+name = "web-test"
+cmd = "cargo test --locked -p img2svg-web"
+canary_path = "crates/web/tests/aak_web_canary.rs"
+canary_text = "fn broken(\n"
+
+[[gate]]
+name = "e2e"
+cmd = "npm run test:e2e -- --reporter=line"
+canary_path = "e2e/aak_canary.spec.js"
+canary_text = "this is intentionally not valid JavaScript;\n"
+
+[[gate]]
+name = "performance"
+cmd = "npm run check:performance"
+canary_path = "docs/benchmarks/aak-performance-budget-canary.json"
+canary_text = "{ invalid budget json\n"

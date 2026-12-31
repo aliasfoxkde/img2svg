@@ -7,6 +7,7 @@ pub mod gradient;
 pub mod mask;
 pub mod native;
 pub mod preprocess;
+pub mod quality;
 pub mod raster;
 pub mod settings;
 pub mod svg;

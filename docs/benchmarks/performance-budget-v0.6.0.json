@@ -1,0 +1,5 @@
+{
+  "regressionFactor": 2,
+  "regressionFloorMs": 100,
+  "maxPeakRssKiB": 262144
+}

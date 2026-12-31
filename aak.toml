@@ -1,0 +1,6 @@
+[agent]
+timeout_seconds = 3600
+
+[enforcement]
+parallel = false
+think = true

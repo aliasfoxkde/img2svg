@@ -1,0 +1,258 @@
+[
+  {
+    "id": "T-001",
+    "title": "Cover browser input failures",
+    "goal": "Exercise documented browser inputs, decode failures, and privacy boundaries with stable acceptance checks.",
+    "requirements": [
+      "R-001"
+    ],
+    "files": [
+      "crates/web/src/main.rs"
+    ],
+    "tests": [
+      "e2e/input-contract.spec.js"
+    ],
+    "test_cmd": "npm run test:e2e -- --grep \"input contract\"",
+    "depends": [],
+    "priority": "P2",
+    "complexity": "M",
+    "phase": 2
+  },
+  {
+    "id": "T-002",
+    "title": "Verify settings parity",
+    "goal": "Test defaults, bounds, resets, and serialized settings across supported conversion surfaces.",
+    "requirements": [
+      "R-002"
+    ],
+    "files": [
+      "crates/core/src/settings.rs"
+    ],
+    "tests": [
+      "crates/core/tests/settings_contract.rs"
+    ],
+    "test_cmd": "cargo test --locked -p img2svg-core --test settings_contract",
+    "depends": [],
+    "priority": "P1",
+    "complexity": "M",
+    "phase": 1
+  },
+  {
+    "id": "T-003",
+    "title": "Set output quality thresholds",
+    "goal": "Apply measurable geometry, topology, and raster-quality thresholds to the licensed sample corpus.",
+    "requirements": [
+      "R-003"
+    ],
+    "files": [
+      "crates/core/examples/quality_bench.rs"
+    ],
+    "tests": [
+      "crates/core/tests/output_quality_contract.rs"
+    ],
+    "test_cmd": "cargo test --locked -p img2svg-core --test output_quality_contract",
+    "depends": [],
+    "priority": "P1",
+    "complexity": "L",
+    "phase": 2
+  },
+  {
+    "id": "T-004",
+    "title": "Cover editor and history flows",
+    "goal": "Verify edit, preview, zoom, history restore, history download, and mobile interactions in the browser.",
+    "requirements": [
+      "R-004"
+    ],
+    "files": [
+      "crates/web/src/main.rs"
+    ],
+    "tests": [
+      "e2e/share-workflow.spec.js",
+      "e2e/general-settings.spec.js"
+    ],
+    "test_cmd": "npm run test:e2e -- --reporter=line",
+    "depends": [],
+    "priority": "P1",
+    "complexity": "M",
+    "phase": 1
+  },
+  {
+    "id": "T-005",
+    "title": "Verify all exports",
+    "goal": "Check each advertised export for its actual format signature, dimensions, and openable payload.",
+    "requirements": [
+      "R-005"
+    ],
+    "files": [
+      "crates/core/src/export.rs"
+    ],
+    "tests": [
+      "crates/core/tests/export_contract.rs"
+    ],
+    "test_cmd": "cargo test --locked -p img2svg-core --test export_contract",
+    "depends": [],
+    "priority": "P1",
+    "complexity": "M",
+    "phase": 1
+  },
+  {
+    "id": "T-006",
+    "title": "Expand CLI process coverage",
+    "goal": "Test the 13 documented export formats plus CLI success, malformed input/settings, output failure, and stable exit behavior.",
+    "requirements": [
+      "R-006"
+    ],
+    "files": [
+      "crates/cli/src/main.rs"
+    ],
+    "tests": [
+      "crates/cli/tests/cli_contract.rs"
+    ],
+    "test_cmd": "cargo test --locked -p img2svg-cli --test cli_contract",
+    "depends": [],
+    "priority": "P1",
+    "complexity": "M",
+    "phase": 1
+  },
+  {
+    "id": "T-007",
+    "title": "Add HTTP route integration tests",
+    "goal": "Exercise health, samples, conversion, not-found, malformed, and bounded-upload behavior through real HTTP.",
+    "requirements": [
+      "R-007"
+    ],
+    "files": [
+      "crates/server/src/main.rs"
+    ],
+    "tests": [
+      "crates/server/tests/http_contract.rs"
+    ],
+    "test_cmd": "cargo test --locked -p img2svg-server --test http_contract",
+    "depends": [],
+    "priority": "P1",
+    "complexity": "M",
+    "phase": 1
+  },
+  {
+    "id": "T-008",
+    "title": "Test MCP stdio lifecycle",
+    "goal": "Validate the MCP server using a child-process JSON-RPC transcript and protocol client behavior.",
+    "requirements": [
+      "R-008"
+    ],
+    "files": [
+      "crates/mcp/src/main.rs"
+    ],
+    "tests": [
+      "crates/mcp/tests/stdio_contract.rs"
+    ],
+    "test_cmd": "cargo test --locked -p img2svg-mcp --test stdio_contract",
+    "depends": [],
+    "priority": "P1",
+    "complexity": "M",
+    "phase": 1
+  },
+  {
+    "id": "T-009",
+    "title": "Enforce performance budgets",
+    "goal": "Enforce per-sample decode, trace, raster, and peak-memory budgets alongside the visual-quality floor.",
+    "requirements": [
+      "R-009"
+    ],
+    "files": [
+      "crates/core/examples/quality_bench.rs",
+      "docs/benchmarks/performance-budget-v0.6.0.json"
+    ],
+    "tests": [
+      "scripts/check-performance-budget.mjs",
+      "crates/core/tests/output_quality_contract.rs"
+    ],
+    "test_cmd": "cargo test --locked -p img2svg-core --test output_quality_contract && npm run check:performance",
+    "depends": [],
+    "priority": "P1",
+    "complexity": "L",
+    "phase": 3
+  },
+  {
+    "id": "T-010",
+    "title": "Align CI with AAK gates",
+    "goal": "Make local AAK and hosted CI run the same format, lint, test, and browser validation commands.",
+    "requirements": [
+      "R-010"
+    ],
+    "files": [
+      "aak.gates.toml",
+      ".github/workflows/ci.yml"
+    ],
+    "tests": [
+      "tests/gate-parity.test.mjs"
+    ],
+    "test_cmd": "npm test",
+    "depends": [],
+    "priority": "P1",
+    "complexity": "M",
+    "phase": 1
+  },
+  {
+    "id": "T-011",
+    "title": "Verify release provenance and protections",
+    "goal": "Check versioned assets and deployment provenance and enable the required protected-main checks.",
+    "requirements": [
+      "R-011"
+    ],
+    "files": [
+      ".github/workflows/release.yml"
+    ],
+    "tests": [
+      "tests/release-contract.test.mjs"
+    ],
+    "test_cmd": "npm test",
+    "depends": [
+      "T-010"
+    ],
+    "priority": "P1",
+    "complexity": "M",
+    "phase": 2
+  },
+  {
+    "id": "T-012",
+    "title": "Check documentation traceability",
+    "goal": "Verify every advertised feature links to a requirement and current validation evidence.",
+    "requirements": [
+      "R-012"
+    ],
+    "files": [
+      "docs/SUCCESS-METRICS.md"
+    ],
+    "tests": [
+      "tests/docs-contract.test.mjs"
+    ],
+    "test_cmd": "npm test",
+    "depends": [
+      "T-010"
+    ],
+    "priority": "P2",
+    "complexity": "S",
+    "phase": 2
+  },
+  {
+    "id": "T-013",
+    "title": "Protect shared-core maintainability",
+    "goal": "Keep frontend conversion surfaces on the shared core model and preserve formatting, lint, and native-test gates.",
+    "requirements": [
+      "R-013"
+    ],
+    "files": [
+      "crates/core/src/settings.rs",
+      "aak.gates.toml"
+    ],
+    "tests": [
+      "tests/architecture-contract.test.mjs"
+    ],
+    "test_cmd": "npm test",
+    "depends": [],
+    "priority": "P1",
+    "complexity": "S",
+    "phase": 1
+  }
+]

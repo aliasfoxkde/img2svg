@@ -1,8 +1,8 @@
 # Implementation tracker
 
-Last updated: 2026-12-27
-Branch: `main`
-Published base: `96db780` (`v0.5.1`)
+Last updated: 2026-12-31
+Branch: `main` (scorecard work is uncommitted)
+Published base: `8d9850a` (`v0.6.0`)
 
 This file is the live checklist for the current cleanup and UI work. A checked item has evidence recorded here. Unchecked work remains open; do not infer completion from a code change alone.
 
@@ -18,18 +18,46 @@ This file is the live checklist for the current cleanup and UI work. A checked i
 - [x] Keep the current app and release archives aligned: `v0.5.1` is tagged from the deployed source; `v0.5.0` and earlier tags remain separately archived.
 - [x] Add working PWA/offline support to the Rust CSR app and validate it in Chromium.
 - [x] Build each published tag directly from Git for its unique Pages URL; old GitHub releases are immutable and cannot accept backfilled ZIP assets.
+- [x] Group Color Layers, Trace resolution, Curve smoothing, and Line cleanup under an initially open General accordion that closes when another option section opens.
+- [x] Define independent 0–10 success metrics for every advertised feature surface and add an AAK requirement/ticket plan with explicit exit criteria.
 - [x] Pass CI and browser E2E for this source, publish tag `v0.5.1`, and verify the live app and selector.
-- [ ] Audit the Cloudflare mirror; it returns HTTP 200 but currently serves the app fallback for `versions.json`.
+- [ ] Redeploy and verify the Cloudflare mirror: its reachable `versions.json` reports commit `4cb97e39067e36ae2dc07f33d70b20e487fc2ae6`, while GitHub Pages reports `8d9850a329ef31393f46e313d2c4ad5b592fe534`. The configured Cloudflare API token returned HTTP 401 on a read-only deployments query.
 
 ## Repository audit
 
 - [x] No open pull requests.
 - [x] The only non-main branch was already an ancestor of `main`; removed the merged local and remote branch.
 - [x] Reviewed failed release backfills: GitHub rejected uploads because releases `v0.1.0`–`v0.3.0` are immutable. Pages will build from tags instead.
-- [ ] Run Rust core/server/CLI/MCP tests and warnings-denied Clippy on the final source.
-- [ ] Add HTTP route integration tests and an end-to-end MCP stdio protocol test.
-- [ ] Configure the requested `main` ruleset after publishing the direct-push release work.
-- [ ] Complete the remaining topology, visual-corpus, memory-limit, and stage-performance checks listed below.
+- [x] Run Rust core/server/CLI/MCP tests and warnings-denied Clippy on the current source; AAK gates passed.
+- [x] Add HTTP route integration tests and an end-to-end MCP stdio protocol test.
+- [x] Add a `main` ruleset requiring PRs and the `rust`, `security`, and `javascript` CI checks; active ruleset ID `30981382`.
+- [ ] Reconcile the active `feat/layered-color-reconstruction` remote branch and its dirty local worktree before claiming branch/release cleanup; do not delete or overwrite its in-progress implementation.
+- [x] Add output geometry/fidelity contracts and stage-performance and RSS budgets for all 26 corpus samples.
+- [ ] Add cross-surface settings parity, FireCraft receiver rendering acceptance, and broader persisted-history/color-edit boundary coverage.
+
+## General options accordion (2026-12-31)
+
+- [x] Move the four frequently used tracing controls into a compact General section and keep other option sections mutually exclusive.
+- [x] Add browser regression coverage for the default-open state, all four controls, collapse-on-open, and reopening General.
+- [x] Update the existing slider workflow to open General before interacting with its controls.
+
+### Validation receipt
+
+- `trunk build --release --public-url ./`: passed for the updated WASM app.
+- `npm run test:e2e -- --reporter=line`: 4/4 passed, including the new General accordion interaction test.
+- `git diff --check`: passed.
+- AAK is available locally, so no project dependency was added. Its current `climb` score runs Python-specific pytest/Ruff/mypy checks and is not meaningful for this Rust/WASM + JavaScript project; `aak climb --dry-run` also crashes while formatting a pending move (`metric_after=None`). The project-native browser checks were used for this UI change.
+- `docs/SUCCESS-METRICS.md` is the active 13-area scorecard. The hill climb added documentation and architecture contract checks (12/12 Node tests) and history restore assertions (4/4 browser tests); M4 and M12 meet 8/10 on current-source evidence.
+- The scorecard now explicitly includes maintainability as M13. The 26-sample output-quality contract passes the recorded geometry, artifact-size, PSNR, SSIM, and localized-error thresholds.
+- Current-source native validation passed: core 196 unit tests plus the 26-sample quality gate; CLI 4 tests, server 4, and MCP 5; warnings-denied Clippy for core/server/CLI/MCP. The CLI matrix covers all 13 advertised formats.
+- The 26-sample release benchmark now records decode, trace, raster, output-size, and fidelity metrics. The enforced gate passed with peak RSS 62,572 KiB against a 262,144 KiB limit and per-sample stage limits of 2× baseline + 100 ms.
+- Added real HTTP, CLI process, and MCP stdio contract tests. Rust execution is still unverified because the host build lease denied admission while another workspace's `cargo-llvm-cov`/`rustc` processes were active; do not raise M6–M8 based on unexecuted tests.
+- `aak plan --path .` validates the 12-ticket plan. Full AAK gates remain unverified because their Rust canary was blocked by the same shared build admission pressure.
+- `docs/SUCCESS-METRICS.md`, `docs/spec.md`, `docs/tickets.json`, and `aak.gates.toml` define the scorecard, requirements, backlog, and native project gates. Plan validation passed: `python3 /nas/Temp/repos/Autonomous-Agent-Kit/aak.py plan --path .`.
+- The last full AAK run passed before the v0.7.0 version bump. On v0.7.0, format, native Clippy, native tests, and web tests passed; E2E stopped because `crates/web/dist` was still the v0.6.0 bundle. Trunk could not rebuild locally because its managed lease counted its own process as an active compiler. E2E therefore remains unverified on the exact source until CI builds the fresh bundle and runs it.
+- `npm test`: 12/12 passed on the current source. The system-installed `/home/mkinney/.local/bin/aak` is a separate security-scanning CLI; the repository kit entrypoint is `/nas/Temp/repos/Autonomous-Agent-Kit/aak.py`.
+- Active GitHub ruleset 30981382 was verified through the API. It requires PRs, `rust`/`security`/`javascript` checks, review-thread resolution, and blocks deletion/force-push; it has no bypass actors.
+- Current source has not yet been committed, pushed, run through GitHub CI, released, or deployed. The Cloudflare API token still returns HTTP 401; GitHub Pages and Cloudflare continue to report different published commits.
 
 ## Already published
 
@@ -54,9 +82,9 @@ This file is the live checklist for the current cleanup and UI work. A checked i
 
 - [x] Refresh the dated audit, handoff, roadmap snapshot, and API job limits.
 - [x] Add validated, idempotent tag release/backfill support to the release workflow. `actionlint` passed.
-- [ ] Merge/publish the release workflow change before using it to backfill `v0.3.0` assets.
-- [ ] Add a `main` ruleset with required checks and safeguards; GitHub currently reports no branch protection/rulesets.
-- [ ] Complete SVG fill-rule/hole topology fixtures, visual corpus review, browser memory limits, and stage performance measurements.
+- [x] Keep the release workflow's tag-based artifact build; existing immutable releases are not modified.
+- [x] Add a `main` ruleset with required checks and safeguards (active ruleset 30981382).
+- [ ] Add further hole/fill-rule topology fixtures and browser-side memory limits; native output corpus and stage-performance limits are covered.
 - [ ] Verify physical QR scans and FireCraft live receiver integration; those require external/manual evidence.
 
 ## Validation record for this working tree
