@@ -1,8 +1,7 @@
 # Implementation tracker
 
 Last updated: 2026-12-31
-Branch: `main` (scorecard work is uncommitted)
-Published base: `8d9850a` (`v0.6.0`)
+Published app source: `b8e157d7e0e29521e8c50ac38c78d3d63a068d35` (`v0.7.0`)
 
 This file is the live checklist for the current cleanup and UI work. A checked item has evidence recorded here. Unchecked work remains open; do not infer completion from a code change alone.
 
@@ -21,12 +20,12 @@ This file is the live checklist for the current cleanup and UI work. A checked i
 - [x] Group Color Layers, Trace resolution, Curve smoothing, and Line cleanup under an initially open General accordion that closes when another option section opens.
 - [x] Define independent 0–10 success metrics for every advertised feature surface and add an AAK requirement/ticket plan with explicit exit criteria.
 - [x] Pass CI and browser E2E for this source, publish tag `v0.5.1`, and verify the live app and selector.
-- [ ] Redeploy and verify the Cloudflare mirror: its reachable `versions.json` reports commit `4cb97e39067e36ae2dc07f33d70b20e487fc2ae6`, while GitHub Pages reports `8d9850a329ef31393f46e313d2c4ad5b592fe534`. The configured Cloudflare API token returned HTTP 401 on a read-only deployments query.
+- [ ] Redeploy and verify the Cloudflare mirror. It still reports `4cb97e39067e36ae2dc07f33d70b20e487fc2ae6`; the available API token returned HTTP 401. GitHub Pages now reports the verified v0.7.0 source commit.
 
 ## Repository audit
 
 - [x] No open pull requests.
-- [x] The only non-main branch was already an ancestor of `main`; removed the merged local and remote branch.
+- [x] Merged and deleted the scorecard branch after required checks passed; preserved the separate active layered-color branch and its dirty worktree.
 - [x] Reviewed failed release backfills: GitHub rejected uploads because releases `v0.1.0`–`v0.3.0` are immutable. Pages will build from tags instead.
 - [x] Run Rust core/server/CLI/MCP tests and warnings-denied Clippy on the current source; AAK gates passed.
 - [x] Add HTTP route integration tests and an end-to-end MCP stdio protocol test.
@@ -51,20 +50,20 @@ This file is the live checklist for the current cleanup and UI work. A checked i
 - The scorecard now explicitly includes maintainability as M13. The 26-sample output-quality contract passes the recorded geometry, artifact-size, PSNR, SSIM, and localized-error thresholds.
 - Current-source native validation passed: core 196 unit tests plus the 26-sample quality gate; CLI 4 tests, server 4, and MCP 5; warnings-denied Clippy for core/server/CLI/MCP. The CLI matrix covers all 13 advertised formats.
 - The 26-sample release benchmark now records decode, trace, raster, output-size, and fidelity metrics. The enforced gate passed with peak RSS 62,572 KiB against a 262,144 KiB limit and per-sample stage limits of 2× baseline + 100 ms.
-- Added real HTTP, CLI process, and MCP stdio contract tests. Rust execution is still unverified because the host build lease denied admission while another workspace's `cargo-llvm-cov`/`rustc` processes were active; do not raise M6–M8 based on unexecuted tests.
-- `aak plan --path .` validates the 12-ticket plan. Full AAK gates remain unverified because their Rust canary was blocked by the same shared build admission pressure.
+- Added real HTTP, CLI process, and MCP stdio contract tests. Exact-source GitHub CI passed the native test matrix.
+- `aak plan --path .` validates all 13 tickets. The complete `python3 /nas/Temp/repos/Autonomous-Agent-Kit/aak.py gates --path .` run passed against the v0.7.0 release bundle, including every planted-failure canary.
 - `docs/SUCCESS-METRICS.md`, `docs/spec.md`, `docs/tickets.json`, and `aak.gates.toml` define the scorecard, requirements, backlog, and native project gates. Plan validation passed: `python3 /nas/Temp/repos/Autonomous-Agent-Kit/aak.py plan --path .`.
-- The last full AAK run passed before the v0.7.0 version bump. On v0.7.0, format, native Clippy, native tests, and web tests passed; E2E stopped because `crates/web/dist` was still the v0.6.0 bundle. Trunk could not rebuild locally because its managed lease counted its own process as an active compiler. E2E therefore remains unverified on the exact source until CI builds the fresh bundle and runs it.
+- Current-source E2E passed 4/4 in PR CI after Trunk built the v0.7.0 bundle; the same full E2E suite and all AAK canaries then passed locally against that verified release bundle.
 - `npm test`: 12/12 passed on the current source. The system-installed `/home/mkinney/.local/bin/aak` is a separate security-scanning CLI; the repository kit entrypoint is `/nas/Temp/repos/Autonomous-Agent-Kit/aak.py`.
 - Active GitHub ruleset 30981382 was verified through the API. It requires PRs, `rust`/`security`/`javascript` checks, review-thread resolution, and blocks deletion/force-push; it has no bypass actors.
-- Current source has not yet been committed, pushed, run through GitHub CI, released, or deployed. The Cloudflare API token still returns HTTP 401; GitHub Pages and Cloudflare continue to report different published commits.
+- PR #16 was merged as `b8e157d`; current-source CI passed, v0.7.0 was released with ZIP/checksum, and Pages deployed the same source commit. Cloudflare remains stale because its available API token returns HTTP 401.
 
 ## Already published
 
 - [x] Commit `310d12daa209784bc47d740cbafcd59788d3f2be` pushed to `main`.
 - [x] Current version selector + version archives deployed. `versions.json`, the root app, and `/releases/v0.4.0/` returned HTTP 200 on 2026-12-25.
 - [x] GitHub Pages deployment run [51731275834](https://github.com/aliasfoxkde/img2svg/actions/runs/51731275834) succeeded; the site returned HTTP 200.
-- [ ] CI run for `310d12d` was still in progress at the last check.
+- [x] Historical CI run for `310d12d` completed; current v0.7.0 CI is recorded below.
 - [ ] Cloudflare deployment remains unverified. Read-only API calls with the available API and all-access tokens returned HTTP 401.
 
 ## Core, server, and MCP tranche
@@ -75,8 +74,8 @@ This file is the live checklist for the current cleanup and UI work. A checked i
 - [x] Move decode/trace/export work to Tokio’s blocking pool, cap active conversions at two, and cap retained job data at 64 MiB with oldest-first eviction.
 - [x] Add MCP tests for initialize, tool discovery, notifications, unknown methods/tools, invalid input, and malformed JSON.
 - [x] Add core/server/MCP tests and warnings-denied package Clippy. Earlier test receipt: 185 core, 3 server, 3 MCP passed; Clippy passed before the last two small regressions were added.
-- [ ] Rerun focused core/server/MCP tests after the final two regressions. Previous attempt waited on host I/O pressure and was interrupted.
-- [ ] Add actual HTTP route integration tests and end-to-end stdio MCP protocol tests.
+- [x] Rerun focused core/server/MCP tests on the final v0.7.0 source; current main CI passed.
+- [x] Add actual HTTP route integration tests and end-to-end stdio MCP protocol tests.
 
 ## Release and repository follow-up
 
