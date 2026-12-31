@@ -23,7 +23,7 @@ The server binds to `127.0.0.1:3000` by default. Set `HOST=0.0.0.0` to expose it
 | GET | `/api/sample` | Pick a sample. |
 | GET | `/api/samples/{id}/image` | Fetch the sample image. |
 
-Existing `/api/...` paths remain supported as aliases. Upload fields use any `Settings` field name described in [`settings.rs`](../crates/core/src/settings.rs), for example `resolution=700`, `palette_mode=vivid`, `remove_background=true`, `recover_checkerboard=true`, or `gradient_mode=radial`. `quantizer` accepts `histogram`, `kmeans`, or experimental `oklab`; checkerboard recovery defaults off and targets enclosed gray grid cells in opaque images. Booleans must be `true` or `false`; enum values use lowercase names. Values are clamped to core-supported ranges, while unknown field names and invalid types return `400`. The `file` multipart field is required. Export formats: SVG, SVGZ, ZIP, PDF, EPS, DXF, PNG, JPG, WebP, TIFF and AVIF. CSS and HTML are also supported by the core exporter.
+Existing `/api/...` paths remain supported as aliases. Upload fields use any `Settings` field name described in [`settings.rs`](../crates/core/src/settings.rs), for example `resolution=700`, `palette_mode=vivid`, `tracer=layered_color`, `remove_background=true`, `recover_checkerboard=true`, or `gradient_mode=radial`. `layered_color` enables the experimental region-first tracer: it fits qualifying linear and radial gradients to segmented shapes before quantizing remaining solid regions. It can emit multiple independent gradients in one SVG. Mesh gradients are not yet fitted per shape. `quantizer` accepts `histogram`, `kmeans`, or experimental `oklab`; checkerboard recovery defaults off and targets enclosed gray grid cells in opaque images. Booleans must be `true` or `false`; enum values use lowercase names. Values are clamped to core-supported ranges, while unknown field names and invalid types return `400`. The `file` multipart field is required. Export formats: SVG, SVGZ, ZIP, PDF, EPS, DXF, PNG, JPG, WebP, TIFF and AVIF. CSS and HTML are also supported by the core exporter.
 
 Errors use JSON `{ "error": "message", "detail": "message" }` with an HTTP status code. `413` means upload, dimensions, or output exceed limits, `415` means unsupported image data, `422` means decoding or tracing failed, `404` means the job is missing, expired, or evicted, and `503` means conversion capacity is full.
 
@@ -35,11 +35,11 @@ img2svg --input input.png --output output.svg
 img2svg -i input.png -o output.pdf --format pdf --settings settings.json
 ```
 
-`--format` is optional and defaults to the output file extension (or SVG when there is no extension). `--settings` reads a JSON object using the same field names and defaults as the Rust `Settings` type. `--help` lists supported formats.
+`--format` is optional and defaults to the output file extension (or SVG when there is no extension). `--settings` reads a JSON object using the same field names and defaults as the Rust `Settings` type. To select the experimental tracer, include `{"tracer":"layered_color","gradient_mode":"auto"}` in that file. `--help` lists supported formats.
 
 ## MCP server
 
-Build `img2svg-mcp` and configure it as a local stdio MCP server in the MCP client. It exposes one tool, `convert_image`, accepting a standard base64 string in `image_base64` and an optional `settings` object. The result is SVG text. The 10 MB input and 40 megapixel limits also apply. The server reads only image data passed in the tool call and does not access filesystem paths.
+Build `img2svg-mcp` and configure it as a local stdio MCP server in the MCP client. It exposes one tool, `convert_image`, accepting a standard base64 string in `image_base64` and an optional `settings` object. The result is SVG text. The 10 MB input and 40 megapixel limits also apply. The server reads only image data passed in the tool call and does not access filesystem paths. The settings object accepts `{"tracer":"layered_color","gradient_mode":"auto"}` to use the experimental region-first tracer.
 
 Example client command:
 

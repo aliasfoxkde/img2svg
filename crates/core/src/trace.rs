@@ -15,7 +15,7 @@ pub struct Traced {
 /// Pick an RGB sentinel color farthest from every color in `palette` so
 /// VTracer does not trace transparent `[0, 0, 0, 0]` background pixels as
 /// solid `#000000` borders around shapes.
-fn transparent_sentinel(palette: &[[u8; 3]]) -> [u8; 3] {
+pub(crate) fn transparent_sentinel(palette: &[[u8; 3]]) -> [u8; 3] {
     const CANDIDATES: [[u8; 3]; 8] = [
         [255, 0, 255],
         [0, 255, 255],
@@ -50,7 +50,7 @@ fn color_distance_sq(a: [u8; 3], b: [u8; 3]) -> u32 {
     (dr * dr + dg * dg + db * db) as u32
 }
 
-fn is_sentinel_color(color: [u8; 3], sentinel: [u8; 3], palette: &[[u8; 3]]) -> bool {
+pub(crate) fn is_sentinel_color(color: [u8; 3], sentinel: [u8; 3], palette: &[[u8; 3]]) -> bool {
     let sentinel_dist = color_distance_sq(color, sentinel);
     if sentinel_dist <= 48 {
         return true;
@@ -70,7 +70,7 @@ fn is_sentinel_color(color: [u8; 3], sentinel: [u8; 3], palette: &[[u8; 3]]) -> 
     sentinel_dist <= 18 * 18 && sentinel_dist < nearest_palette_dist
 }
 
-fn nearest_palette_color(color: [u8; 3], palette: &[[u8; 3]]) -> [u8; 3] {
+pub(crate) fn nearest_palette_color(color: [u8; 3], palette: &[[u8; 3]]) -> [u8; 3] {
     palette
         .iter()
         .copied()
@@ -79,7 +79,7 @@ fn nearest_palette_color(color: [u8; 3], palette: &[[u8; 3]]) -> [u8; 3] {
 }
 
 /// Encode a traced shape's subpaths as absolute SVG path data.
-fn encode_path(path: &MultiPath) -> String {
+pub(crate) fn encode_path(path: &MultiPath) -> String {
     let mut out = String::new();
     for sub in &path.subpaths {
         for cmd in &sub.commands {
@@ -201,6 +201,9 @@ pub fn trace(prepared: Prepared, settings: &Settings) -> Result<Traced> {
 
 /// Preprocess raw RGBA pixels and trace them.
 pub fn vectorize(input: crate::preprocess::RgbaImage, settings: &Settings) -> Result<Traced> {
+    if settings.tracer == crate::settings::Tracer::LayeredColor {
+        return crate::layered::vectorize(input, settings);
+    }
     trace(crate::preprocess::prepare(input, settings)?, settings)
 }
 

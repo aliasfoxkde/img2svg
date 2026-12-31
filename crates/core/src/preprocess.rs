@@ -407,13 +407,20 @@ fn color_key(r: u8, g: u8, b: u8) -> (u8, u8, u8) {
 
 type Histogram = HashMap<(u8, u8, u8), (u64, u64, u64, u64)>;
 
-fn palette_for(
+pub(crate) fn palette_for(
     image: &RgbaImage,
     count: usize,
     mode: PaletteMode,
     monochrome: bool,
     quantizer: Quantizer,
 ) -> Vec<[u8; 3]> {
+    // Minimal keeps roughly half of the requested palette budget, still
+    // allowing two colors for foreground/background contrast.
+    let count = if mode == PaletteMode::Minimal {
+        count.div_ceil(2).max(2)
+    } else {
+        count
+    };
     let mut histogram: Histogram = HashMap::new();
     for pixel in image.data.as_chunks::<4>().0 {
         if pixel[3] < 16 {
@@ -596,7 +603,7 @@ fn distance_sq(color: [u8; 3], center: [f64; 3], quantizer: Quantizer) -> f64 {
     dr * dr + dg * dg + db * db
 }
 
-fn rgb_to_oklab(color: [u8; 3]) -> [f64; 3] {
+pub(crate) fn rgb_to_oklab(color: [u8; 3]) -> [f64; 3] {
     let linear = color.map(|value| {
         let value = value as f64 / 255.0;
         if value <= 0.04045 {
@@ -616,6 +623,16 @@ fn rgb_to_oklab(color: [u8; 3]) -> [f64; 3] {
         1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
         0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
     ]
+}
+
+pub(crate) fn color_distance_oklab(a: [u8; 3], b: [u8; 3]) -> f64 {
+    let a = rgb_to_oklab(a);
+    let b = rgb_to_oklab(b);
+    a.iter()
+        .zip(b.iter())
+        .map(|(left, right)| ((left - right) * 100.0).powi(2))
+        .sum::<f64>()
+        .sqrt()
 }
 
 fn oklab_to_rgb(color: [f64; 3]) -> [u8; 3] {
@@ -674,8 +691,12 @@ fn closest_color(r: u8, g: u8, b: u8, palette: &[[u8; 3]]) -> [u8; 3] {
     best
 }
 
-/// Grayscale, blur, resize, background removal and palette assignment.
-pub fn prepare(mut input: RgbaImage, settings: &Settings) -> Result<Prepared> {
+/// Apply shared raster preparation without assigning a palette. Region-aware
+/// tracers need the original prepared colors to fit gradients before quantizing.
+pub fn prepare_source(
+    mut input: RgbaImage,
+    settings: &Settings,
+) -> Result<(RgbaImage, Option<[u8; 3]>)> {
     let settings = settings.clamped();
     if settings.monochrome {
         grayscale(&mut input);
@@ -691,6 +712,13 @@ pub fn prepare(mut input: RgbaImage, settings: &Settings) -> Result<Prepared> {
     } else {
         None
     };
+    Ok((input, background))
+}
+
+/// Grayscale, blur, resize, background removal and palette assignment.
+pub fn prepare(input: RgbaImage, settings: &Settings) -> Result<Prepared> {
+    let settings = settings.clamped();
+    let (input, background) = prepare_source(input, &settings)?;
     let gradient = detect_with_options(&input, GradientOptions::from_settings(&settings));
     let palette = palette_for(
         &input,
@@ -756,7 +784,7 @@ pub struct PreparedLayers {
     pub gradient: Option<Gradient>,
 }
 
-fn closest_index(r: u8, g: u8, b: u8, palette: &[[u8; 3]]) -> usize {
+pub(crate) fn closest_index(r: u8, g: u8, b: u8, palette: &[[u8; 3]]) -> usize {
     let mut best = 0usize;
     let mut distance = u32::MAX;
     for (index, color) in palette.iter().enumerate() {
@@ -1237,6 +1265,24 @@ mod tests {
         assert_eq!(balanced[1], [0, 0, 250]);
         assert_eq!(vivid.len(), 2);
         assert!(vivid.contains(&[0, 0, 250]));
+    }
+
+    #[test]
+    fn minimal_palette_uses_about_half_the_requested_color_budget() {
+        let colors = [
+            [240, 20, 20, 255],
+            [20, 220, 20, 255],
+            [20, 20, 240, 255],
+            [240, 220, 20, 255],
+            [220, 20, 220, 255],
+            [20, 220, 220, 255],
+            [80, 80, 80, 255],
+            [240, 240, 240, 255],
+        ];
+        let image = image(8, 1, &colors);
+        let minimal = palette_for(&image, 8, PaletteMode::Minimal, false, Quantizer::Histogram);
+
+        assert_eq!(minimal.len(), 4);
     }
 
     #[test]

@@ -4,6 +4,7 @@ pub mod edit;
 pub mod error;
 pub mod export;
 pub mod gradient;
+pub mod layered;
 pub mod mask;
 pub mod native;
 pub mod preprocess;
@@ -18,7 +19,7 @@ pub use error::{Error, Result};
 pub use export::{export, ExportFormat};
 pub use native::decode;
 pub use preprocess::{prepare, RgbaImage};
-pub use settings::{GradientMode, PaletteMode, Quantizer, Settings};
+pub use settings::{GradientMode, PaletteMode, Quantizer, Settings, Tracer};
 pub use trace::{trace, vectorize, Traced};
 
 /// Decode image bytes and trace them in one step (native hosts).

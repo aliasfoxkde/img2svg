@@ -150,15 +150,20 @@ fn real_routes_cover_health_samples_conversion_and_api_errors() {
     );
     assert_eq!(too_large.status, 413);
 
-    let fixture =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../samples/pattern/circle-pattern.jpg");
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../samples/gradients/rainbow-gradient.jpg");
     let image = std::fs::read(fixture).expect("read checked-in JPEG fixture");
     let mut upload = format!(
         "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"fixture.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n"
     )
     .into_bytes();
     upload.extend_from_slice(&image);
-    upload.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    upload.extend_from_slice(
+        format!(
+            "\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"tracer\"\r\n\r\nlayered_color\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"gradient_mode\"\r\n\r\nauto\r\n--{boundary}--\r\n"
+        )
+        .as_bytes(),
+    );
     let created = request(
         address,
         "POST",
@@ -184,7 +189,9 @@ fn real_routes_cover_health_samples_conversion_and_api_errors() {
     );
     assert_eq!(svg.status, 200);
     assert!(svg.headers.contains("content-type: image/svg+xml"));
-    assert!(String::from_utf8_lossy(&svg.body).starts_with("<svg"));
+    let svg_text = String::from_utf8_lossy(&svg.body);
+    assert!(svg_text.starts_with("<svg"));
+    assert!(svg_text.contains("<linearGradient "));
 
     let preview = request(
         address,

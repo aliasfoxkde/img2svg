@@ -42,6 +42,22 @@ fn parse_quantizer(value: &str) -> img2svg_core::settings::Quantizer {
     }
 }
 
+fn palette_mode_name(value: PaletteMode) -> &'static str {
+    match value {
+        PaletteMode::Balanced => "balanced",
+        PaletteMode::Vivid => "vivid",
+        PaletteMode::Minimal => "minimal",
+    }
+}
+
+fn parse_palette_mode(value: &str) -> PaletteMode {
+    match value {
+        "vivid" => PaletteMode::Vivid,
+        "minimal" => PaletteMode::Minimal,
+        _ => PaletteMode::Balanced,
+    }
+}
+
 fn install_pwa_file_handler<C, D>(choose: C, detect: D)
 where
     C: Fn(web_sys::Blob, String, f64) + Clone + 'static,
@@ -914,7 +930,7 @@ fn App() -> impl IntoView {
     let alphamax = RwSignal::new(initial_settings.alphamax);
     let turnpolicy = RwSignal::new(initial_settings.turnpolicy);
     let quantizer = RwSignal::new(quantizer_name(initial_settings.quantizer).to_string());
-    let vivid = RwSignal::new(initial_settings.palette_mode == PaletteMode::Vivid);
+    let palette_mode = RwSignal::new(palette_mode_name(initial_settings.palette_mode).to_string());
     let max_color_layers = RwSignal::new(256u16);
     let remove_background = RwSignal::new(initial_settings.remove_background);
     let recover_checkerboard = RwSignal::new(initial_settings.recover_checkerboard);
@@ -936,11 +952,12 @@ fn App() -> impl IntoView {
     let gradient_complexity = RwSignal::new(initial_settings.gradient_complexity);
     let region_gradients = RwSignal::new(initial_settings.region_gradients);
     let tracer = RwSignal::new(
-        if initial_settings.tracer == img2svg_core::settings::Tracer::Vtracer {
-            "vtracer".to_string()
-        } else {
-            "potrace".to_string()
-        },
+        match initial_settings.tracer {
+            img2svg_core::settings::Tracer::Potrace => "potrace",
+            img2svg_core::settings::Tracer::Vtracer => "vtracer",
+            img2svg_core::settings::Tracer::LayeredColor => "layered_color",
+        }
+        .to_string(),
     );
     let saved_presets: RwSignal<Vec<SavedPreset>> = RwSignal::new(read_saved_presets());
     let new_preset_name = RwSignal::new(String::new());
@@ -1012,6 +1029,13 @@ fn App() -> impl IntoView {
             .unwrap_or_else(read_history_limit),
     );
     let history_open = RwSignal::new(false);
+    let history_swipe_start: RwSignal<Option<(f64, f64)>> = RwSignal::new(None);
+    let mobile_panel = RwSignal::new("source".to_string());
+    let general_options_open = web_sys::Window::inner_width(&window())
+        .ok()
+        .and_then(|value| value.as_f64())
+        .map(|width| width > 720.0)
+        .unwrap_or(true);
     let theme = RwSignal::new(
         saved_cfg
             .as_ref()
@@ -1116,7 +1140,7 @@ fn App() -> impl IntoView {
         alphamax.set(settings.alphamax);
         turnpolicy.set(settings.turnpolicy);
         quantizer.set(quantizer_name(settings.quantizer).to_string());
-        vivid.set(settings.palette_mode == PaletteMode::Vivid);
+        palette_mode.set(palette_mode_name(settings.palette_mode).to_string());
         remove_background.set(settings.remove_background);
         recover_checkerboard.set(settings.recover_checkerboard);
         monochrome.set(settings.monochrome);
@@ -1137,11 +1161,12 @@ fn App() -> impl IntoView {
         gradient_complexity.set(settings.gradient_complexity);
         region_gradients.set(settings.region_gradients);
         tracer.set(
-            if settings.tracer == img2svg_core::settings::Tracer::Vtracer {
-                "vtracer".to_string()
-            } else {
-                "potrace".to_string()
-            },
+            match settings.tracer {
+                img2svg_core::settings::Tracer::Potrace => "potrace",
+                img2svg_core::settings::Tracer::Vtracer => "vtracer",
+                img2svg_core::settings::Tracer::LayeredColor => "layered_color",
+            }
+            .to_string(),
         );
         preset.set(String::new());
     };
@@ -1275,18 +1300,14 @@ fn App() -> impl IntoView {
         alphamax: alphamax.get_untracked(),
         turnpolicy: turnpolicy.get_untracked(),
         quantizer: parse_quantizer(&quantizer.get_untracked()),
-        palette_mode: if vivid.get_untracked() {
-            PaletteMode::Vivid
-        } else {
-            PaletteMode::Balanced
-        },
+        palette_mode: parse_palette_mode(&palette_mode.get_untracked()),
         remove_background: remove_background.get_untracked(),
         recover_checkerboard: recover_checkerboard.get_untracked(),
         monochrome: monochrome.get_untracked(),
-        tracer: if tracer.get_untracked() == "vtracer" {
-            img2svg_core::settings::Tracer::Vtracer
-        } else {
-            img2svg_core::settings::Tracer::Potrace
+        tracer: match tracer.get_untracked().as_str() {
+            "vtracer" => img2svg_core::settings::Tracer::Vtracer,
+            "layered_color" => img2svg_core::settings::Tracer::LayeredColor,
+            _ => img2svg_core::settings::Tracer::Potrace,
         },
         gradient_mode: match gradient_mode.get_untracked().as_str() {
             "off" => img2svg_core::settings::GradientMode::Off,
@@ -1323,18 +1344,14 @@ fn App() -> impl IntoView {
             alphamax: alphamax.get(),
             turnpolicy: turnpolicy.get(),
             quantizer: parse_quantizer(&quantizer.get()),
-            palette_mode: if vivid.get() {
-                PaletteMode::Vivid
-            } else {
-                PaletteMode::Balanced
-            },
+            palette_mode: parse_palette_mode(&palette_mode.get()),
             remove_background: remove_background.get(),
             recover_checkerboard: recover_checkerboard.get(),
             monochrome: monochrome.get(),
-            tracer: if tracer.get() == "vtracer" {
-                img2svg_core::settings::Tracer::Vtracer
-            } else {
-                img2svg_core::settings::Tracer::Potrace
+            tracer: match tracer.get().as_str() {
+                "vtracer" => img2svg_core::settings::Tracer::Vtracer,
+                "layered_color" => img2svg_core::settings::Tracer::LayeredColor,
+                _ => img2svg_core::settings::Tracer::Potrace,
             },
             gradient_mode: match gradient_mode.get().as_str() {
                 "off" => img2svg_core::settings::GradientMode::Off,
@@ -1714,6 +1731,7 @@ fn App() -> impl IntoView {
                         svg_text.get_untracked().unwrap_or_default(),
                     );
                     downloads_visible.set(true);
+                    mobile_panel.set("preview".to_string());
                     status.set((
                         "Trace complete. Choose an export format to download.".to_string(),
                         false,
@@ -2035,14 +2053,14 @@ fn App() -> impl IntoView {
         cleanup.set(settings.4);
         monochrome.set(matches!(name, "black-white" | "greyscale"));
         if matches!(name, "black-white" | "greyscale") {
-            vivid.set(false);
+            palette_mode.set("balanced".to_string());
         }
         preset.set(name.to_string());
     };
 
     let reset_defaults = move || {
         set_preset("balanced");
-        vivid.set(false);
+        palette_mode.set("balanced".to_string());
         remove_background.set(false);
         recover_checkerboard.set(false);
         monochrome.set(false);
@@ -2091,7 +2109,29 @@ fn App() -> impl IntoView {
 
     view! {
         <div class="wrap"
-            on:keydown=move |event: web_sys::KeyboardEvent| if event.key() == "Escape" && share_open.get_untracked() && qr_svg.get_untracked().is_none() { event.prevent_default(); share_open.set(false); restore_share_focus(); }>
+            on:keydown=move |event: web_sys::KeyboardEvent| if event.key() == "Escape" && share_open.get_untracked() && qr_svg.get_untracked().is_none() { event.prevent_default(); share_open.set(false); restore_share_focus(); }
+            on:pointerdown=move |event: web_sys::PointerEvent| {
+                if event.pointer_type() != "touch" { history_swipe_start.set(None); return; }
+                let width = web_sys::Window::inner_width(&window()).ok().and_then(|value| value.as_f64()).unwrap_or(0.0);
+                let x = event.client_x() as f64;
+                if width > 0.0 && width <= 720.0 && width - x <= 36.0 {
+                    history_swipe_start.set(Some((x, event.client_y() as f64)));
+                } else {
+                    history_swipe_start.set(None);
+                }
+            }
+            on:pointerup=move |event: web_sys::PointerEvent| {
+                let start = history_swipe_start.get_untracked();
+                history_swipe_start.set(None);
+                if let Some((start_x, start_y)) = start {
+                    let distance_x = start_x - event.client_x() as f64;
+                    let distance_y = (start_y - event.client_y() as f64).abs();
+                    if distance_x >= 72.0 && distance_y <= 84.0 && !history_open.get_untracked() {
+                        history_open.set(true);
+                    }
+                }
+            }
+            on:pointercancel=move |_| history_swipe_start.set(None)>
             <header class="hero">
                 <div class="hero-brand">
                     <div class="brand-mark" aria-hidden="true">
@@ -2115,7 +2155,8 @@ fn App() -> impl IntoView {
                     </div>
                 </div>
                 <div class="hero-actions">
-                    <label class="version-picker">"Version"
+                    <label class="version-picker" title="Switch app version">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H5a2 2 0 0 0-2 2v3m18 0V6a2 2 0 0 0-2-2h-3M8 20H5a2 2 0 0 1-2-2v-3m18 0v3a2 2 0 0 1-2 2h-3"/><path d="M8 12h8m-4-4 4 4-4 4"/></svg>
                         <select class="version-select" aria-label="Switch app version"
                             on:change=move |event| {
                                 if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
@@ -2133,22 +2174,50 @@ fn App() -> impl IntoView {
                     </label>
                     <a class="github-link" href="https://github.com/aliasfoxkde/img2svg" target="_blank" rel="noopener" title="Source on GitHub" aria-label="View source on GitHub"></a>
                     <a class="wiki-link" href="https://github.com/aliasfoxkde/img2svg/wiki" target="_blank" rel="noopener" title="Documentation Wiki" aria-label="Open documentation wiki">"?"</a>
-                    <button class="theme-toggle" type="button" on:click=move |_| cycle_theme()>
+                    <button class="theme-toggle header-icon-button" type="button" title=move || format!("Theme: {}", theme.get()) aria-label=move || format!("Theme: {}", theme.get()) on:click=move |_| cycle_theme()>
                         {move || match theme.get().as_str() {
-                            "light" => "☀ Light",
-                            "dark" => "🌙 Dark",
-                            _ => "◐ Auto",
+                            "light" => "☀",
+                            "dark" => "☾",
+                            _ => "◐",
                         }}
                     </button>
-                    <button id="historyToggle" class="theme-toggle history-toggle" type="button" aria-controls="historyDrawer" aria-expanded=move || history_open.get().to_string()
+                    <button id="historyToggle" class="theme-toggle history-toggle header-icon-button" type="button" title="History" aria-label="History" aria-controls="historyDrawer" aria-expanded=move || history_open.get().to_string()
                         on:click=move |_| history_open.update(|open| *open = !*open)>
-                        "History"
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
                         <span class="history-badge">{move || if history.get().is_empty() { String::new() } else { history.get().len().to_string() }}</span>
                     </button>
                 </div>
             </header>
             <main class="grid">
-                <section class="card">
+                <div class="mobile-panel-tabs" role="tablist" aria-label="Workspace panels">
+                    <button id="sourceTab" class="mobile-panel-tab" class:active=move || mobile_panel.get() == "source" type="button" role="tab" aria-controls="sourcePanel" aria-selected=move || (mobile_panel.get() == "source").to_string()
+                        on:click=move |_| mobile_panel.set("source".to_string())
+                        on:keydown=move |event: web_sys::KeyboardEvent| {
+                            let target = match event.key().as_str() { "ArrowLeft" | "Home" => Some(("source", "sourceTab")), "ArrowRight" | "End" => Some(("preview", "previewTab")), _ => None };
+                            if let Some((panel, id)) = target {
+                                web_sys::Event::prevent_default(&event);
+                                mobile_panel.set(panel.to_string());
+                                if let Some(button) = document().get_element_by_id(id).and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok()) { let _ = button.focus(); }
+                            }
+                        }>
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                        "Source Image"
+                    </button>
+                    <button id="previewTab" class="mobile-panel-tab" class:active=move || mobile_panel.get() == "preview" type="button" role="tab" aria-controls="vectorPanel" aria-selected=move || (mobile_panel.get() == "preview").to_string()
+                        on:click=move |_| mobile_panel.set("preview".to_string())
+                        on:keydown=move |event: web_sys::KeyboardEvent| {
+                            let target = match event.key().as_str() { "ArrowLeft" | "Home" => Some(("source", "sourceTab")), "ArrowRight" | "End" => Some(("preview", "previewTab")), _ => None };
+                            if let Some((panel, id)) = target {
+                                web_sys::Event::prevent_default(&event);
+                                mobile_panel.set(panel.to_string());
+                                if let Some(button) = document().get_element_by_id(id).and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok()) { let _ = button.focus(); }
+                            }
+                        }>
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                        "Vector Preview"
+                    </button>
+                </div>
+                <section id="sourcePanel" class="card source-card" class:mobile-panel-hidden=move || mobile_panel.get() != "source" role="tabpanel" aria-label="Source Image">
                     <div class="card-head card-head-split">
                         <div class="card-head-main">
                             <span class="card-icon" aria-hidden="true">
@@ -2269,8 +2338,8 @@ fn App() -> impl IntoView {
                         <button class="preset" class:active=move || preset.get() == "greyscale" on:click=move |_| set_preset("greyscale")>"Greyscale"</button>
                         <button id="resetDefaults" class="preset section-reset" on:click=move |_| reset_defaults()>"Reset defaults"</button>
                     </div>
-                    <details class="advanced general-settings" name="options-accordion" open>
-                        <summary><span class="summary-title">"General"</span></summary>
+                    <details class="advanced general-settings" name="options-accordion" open=general_options_open>
+                        <summary><span class="summary-title">"⚙️ General"</span></summary>
                         <div class="controls">
                             <div class="control">
                                 <label for="colors">"Color layers " <span id="colorsValue">{move || colors.get()}</span></label>
@@ -2390,21 +2459,23 @@ fn App() -> impl IntoView {
                                 }>
                                 <option value="potrace">"Potrace · layered masks (matches the original)"</option>
                                 <option value="vtracer">"VTracer · smooth color tracing"</option>
+                                <option value="layered_color">"Layered Color · experimental per-shape gradients"</option>
                             </select>
-                            <div class="hint">"Potrace traces each color layer separately; VTracer handles rich color images more smoothly."</div>
+                            <div class="hint">"Potrace traces each color layer separately; VTracer handles rich color images smoothly. Layered Color segments shapes before palette reduction and fits independent gradients to qualifying regions."</div>
                         </div>
                         <div class="control" style="margin-top:14px">
                             <label for="paletteMode">"Palette selection"</label>
-                            <select id="paletteMode" class="btn" style="width:100%" prop:value=move || if vivid.get() { "vivid" } else { "balanced" }
+                            <select id="paletteMode" class="btn" style="width:100%" prop:value=move || palette_mode.get()
                                 on:change=move |event| {
                                     if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
-                                        vivid.set(web_sys::HtmlSelectElement::value(&select) == "vivid");
+                                        palette_mode.set(web_sys::HtmlSelectElement::value(&select));
                                     }
                                 }>
+                                <option value="minimal">"Minimal · use fewer dominant colors"</option>
                                 <option value="balanced">"Balanced · keep common colors"</option>
                                 <option value="vivid">"Vivid · favor distinct colors"</option>
                             </select>
-                            <div class="hint">"Vivid mode spends more layers on colors that look different."</div>
+                            <div class="hint">"Minimal uses about half the Color Layers budget. Vivid spends more layers on colors that look different."</div>
                         </div>
                         <div class="control" style="margin-top:14px">
                             <label for="quantizer">"Color quantizer"</label>
@@ -2424,7 +2495,7 @@ fn App() -> impl IntoView {
                             remove_background.set(false);
                             recover_checkerboard.set(false);
                             tracer.set("potrace".to_string());
-                            vivid.set(false);
+                            palette_mode.set("balanced".to_string());
                             quantizer.set("histogram".to_string());
                         }>"Reset color controls"</button>
                     </details>
@@ -2493,7 +2564,7 @@ fn App() -> impl IntoView {
                             <svg class="btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M6 4l14 8-14 8V4Z"/></svg>
                             "Trace Image"
                         </button>
-                        <button id="sample" class="btn" disabled=move || sample_loading.get() on:click=move |_| { selected_sample_id.set(String::new()); random_sample(); }>{move || if sample_loading.get() { "Loading sample…" } else { "Load Random Sample" }}</button>
+                        <button id="sample" class="btn" disabled=move || sample_loading.get() on:click=move |_| { selected_sample_id.set(String::new()); random_sample(); }>{move || if sample_loading.get() { "Loading…" } else { "Random Sample" }}</button>
                         <button id="detect" class="btn" disabled=move || selected_file.get().is_none() || tracing.get()
                             on:click=move |_| { if let Some(blob) = selected_file.get_untracked() { detect(blob); } }>"Detect Settings"</button>
                     </div>
@@ -2520,7 +2591,7 @@ fn App() -> impl IntoView {
                         <div class="progress-bar"></div>
                     </div>
                 </section>
-                <section class="card preview-card">
+                <section id="vectorPanel" class="card preview-card" class:mobile-panel-hidden=move || mobile_panel.get() != "preview" role="tabpanel" aria-label="Vector Preview">
                     <div class="card-head card-head-split">
                         <div class="card-head-main">
                             <span class="card-icon card-icon-preview" aria-hidden="true">
@@ -3376,7 +3447,7 @@ fn App() -> impl IntoView {
                     <img class="firecraft-logo-icon" src="./firecraft-logo.svg" alt="" width="16" height="16"/>
                     <strong>"img"<span>"2svg"</span></strong>
                     <span class="footer-sep">"|"</span>
-                    <span>"Fast. Powerful. Local. Free."</span>
+                    <span class="footer-tagline">"Fast. Powerful. Local. Free."</span>
                 </div>
                 <div class="footer-links">
                     <a href="https://github.com/aliasfoxkde/img2svg" target="_blank" rel="noopener">"Open Source"</a>

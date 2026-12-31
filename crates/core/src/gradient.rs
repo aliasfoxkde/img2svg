@@ -180,6 +180,14 @@ struct Sample {
     color: [u8; 3],
 }
 
+/// A source pixel belonging to one pre-quantization connected region.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct RegionSample {
+    pub x: f64,
+    pub y: f64,
+    pub color: [u8; 3],
+}
+
 /// How much of the color variance is explained by binning pixels along one
 /// coordinate. 1.0 is a perfect one-dimensional ramp.
 fn score(
@@ -616,6 +624,108 @@ pub fn detect_with_options(image: &RgbaImage, options: GradientOptions) -> Optio
             }
         }
     }
+}
+
+/// Fit a gradient using only pixels assigned to one segmented region, so
+/// colors from neighboring shapes cannot influence the fit.
+pub(crate) fn detect_region(
+    region_samples: &[RegionSample],
+    bounds: (f64, f64, f64, f64),
+    options: GradientOptions,
+) -> Option<Gradient> {
+    if matches!(options.mode, GradientMode::Off | GradientMode::Mesh) || region_samples.len() < 24 {
+        return None;
+    }
+    let samples: Vec<Sample> = region_samples
+        .iter()
+        .map(|sample| Sample {
+            x: sample.x,
+            y: sample.y,
+            color: sample.color,
+        })
+        .collect();
+    let stop_count = if options.mode == GradientMode::Averaged {
+        3
+    } else {
+        options.stops.clamp(2, 32)
+    };
+    let mut linear = (0.0, 0.0, 0.0, Vec::new());
+    if options.mode != GradientMode::Radial {
+        let start = options.angle_deg.map(f64::to_radians).unwrap_or(0.0);
+        let steps = if options.angle_deg.is_some() { 1 } else { 18 };
+        for index in 0..steps {
+            let angle = start + std::f64::consts::PI * index as f64 / steps.max(1) as f64;
+            let (sin, cos) = angle.sin_cos();
+            if let Some((fit, stops)) = score(&samples, |s| s.x * cos + s.y * sin, 12) {
+                if fit > linear.0 {
+                    linear = (fit, cos, sin, stops);
+                }
+            }
+        }
+    }
+    let (min_x, min_y, max_x, max_y) = bounds;
+    let mut radial = (0.0, 0.0, 0.0, Vec::new());
+    if options.mode != GradientMode::Linear {
+        for gy in 1..=5 {
+            for gx in 1..=5 {
+                let cx = min_x + (max_x - min_x) * gx as f64 / 6.0;
+                let cy = min_y + (max_y - min_y) * gy as f64 / 6.0;
+                if let Some((fit, stops)) = score(
+                    &samples,
+                    |s| ((s.x - cx).powi(2) + (s.y - cy).powi(2)).sqrt(),
+                    12,
+                ) {
+                    if fit > radial.0 {
+                        radial = (fit, cx, cy, stops);
+                    }
+                }
+            }
+        }
+    }
+    let use_radial = match options.mode {
+        GradientMode::Radial => true,
+        GradientMode::Linear | GradientMode::Averaged => false,
+        GradientMode::Auto => radial.0 >= linear.0 + 0.025,
+        GradientMode::Off | GradientMode::Mesh => return None,
+    };
+    let (fit, kind, raw_stops) = if use_radial {
+        let radius = samples
+            .iter()
+            .map(|s| ((s.x - radial.1).powi(2) + (s.y - radial.2).powi(2)).sqrt())
+            .fold(0.0, f64::max);
+        (
+            radial.0,
+            GradientKind::Radial {
+                cx: radial.1,
+                cy: radial.2,
+                r: radius,
+            },
+            radial.3,
+        )
+    } else {
+        let (cos, sin) = (linear.1, linear.2);
+        let (min, max) = samples
+            .iter()
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), s| {
+                let p = s.x * cos + s.y * sin;
+                (lo.min(p), hi.max(p))
+            });
+        (
+            linear.0,
+            GradientKind::Linear {
+                x1: cos * min,
+                y1: sin * min,
+                x2: cos * max,
+                y2: sin * max,
+            },
+            linear.3,
+        )
+    };
+    if fit < (0.82 - options.complexity.min(100) as f64 * 0.0002).max(0.80) {
+        return None;
+    }
+    let stops = sample_stops(&raw_stops, stop_count);
+    (spread(&stops) >= 20).then_some(Gradient { kind, stops })
 }
 
 /// Fit per-shape `<linearGradient>` fills onto traced vector paths whose

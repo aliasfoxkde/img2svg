@@ -98,6 +98,41 @@ fn settings_file_conversion_writes_a_valid_svg() {
 }
 
 #[test]
+fn layered_color_settings_file_emits_an_editable_gradient_fill() {
+    let temp = TempDir::new();
+    let input = temp.0.join("gradient.jpg");
+    let output = temp.0.join("layered.svg");
+    let settings = temp.0.join("layered-settings.json");
+    fs::write(
+        &input,
+        include_bytes!("../../../samples/gradients/rainbow-gradient.jpg"),
+    )
+    .expect("write gradient fixture");
+    fs::write(
+        &settings,
+        br#"{"tracer":"layered_color","gradient_mode":"auto"}"#,
+    )
+    .expect("write layered settings");
+
+    let result = cli(&[
+        "--input",
+        input.to_str().expect("UTF-8 temp path"),
+        "--output",
+        output.to_str().expect("UTF-8 temp path"),
+        "--settings",
+        settings.to_str().expect("UTF-8 temp path"),
+    ]);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let svg = fs::read_to_string(output).expect("read layered SVG");
+    assert!(svg.contains("<linearGradient "));
+    assert!(svg.contains("fill=\"url(#layered-gradient-"));
+}
+
+#[test]
 fn malformed_input_settings_and_output_fail_with_nonzero_status() {
     let temp = TempDir::new();
     let input = temp.0.join("malformed.jpg");

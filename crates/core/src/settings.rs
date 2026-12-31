@@ -6,6 +6,12 @@ pub enum Tracer {
     #[default]
     Potrace,
     Vtracer,
+    #[serde(
+        rename = "layered_color",
+        alias = "layered-color",
+        alias = "layeredcolor"
+    )]
+    LayeredColor,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -14,6 +20,7 @@ pub enum PaletteMode {
     #[default]
     Balanced,
     Vivid,
+    Minimal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -251,10 +258,13 @@ mod tests {
 
     #[test]
     fn new_experimental_settings_round_trip_through_shared_json_schema() {
-        let parsed: Settings =
-            serde_json::from_str(r#"{"recover_checkerboard":true,"quantizer":"oklab"}"#).unwrap();
+        let parsed: Settings = serde_json::from_str(
+            r#"{"recover_checkerboard":true,"quantizer":"oklab","palette_mode":"minimal"}"#,
+        )
+        .unwrap();
         assert!(parsed.recover_checkerboard);
         assert_eq!(parsed.quantizer, Quantizer::Oklab);
+        assert_eq!(parsed.palette_mode, PaletteMode::Minimal);
         assert!(parsed.clamped().recover_checkerboard);
     }
 

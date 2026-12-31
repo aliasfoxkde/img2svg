@@ -11,7 +11,7 @@ Documentation lives in the [Wiki](https://github.com/aliasfoxkde/img2svg/wiki) (
 
 ## Features
 
-- Two tracing engines: Potrace (per-color binary masks, the default) and VTracer (smooth color regions).
+- Three tracing engines: Potrace (per-color binary masks, the default), VTracer (smooth color regions), and **Layered Color · experimental** (edge-aware regions with independent per-shape gradients).
 - Color-layer count is capped to the source image's detected palette (up to 256 colors), with trace resolution, smoothing, cleanup, palette mode (balanced or vivid), and edge-background removal.
 - Optional checkerboard recovery targets enclosed gray grid cells baked into opaque images; Histogram, RGB K-means, and experimental OKLab quantizers are available.
 - Line polish (connect lines, line thickness) and post-processing (speck removal, coordinate precision, brightness, contrast, saturation, hue).
@@ -31,7 +31,7 @@ Documentation lives in the [Wiki](https://github.com/aliasfoxkde/img2svg/wiki) (
 
 | Path | What it is |
 | --- | --- |
-| `crates/core` | The tracing engine: decode fallbacks, preprocessing, quantization, Potrace/VTracer, SVG editing, rasterization, export. |
+| `crates/core` | The tracing engine: decode fallbacks, preprocessing, quantization, Potrace/VTracer/Layered Color, SVG editing, rasterization, export. |
 | `crates/web` | The Leptos CSR app (the deployed demo). |
 | `crates/server` | Axum HTTP API around the engine. |
 | `crates/cli` | Native `img2svg` command-line converter. |
