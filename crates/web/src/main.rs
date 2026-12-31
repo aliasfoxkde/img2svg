@@ -828,6 +828,8 @@ struct HistoryItem {
     svg: String,
 }
 
+type PanGesture = (i32, f64, f64, f64, f64);
+
 fn local_storage() -> Option<web_sys::Storage> {
     web_sys::Window::local_storage(&window()).ok().flatten()
 }
@@ -1014,6 +1016,9 @@ fn App() -> impl IntoView {
     let preset = RwSignal::new("balanced".to_string());
     let compare_value = RwSignal::new(50u32);
     let zoom = RwSignal::new("1".to_string());
+    let pan_mode = RwSignal::new(false);
+    let pan_offset = RwSignal::new((0.0_f64, 0.0_f64));
+    let pan_start: RwSignal<Option<PanGesture>> = RwSignal::new(None);
     let export_scale = RwSignal::new(
         saved_cfg
             .as_ref()
@@ -1030,6 +1035,92 @@ fn App() -> impl IntoView {
     );
     let history_open = RwSignal::new(false);
     let history_swipe_start: RwSignal<Option<(f64, f64)>> = RwSignal::new(None);
+    let pan_move_listener = leptos::leptos_dom::helpers::window_event_listener(
+        leptos::ev::pointermove,
+        move |event: web_sys::PointerEvent| {
+            if let Some((pointer_id, start_x, start_y, origin_x, origin_y)) =
+                pan_start.get_untracked()
+            {
+                if pointer_id == event.pointer_id() {
+                    pan_offset.set((
+                        origin_x + event.client_x() as f64 - start_x,
+                        origin_y + event.client_y() as f64 - start_y,
+                    ));
+                }
+            }
+        },
+    );
+    let pan_end_listener = leptos::leptos_dom::helpers::window_event_listener(
+        leptos::ev::pointerup,
+        move |event: web_sys::PointerEvent| {
+            if pan_start
+                .get_untracked()
+                .is_some_and(|(pointer_id, _, _, _, _)| pointer_id == event.pointer_id())
+            {
+                pan_start.set(None);
+            }
+        },
+    );
+    let pan_cancel_listener = leptos::leptos_dom::helpers::window_event_listener(
+        leptos::ev::pointercancel,
+        move |event: web_sys::PointerEvent| {
+            if pan_start
+                .get_untracked()
+                .is_some_and(|(pointer_id, _, _, _, _)| pointer_id == event.pointer_id())
+            {
+                pan_start.set(None);
+            }
+        },
+    );
+    let history_swipe_down_listener = leptos::leptos_dom::helpers::window_event_listener(
+        leptos::ev::pointerdown,
+        move |event: web_sys::PointerEvent| {
+            if pan_start.get_untracked().is_some() {
+                history_swipe_start.set(None);
+                return;
+            }
+            if event.pointer_type() != "touch" {
+                history_swipe_start.set(None);
+                return;
+            }
+            let width = web_sys::Window::inner_width(&window())
+                .ok()
+                .and_then(|value| value.as_f64())
+                .unwrap_or(0.0);
+            let x = event.client_x() as f64;
+            if width > 0.0 && width <= 720.0 && width - x <= 36.0 {
+                history_swipe_start.set(Some((x, event.client_y() as f64)));
+            } else {
+                history_swipe_start.set(None);
+            }
+        },
+    );
+    let history_swipe_up_listener = leptos::leptos_dom::helpers::window_event_listener(
+        leptos::ev::pointerup,
+        move |event: web_sys::PointerEvent| {
+            let start = history_swipe_start.get_untracked();
+            history_swipe_start.set(None);
+            if let Some((start_x, start_y)) = start {
+                let distance_x = start_x - event.client_x() as f64;
+                let distance_y = (start_y - event.client_y() as f64).abs();
+                if distance_x >= 72.0 && distance_y <= 84.0 && !history_open.get_untracked() {
+                    history_open.set(true);
+                }
+            }
+        },
+    );
+    let history_swipe_cancel_listener =
+        leptos::leptos_dom::helpers::window_event_listener(leptos::ev::pointercancel, move |_| {
+            history_swipe_start.set(None)
+        });
+    on_cleanup(move || {
+        pan_move_listener.remove();
+        pan_end_listener.remove();
+        pan_cancel_listener.remove();
+        history_swipe_down_listener.remove();
+        history_swipe_up_listener.remove();
+        history_swipe_cancel_listener.remove();
+    });
     let mobile_panel = RwSignal::new("source".to_string());
     let general_options_open = web_sys::Window::inner_width(&window())
         .ok()
@@ -1702,6 +1793,10 @@ fn App() -> impl IntoView {
         let Some(blob) = selected_file.get_untracked() else {
             return;
         };
+        zoom.set("1".to_string());
+        pan_mode.set(false);
+        pan_offset.set((0.0, 0.0));
+        pan_start.set(None);
         tracing.set(true);
         downloads_visible.set(false);
         status.set(("Tracing in your browser…".to_string(), false));
@@ -2091,8 +2186,10 @@ fn App() -> impl IntoView {
         gradient_complexity.set(0);
         region_gradients.set(false);
         zoom.set("1".to_string());
+        pan_mode.set(false);
+        pan_offset.set((0.0, 0.0));
+        pan_start.set(None);
         compare_value.set(50);
-        zoom.set("1".to_string());
         update_compare(50.0);
         refresh_edits();
     };
@@ -2100,6 +2197,7 @@ fn App() -> impl IntoView {
     // Kick off the initial sample after the first render.
     let initial_load_sample = Arc::clone(&load_sample);
     let random_sample = Arc::clone(&load_sample);
+    let random_sample_in_box = Arc::clone(&random_sample);
     let initial = Closure::once_into_js(move || initial_load_sample());
     let _ = web_sys::Window::set_timeout_with_callback_and_timeout_and_arguments_0(
         &window(),
@@ -2109,29 +2207,7 @@ fn App() -> impl IntoView {
 
     view! {
         <div class="wrap"
-            on:keydown=move |event: web_sys::KeyboardEvent| if event.key() == "Escape" && share_open.get_untracked() && qr_svg.get_untracked().is_none() { event.prevent_default(); share_open.set(false); restore_share_focus(); }
-            on:pointerdown=move |event: web_sys::PointerEvent| {
-                if event.pointer_type() != "touch" { history_swipe_start.set(None); return; }
-                let width = web_sys::Window::inner_width(&window()).ok().and_then(|value| value.as_f64()).unwrap_or(0.0);
-                let x = event.client_x() as f64;
-                if width > 0.0 && width <= 720.0 && width - x <= 36.0 {
-                    history_swipe_start.set(Some((x, event.client_y() as f64)));
-                } else {
-                    history_swipe_start.set(None);
-                }
-            }
-            on:pointerup=move |event: web_sys::PointerEvent| {
-                let start = history_swipe_start.get_untracked();
-                history_swipe_start.set(None);
-                if let Some((start_x, start_y)) = start {
-                    let distance_x = start_x - event.client_x() as f64;
-                    let distance_y = (start_y - event.client_y() as f64).abs();
-                    if distance_x >= 72.0 && distance_y <= 84.0 && !history_open.get_untracked() {
-                        history_open.set(true);
-                    }
-                }
-            }
-            on:pointercancel=move |_| history_swipe_start.set(None)>
+            on:keydown=move |event: web_sys::KeyboardEvent| if event.key() == "Escape" && share_open.get_untracked() && qr_svg.get_untracked().is_none() { event.prevent_default(); share_open.set(false); restore_share_focus(); }>
             <header class="hero">
                 <div class="hero-brand">
                     <div class="brand-mark" aria-hidden="true">
@@ -2156,6 +2232,7 @@ fn App() -> impl IntoView {
                 </div>
                 <div class="hero-actions">
                     <label class="version-picker" title="Switch app version">
+                        <span class="desktop-action-label">"Version"</span>
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H5a2 2 0 0 0-2 2v3m18 0V6a2 2 0 0 0-2-2h-3M8 20H5a2 2 0 0 1-2-2v-3m18 0v3a2 2 0 0 1-2 2h-3"/><path d="M8 12h8m-4-4 4 4-4 4"/></svg>
                         <select class="version-select" aria-label="Switch app version"
                             on:change=move |event| {
@@ -2176,14 +2253,15 @@ fn App() -> impl IntoView {
                     <a class="wiki-link" href="https://github.com/aliasfoxkde/img2svg/wiki" target="_blank" rel="noopener" title="Documentation Wiki" aria-label="Open documentation wiki">"?"</a>
                     <button class="theme-toggle header-icon-button" type="button" title=move || format!("Theme: {}", theme.get()) aria-label=move || format!("Theme: {}", theme.get()) on:click=move |_| cycle_theme()>
                         {move || match theme.get().as_str() {
-                            "light" => "☀",
-                            "dark" => "☾",
-                            _ => "◐",
+                            "light" => view! { <><span aria-hidden="true">"☀"</span><span class="desktop-action-label">" Light"</span></> }.into_any(),
+                            "dark" => view! { <><span aria-hidden="true">"☾"</span><span class="desktop-action-label">" Dark"</span></> }.into_any(),
+                            _ => view! { <><span aria-hidden="true">"◐"</span><span class="desktop-action-label">" Auto"</span></> }.into_any(),
                         }}
                     </button>
                     <button id="historyToggle" class="theme-toggle history-toggle header-icon-button" type="button" title="History" aria-label="History" aria-controls="historyDrawer" aria-expanded=move || history_open.get().to_string()
                         on:click=move |_| history_open.update(|open| *open = !*open)>
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+                        <span class="desktop-action-label">"History"</span>
                         <span class="history-badge">{move || if history.get().is_empty() { String::new() } else { history.get().len().to_string() }}</span>
                     </button>
                 </div>
@@ -2232,13 +2310,9 @@ fn App() -> impl IntoView {
                                 <p class="card-sub">"Upload or choose an image"</p>
                             </div>
                         </div>
-                        <button id="editInput" class="btn edit-head-btn" type="button" disabled=move || selected_file.get().is_none() || tracing.get()
-                            on:click=move |_| editor_open.set(true)>
-                            <svg class="btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
-                            "Edit"
-                        </button>
                     </div>
-                    <label id="drop" class="drop" class:over=move || over.get()
+                    <div class="source-drop-wrap">
+                        <label id="drop" class="drop" class:over=move || over.get()
                         tabindex="0"
                         on:dragover=move |event: web_sys::DragEvent| { web_sys::Event::prevent_default(&event); over.set(true); }
                         on:dragleave=move |_event: web_sys::DragEvent| { over.set(false); }
@@ -2277,7 +2351,17 @@ fn App() -> impl IntoView {
                             }}
                             <input id="file" type="file" accept="image/*,.avif,.jxl,.webp,.gif,.tif,.tiff,.svg" on:change=on_file_change/>
                         </span>
-                    </label>
+                        </label>
+                        <button id="editInput" class="btn edit-head-btn source-box-action source-edit-btn" type="button" aria-label="Edit source image" title="Edit source image" disabled=move || selected_file.get().is_none() || tracing.get()
+                            on:click=move |_| editor_open.set(true)>
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                        </button>
+                        <button id="sourceRandom" class="btn source-box-action source-random-btn" type="button" aria-label="Load random sample" title="Load random sample"
+                            disabled=move || sample_loading.get()
+                            on:click=move |_| { selected_sample_id.set(String::new()); random_sample_in_box(); }>
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M4.93 19A8 8 0 0 0 18.36 16M4 17v-5h5"/><path d="M19.07 5A8 8 0 0 0 5.64 8"/></svg>
+                        </button>
+                    </div>
                     {move || source_menu_open.get().then(|| view! {
                         <div class="source-context-backdrop" on:click=move |_| { source_menu_open.set(false); focus_source_drop(); }>
                             <div id="sourceContextMenu" class="source-context-menu" role="menu" aria-label="Source image actions" tabindex="-1"
@@ -2336,10 +2420,14 @@ fn App() -> impl IntoView {
                         <button class="preset" class:active=move || preset.get() == "ultra" on:click=move |_| set_preset("ultra")>"Ultra"</button>
                         <button class="preset" class:active=move || preset.get() == "black-white" on:click=move |_| set_preset("black-white")>"B&W"</button>
                         <button class="preset" class:active=move || preset.get() == "greyscale" on:click=move |_| set_preset("greyscale")>"Greyscale"</button>
-                        <button id="resetDefaults" class="preset section-reset" on:click=move |_| reset_defaults()>"Reset defaults"</button>
+                        <button id="resetDefaults" class="preset section-reset" type="button" aria-label="Reset defaults" title="Reset defaults" on:click=move |_| reset_defaults()>
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M3 12a9 9 0 1 0 2.64-6.36L3 8"/><path d="M3 3v5h5"/>
+                            </svg>
+                        </button>
                     </div>
-                    <details class="advanced general-settings" name="options-accordion" open=general_options_open>
-                        <summary><span class="summary-title">"⚙️ General"</span></summary>
+                    <details class="advanced general-settings" name="source-options-accordion" open=general_options_open>
+                        <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m19.4 15 .1.1a1.8 1.8 0 1 1-2.5 2.5l-.1-.1a1.8 1.8 0 0 0-3.1 1.3v.2a1.8 1.8 0 1 1-3.6 0v-.2a1.8 1.8 0 0 0-3.1-1.3l-.1.1a1.8 1.8 0 1 1-2.5-2.5l.1-.1a1.8 1.8 0 0 0-1.3-3.1h-.2a1.8 1.8 0 1 1 0-3.6h.2a1.8 1.8 0 0 0 1.3-3.1l-.1-.1a1.8 1.8 0 1 1 2.5-2.5l.1.1a1.8 1.8 0 0 0 3.1-1.3v-.2a1.8 1.8 0 1 1 3.6 0v.2a1.8 1.8 0 0 0 3.1 1.3l.1-.1a1.8 1.8 0 1 1 2.5 2.5l-.1.1a1.8 1.8 0 0 0 1.3 3.1h.2a1.8 1.8 0 1 1 0 3.6h-.2a1.8 1.8 0 0 0-1.3 3.1Z"/></svg>"General"</span></summary>
                         <div class="controls">
                             <div class="control">
                                 <label for="colors">"Color layers " <span id="colorsValue">{move || colors.get()}</span></label>
@@ -2364,7 +2452,7 @@ fn App() -> impl IntoView {
                             </div>
                         </div>
                     </details>
-                    <details class="advanced" name="options-accordion">
+                    <details class="advanced" name="source-options-accordion">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>"Performance"</span></summary>
                         <div class="control">
                             <label for="simplify">"Remove tiny details " <span id="simplifyValue">{move || simplify.get()}</span></label>
@@ -2398,7 +2486,7 @@ fn App() -> impl IntoView {
                             "Reset performance defaults"
                         </button>
                     </details>
-                    <details class="advanced" name="options-accordion">
+                    <details class="advanced" name="source-options-accordion">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>"Pre-processing"</span></summary>
                         <p class="hint">"Adjust the image before it is quantized and traced."</p>
                         <div class="controls">
@@ -2431,7 +2519,7 @@ fn App() -> impl IntoView {
                             invert.set(false);
                         }>"Reset pre-processing"</button>
                     </details>
-                    <details class="advanced" name="options-accordion">
+                    <details class="advanced" name="source-options-accordion">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2Z"/></svg>"Color controls"</span></summary>
                         <label class="checkrow">
                             <input id="monochrome" type="checkbox" prop:checked=move || monochrome.get()
@@ -2499,7 +2587,7 @@ fn App() -> impl IntoView {
                             quantizer.set("histogram".to_string());
                         }>"Reset color controls"</button>
                     </details>
-                    <details class="advanced" name="options-accordion">
+                    <details class="advanced" name="source-options-accordion">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0Z"/></svg>"Gradient controls"</span></summary>
                         <div class="control" style="margin-top:10px">
                             <label for="gradientMode">"Gradient mode"</label>
@@ -2609,16 +2697,30 @@ fn App() -> impl IntoView {
                             <button class="toolbar-fit-btn" class:active=move || zoom.get() == "1" type="button" title="Fit preview"
                                 on:click=move |_| {
                                     zoom.set("1".to_string());
+                                    pan_offset.set((0.0, 0.0));
+                                    pan_mode.set(false);
                                 }>"Fit"</button>
+                            <button class="icon-btn pan-toggle" class:active=move || pan_mode.get() type="button"
+                                title="Pan preview (zoom in, then drag)" aria-label="Pan preview" aria-pressed=move || pan_mode.get().to_string()
+                                disabled=move || zoom.get() == "1" || preview_url.get().is_none()
+                                on:click=move |_| pan_mode.update(|enabled| *enabled = !*enabled)>
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12V5a2 2 0 0 1 4 0v6-2a2 2 0 0 1 4 0v2-1a2 2 0 0 1 4 0v5c0 4-2.5 7-7 7h-1c-2.2 0-3.8-1-5.2-2.7L3.7 15a2 2 0 0 1 3-2.6L8 14"/><path d="M12 11V9m4 2V9m4 3v-1"/></svg>
+                            </button>
                             <button class="icon-btn" type="button" title="Zoom in" aria-label="Zoom in"
                                 on:click=move |_| {
                                     let next = match zoom.get_untracked().as_str() {
                                         "1" => ("1.5", 1.5),
                                         "1.5" => ("2", 2.0),
                                         "2" => ("3", 3.0),
+                                        "3" => ("4", 4.0),
+                                        "4" => ("5", 5.0),
                                         _ => ("1", 1.0),
                                     };
                                     zoom.set(next.0.to_string());
+                                    if next.0 == "1" {
+                                        pan_offset.set((0.0, 0.0));
+                                        pan_mode.set(false);
+                                    }
                                 }>
                                 <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <circle cx="11" cy="11" r="7"/>
@@ -2630,12 +2732,19 @@ fn App() -> impl IntoView {
                                     if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
                                         let value = web_sys::HtmlSelectElement::value(&select);
                                         zoom.set(value.clone());
+                                        if value == "1" {
+                                            pan_mode.set(false);
+                                            pan_offset.set((0.0, 0.0));
+                                            pan_start.set(None);
+                                        }
                                     }
                                 }>
                                 <option value="1">"100%"</option>
                                 <option value="1.5">"150%"</option>
                                 <option value="2">"200%"</option>
                                 <option value="3">"300%"</option>
+                                <option value="4">"400%"</option>
+                                <option value="5">"500%"</option>
                             </select>
                             <button class="icon-btn" type="button" title="Full-screen SVG preview" aria-label="Full-screen SVG preview"
                                 disabled=move || preview_url.get().is_none()
@@ -2649,8 +2758,34 @@ fn App() -> impl IntoView {
                     <div class="preview-shell" node_ref=preview_shell_ref>
                     <div id="result" class="result">
                         <div id="empty" class="empty" class:hidden=move || preview_url.get().is_some()>"Your vector preview will appear here"</div>
-                        <div id="compare" class="compare" style:--zoom=move || zoom.get() class:zoomed=move || zoom.get() != "1" class:hidden=move || preview_url.get().is_none()
-                            node_ref=compare_ref on:pointermove=on_compare_move on:pointerleave=hide_lens on:pointercancel=hide_lens>
+                        <div id="compare" class="compare" style:--zoom=move || zoom.get()
+                            style:--pan-x=move || format!("{}px", pan_offset.get().0)
+                            style:--pan-y=move || format!("{}px", pan_offset.get().1)
+                            class:zoomed=move || zoom.get() != "1" class:pan-active=move || pan_mode.get() || pan_start.get().is_some()
+                            class:pan-dragging=move || pan_start.get().is_some() class:hidden=move || preview_url.get().is_none()
+                            node_ref=compare_ref
+                            on:pointerdown=move |event: web_sys::PointerEvent| {
+                                let zoomed = zoom.get_untracked() != "1";
+                                let target_is_slider = web_sys::Event::target(&event)
+                                    .and_then(|target| target.dyn_into::<web_sys::HtmlElement>().ok())
+                                    .is_some_and(|element| element.id() == "compareSlider");
+                                let should_pan = (pan_mode.get_untracked() && event.button() == 0)
+                                    || event.button() == 1;
+                                if zoomed && !target_is_slider && should_pan {
+                                    web_sys::Event::prevent_default(&event);
+                                    hide_lens(event.clone());
+                                    let (offset_x, offset_y) = pan_offset.get_untracked();
+                                    pan_start.set(Some((event.pointer_id(), event.client_x() as f64, event.client_y() as f64, offset_x, offset_y)));
+                                }
+                            }
+                            on:pointermove=move |event| {
+                                if pan_start.get_untracked().is_none() {
+                                    on_compare_move(event);
+                                } else {
+                                    hide_lens(event);
+                                }
+                            }
+                            on:pointerleave=hide_lens on:pointercancel=hide_lens>
                             <img id="afterImage" node_ref=after_image_ref
                                 src=move || preview_url.get().unwrap_or_else(|| PLACEHOLDER.to_string()) alt="Vector result"
                                 on:load=move |event| {
@@ -2892,7 +3027,7 @@ fn App() -> impl IntoView {
                             </div>
                         </section>
                     </div>
-                    <details class="advanced line-polish" name="options-accordion">
+                    <details class="advanced line-polish" name="preview-options-accordion">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z"/></svg>"Line polish"</span></summary>
                         <p class="hint">"Adjust line connections, stroke weight, and Potrace corner handling. Changes apply to the next trace."</p>
                         <div class="controls">
@@ -2952,7 +3087,7 @@ fn App() -> impl IntoView {
                             turnpolicy.set(4);
                         }>"Reset line polish"</button>
                     </details>
-                    <details class="advanced" name="options-accordion">
+                    <details class="advanced" name="preview-options-accordion">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="8" cy="6" r="2" fill="#0d101b"/><circle cx="16" cy="12" r="2" fill="#0d101b"/><circle cx="10" cy="18" r="2" fill="#0d101b"/></svg>"Post-processing"</span></summary>
                         <p class="hint">"Clean the traced paths and adjust colors. Edits are included in every export."</p>
                         <div class="controls">
@@ -3021,7 +3156,7 @@ fn App() -> impl IntoView {
                             refresh_edits();
                         }>"Reset post-processing"</button>
                     </details>
-                    <details class="advanced" name="options-accordion">
+                    <details class="advanced" name="preview-options-accordion">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>{move || { let n = layers.get().len(); if n == 0 { "Color layers".to_string() } else { format!("Color layers ({n})") } }}</span></summary>
                         <p class="hint">"One row per flat fill or gradient stop. Recolor, hide, merge, or remove any layer — edits apply live to gradients too."</p>
                         <div class="history-list layer-list">
@@ -3076,6 +3211,43 @@ fn App() -> impl IntoView {
                         </div>
                         <button class="preset" type="button" style="margin-top:8px" on:click=move |_| reset_edits()>"Reset color edits"</button>
                     </details>
+                    <div class="preview-modal-backdrop" class:open=move || preview_modal_open.get()
+                        on:click=move |_| preview_modal_open.set(false)>
+                        <div class="preview-modal" role="dialog" aria-modal="true" aria-label="SVG preview"
+                            on:click=move |event: web_sys::MouseEvent| event.stop_propagation()>
+                            <div class="preview-modal-head">
+                                <div class="preview-modal-title">
+                                    <strong>{move || {
+                                        let name = source_name.get();
+                                        if name.is_empty() { "SVG preview".to_string() } else { format!("{name} · SVG preview") }
+                                    }}</strong>
+                                    <span class="preview-modal-meta">{move || {
+                                        svg_text.get()
+                                            .map(|s| format!("{:.1} KB", s.len() as f64 / 1024.0))
+                                            .unwrap_or_default()
+                                    }}</span>
+                                </div>
+                                <div class="preview-modal-actions">
+                                    <button class="preset" class:active=move || preview_modal_bg.get() == "checker" type="button"
+                                        on:click=move |_| preview_modal_bg.set("checker".to_string())>"Checker"</button>
+                                    <button class="preset" class:active=move || preview_modal_bg.get() == "light" type="button"
+                                        on:click=move |_| preview_modal_bg.set("light".to_string())>"Light"</button>
+                                    <button class="preset" class:active=move || preview_modal_bg.get() == "dark" type="button"
+                                        on:click=move |_| preview_modal_bg.set("dark".to_string())>"Dark"</button>
+                                    <a class="preset" href=move || preview_url.get().unwrap_or_else(|| "#".to_string())
+                                        target="_blank" rel="noopener">"Open tab"</a>
+                                    <button class="btn primary" type="button" on:click=move |_| download("svg")>"Download"</button>
+                                </div>
+                                <button class="history-close preview-modal-close" type="button" aria-label="Close preview"
+                                    on:click=move |_| preview_modal_open.set(false)>"×"</button>
+                            </div>
+                            <div class=move || format!("preview-modal-body bg-{}", preview_modal_bg.get())>
+                                <img src=move || preview_url.get().unwrap_or_else(|| PLACEHOLDER.to_string()) alt="SVG preview"/>
+                            </div>
+                        </div>
+                    </div>
+                    </div>
+                </section>
                     <div class="history-backdrop" class:open=move || history_open.get() on:click=move |_| history_open.set(false)></div>
                     <aside id="historyDrawer" class="history-drawer" class:open=move || history_open.get() role="dialog" aria-label="History"
                         aria-hidden=move || (!history_open.get()).to_string()>
@@ -3390,43 +3562,6 @@ fn App() -> impl IntoView {
                             <button class="preset" type="button" disabled=move || history.get().is_empty() on:click=move |_| clear_history()>"Clear all"</button>
                         </div>
                     </aside>
-                    <div class="preview-modal-backdrop" class:open=move || preview_modal_open.get()
-                        on:click=move |_| preview_modal_open.set(false)>
-                        <div class="preview-modal" role="dialog" aria-modal="true" aria-label="SVG preview"
-                            on:click=move |event: web_sys::MouseEvent| event.stop_propagation()>
-                            <div class="preview-modal-head">
-                                <div class="preview-modal-title">
-                                    <strong>{move || {
-                                        let name = source_name.get();
-                                        if name.is_empty() { "SVG preview".to_string() } else { format!("{name} · SVG preview") }
-                                    }}</strong>
-                                    <span class="preview-modal-meta">{move || {
-                                        svg_text.get()
-                                            .map(|s| format!("{:.1} KB", s.len() as f64 / 1024.0))
-                                            .unwrap_or_default()
-                                    }}</span>
-                                </div>
-                                <div class="preview-modal-actions">
-                                    <button class="preset" class:active=move || preview_modal_bg.get() == "checker" type="button"
-                                        on:click=move |_| preview_modal_bg.set("checker".to_string())>"Checker"</button>
-                                    <button class="preset" class:active=move || preview_modal_bg.get() == "light" type="button"
-                                        on:click=move |_| preview_modal_bg.set("light".to_string())>"Light"</button>
-                                    <button class="preset" class:active=move || preview_modal_bg.get() == "dark" type="button"
-                                        on:click=move |_| preview_modal_bg.set("dark".to_string())>"Dark"</button>
-                                    <a class="preset" href=move || preview_url.get().unwrap_or_else(|| "#".to_string())
-                                        target="_blank" rel="noopener">"Open tab"</a>
-                                    <button class="btn primary" type="button" on:click=move |_| download("svg")>"Download"</button>
-                                    <button class="history-close" type="button" aria-label="Close preview"
-                                        on:click=move |_| preview_modal_open.set(false)>"×"</button>
-                                </div>
-                            </div>
-                            <div class=move || format!("preview-modal-body bg-{}", preview_modal_bg.get())>
-                                <img src=move || preview_url.get().unwrap_or_else(|| PLACEHOLDER.to_string()) alt="SVG preview"/>
-                            </div>
-                        </div>
-                    </div>
-                    </div>
-                </section>
             </main>
             <editor::InputEditorModal
                 open=editor_open

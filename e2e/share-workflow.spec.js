@@ -162,7 +162,7 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
     mimeType: "image/png",
     buffer: Buffer.from(outlinedImage, "base64"),
   });
-  await page.getByText("⚙️ General", { exact: true }).click();
+  await page.locator("details.general-settings > summary").click();
   await expect(page.locator("#colors")).toHaveAttribute("max", "5");
   await page.locator("#colors").press("Home");
   await expect(page.locator("#colors")).toHaveValue("2");
@@ -197,10 +197,33 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   expect(outlinedSvg).toContain('fill="#000000"');
   expect(outlinePixels).toEqual([true, true]);
 
-  await page.locator(".toolbar-select").selectOption("3");
+  await page.locator(".toolbar-select").selectOption("5");
   await expect(page.locator("#compare")).toHaveClass(/zoomed/);
+  await expect(page.locator("#compare")).toHaveCSS("--zoom", "5");
+  const panToggle = page.getByRole("button", { name: "Pan preview" });
+  await expect(panToggle).toBeEnabled();
+  await panToggle.click();
+  await expect(panToggle).toHaveAttribute("aria-pressed", "true");
+  await page.evaluate(() => {
+    const compare = document.querySelector("#compare");
+    compare.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 31, pointerType: "touch", button: 0, clientX: 100, clientY: 120 }));
+    window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 31, pointerType: "touch", button: 0, clientX: 122, clientY: 131 }));
+    window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 31, pointerType: "touch", button: 0, clientX: 122, clientY: 131 }));
+  });
+  await expect.poll(() => page.locator("#compare").evaluate((element) => element.style.getPropertyValue("--pan-x"))).toBe("22px");
   await page.locator(".toolbar-fit-btn").click();
   await expect(page.locator("#compare")).not.toHaveClass(/zoomed/);
+  await expect(panToggle).toHaveAttribute("aria-pressed", "false");
+
+  await page.locator(".toolbar-select").selectOption("4");
+  await page.evaluate(() => {
+    const compare = document.querySelector("#compare");
+    compare.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 32, pointerType: "mouse", button: 1, clientX: 100, clientY: 120 }));
+    window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 32, pointerType: "mouse", button: 1, clientX: 114, clientY: 128 }));
+    window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 32, pointerType: "mouse", button: 1, clientX: 114, clientY: 128 }));
+  });
+  await expect.poll(() => page.locator("#compare").evaluate((element) => element.style.getPropertyValue("--pan-y"))).toBe("8px");
+  await page.locator(".toolbar-fit-btn").click();
 
   const formatsHeading = await page.locator(".other-exports > h3").boundingBox();
   const scaleControls = await page.locator(".other-exports .export-scale").boundingBox();
@@ -225,6 +248,12 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
   await page.locator("#previewSvg").click();
   const previewDialog = page.getByRole("dialog", { name: "SVG preview" });
   await expect(previewDialog).toBeVisible();
+  const previewModalBox = await previewDialog.boundingBox();
+  const previewCloseBox = await previewDialog.getByRole("button", { name: "Close preview" }).boundingBox();
+  expect(previewModalBox).not.toBeNull();
+  expect(previewCloseBox).not.toBeNull();
+  expect(previewCloseBox.y).toBeLessThan(previewModalBox.y + 20);
+  expect(previewModalBox.x + previewModalBox.width - previewCloseBox.x - previewCloseBox.width).toBeLessThan(20);
   const previewBackgrounds = await page.evaluate(() => {
     const canvas = getComputedStyle(document.querySelector("#result"));
     const modal = getComputedStyle(document.querySelector(".preview-modal-body"));
@@ -328,7 +357,6 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
         tagline: rect(".hero .tagline"),
         heroActions: rect(".hero-actions"),
         previewCard: rect(".preview-card"),
-        previewTitle: rect(".preview-card h2"),
         previewToolbar: rect(".preview-card .preview-toolbar"),
         overflowing: [...document.querySelectorAll("body *")].map((element) => {
           const box = element.getBoundingClientRect();
@@ -341,7 +369,7 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
     expect(mobileLayout.heroActions.left, `header icons overlap title at ${width}px`).toBeGreaterThanOrEqual(mobileLayout.title.right - 2);
     expect(mobileLayout.previewToolbar.left, `preview toolbar outside card at ${width}px`).toBeGreaterThanOrEqual(mobileLayout.previewCard.left);
     expect(mobileLayout.previewToolbar.right, `preview toolbar outside card at ${width}px`).toBeLessThanOrEqual(mobileLayout.previewCard.right);
-    expect(mobileLayout.previewToolbar.top, `preview toolbar overlaps title at ${width}px`).toBeGreaterThanOrEqual(mobileLayout.previewTitle.bottom);
+    expect(mobileLayout.previewToolbar.top, `preview toolbar sits within preview card at ${width}px`).toBeLessThan(mobileLayout.previewCard.bottom);
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: testInfo.outputPath("share-mobile.png"), fullPage: true });
@@ -395,7 +423,7 @@ test("edited SVG share actions, QR download and narrow layout work locally", asy
     mimeType: "image/png",
     buffer: PNG.sync.write(largeImage),
   });
-  await page.getByText("⚙️ General", { exact: true }).click();
+  await page.locator("details.general-settings > summary").click();
   await expect(page.locator("#resolution")).toHaveAttribute("max", "1500");
   await expect(page.locator("#resolutionValue")).toHaveText("900 px");
   await expect(page.locator("#downloads")).toHaveClass(/\bhidden\b/);
@@ -422,7 +450,7 @@ test("mobile panels switch after tracing and controls stay on compact single row
   const previewTab = page.getByRole("tab", { name: "Vector Preview" });
   const general = page.locator("details.general-settings");
   await expect(general).not.toHaveAttribute("open", "");
-  await expect(page.getByText("⚙️ General", { exact: true })).toBeVisible();
+  await expect(page.locator("details.general-settings > summary")).toBeVisible();
   await expect(sourceTab).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#sourcePanel")).toBeVisible();
   await expect(page.locator("#vectorPanel")).toBeHidden();
@@ -439,11 +467,25 @@ test("mobile panels switch after tracing and controls stay on compact single row
   await sourceTab.click();
   await expect(page.locator("#sourcePanel")).toBeVisible();
 
-  await page.locator(".wrap").dispatchEvent("pointerdown", { pointerId: 71, pointerType: "touch", clientX: 385, clientY: 220 });
-  await page.locator(".wrap").dispatchEvent("pointerup", { pointerId: 71, pointerType: "touch", clientX: 260, clientY: 226 });
+  await page.locator("#historyToggle").click();
+  await expect(page.getByRole("dialog", { name: "History" })).toBeVisible();
+  await page.getByRole("button", { name: "Close history" }).click();
+  await expect(page.getByRole("dialog", { name: "History" })).toBeHidden();
+
+  await page.evaluate(() => {
+    const pointer = (type, clientX, clientY) => new PointerEvent(type, {
+      bubbles: true,
+      pointerId: 71,
+      pointerType: "touch",
+      clientX,
+      clientY,
+    });
+    document.documentElement.dispatchEvent(pointer("pointerdown", innerWidth - 1, 220));
+    document.documentElement.dispatchEvent(pointer("pointerup", innerWidth - 126, 226));
+  });
   await expect(page.locator("#historyDrawer")).toHaveClass(/\bopen\b/);
   await expect(page.locator("#historyDrawer")).toHaveAttribute("aria-hidden", "false");
-  await page.locator("#historyToggle").click();
+  await page.getByRole("button", { name: "Close history" }).click();
   await expect(page.locator("#historyDrawer")).not.toHaveClass(/\bopen\b/);
 
   const trace = page.locator("#trace");
@@ -452,12 +494,21 @@ test("mobile panels switch after tracing and controls stay on compact single row
   await expect(previewTab).toHaveAttribute("aria-selected", "true", { timeout: 90_000 });
   await expect(page.locator("#vectorPanel")).toBeVisible();
   await expect(page.locator("#afterImage")).toBeVisible();
+  const exportGrid = page.locator(".other-exports .export-row");
+  await expect(exportGrid.locator(":scope > .export-tile")).toHaveCount(10);
+  const exportRows = await exportGrid.locator(":scope > .export-tile").evaluateAll((tiles) => {
+    const tops = [...new Set(tiles.map((tile) => Math.round(tile.getBoundingClientRect().top)))];
+    return { columns: getComputedStyle(tiles[0].parentElement).gridTemplateColumns.split(" ").length, rows: tops.length };
+  });
+  expect(exportRows).toEqual({ columns: 5, rows: 2 });
 
   const layout = await page.evaluate(() => ({
     width: document.documentElement.scrollWidth,
     viewport: innerWidth,
     presetHeight: document.querySelector(".preset-row").getBoundingClientRect().height,
+    presetScrollbar: getComputedStyle(document.querySelector(".preset-row")).scrollbarWidth,
     actionHeight: document.querySelector(".hero-actions").getBoundingClientRect().height,
+    actionFontSize: getComputedStyle(document.querySelector("#trace")).fontSize,
     columns: getComputedStyle(document.querySelector(".other-exports .export-row")).gridTemplateColumns.split(" ").length,
     footerDirection: getComputedStyle(document.querySelector(".app-footer")).flexDirection,
     footerBrandTop: document.querySelector(".footer-brand").getBoundingClientRect().top,
@@ -467,9 +518,11 @@ test("mobile panels switch after tracing and controls stay on compact single row
     actionButtonTops: ["#trace", "#sample", "#detect"].map((selector) => document.querySelector(selector).getBoundingClientRect().top),
   }));
   expect(layout.width).toBeLessThanOrEqual(layout.viewport);
-  expect(layout.columns).toBe(4);
+  expect(layout.columns).toBe(5);
   expect(layout.presetHeight).toBeLessThan(52);
+  expect(layout.presetScrollbar).toBe("none");
   expect(layout.actionHeight).toBeLessThan(52);
+  expect(Number.parseFloat(layout.actionFontSize)).toBeGreaterThanOrEqual(11);
   expect(layout.footerDirection).toBe("row");
   expect(Math.abs(layout.footerLinksTop - layout.footerBrandTop)).toBeLessThan(4);
   expect(layout.headerPosition).toBe("absolute");
@@ -484,7 +537,7 @@ test("mobile panels switch after tracing and controls stay on compact single row
     footerDirection: getComputedStyle(document.querySelector(".app-footer")).flexDirection,
   }));
   expect(narrowLayout.width).toBeLessThanOrEqual(narrowLayout.viewport);
-  expect(narrowLayout.columns).toBe(3);
+  expect(narrowLayout.columns).toBe(5);
   expect(narrowLayout.footerDirection).toBe("row");
 });
 
