@@ -1263,6 +1263,58 @@ fn compact_adjacent_paths(svg: &str) -> String {
     out
 }
 
+/// Automatically merge the perceptually closest color layers and compact
+/// redundant SVG elements (gradient stops, solid gradients, duplicate masks,
+/// and adjacent paths). Returns `(compacted_svg, before_count, after_count)`.
+pub fn auto_simplify_colors(svg: &str) -> (String, usize, usize) {
+    let colors = crate::edit::unique_fills(svg);
+    let before = colors.len();
+    if before <= 2 {
+        let compacted = compact_adjacent_fills(svg);
+        return (compacted, before, before);
+    }
+    let target = if before > 16 {
+        (before / 2).clamp(6, 12)
+    } else if before > 6 {
+        (before * 2 / 3).max(4)
+    } else {
+        (before - 1).max(2)
+    };
+    let mut clusters: Vec<([u8; 3], Vec<[u8; 3]>)> =
+        colors.into_iter().map(|c| (c, vec![c])).collect();
+    while clusters.len() > target {
+        let mut best_pair = (0usize, 1usize);
+        let mut best_dist = i64::MAX;
+        for i in 0..clusters.len() {
+            let a = clusters[i].0;
+            for j in (i + 1)..clusters.len() {
+                let b = clusters[j].0;
+                let dr = a[0] as i64 - b[0] as i64;
+                let dg = a[1] as i64 - b[1] as i64;
+                let db = a[2] as i64 - b[2] as i64;
+                let dist = 2 * dr * dr + 4 * dg * dg + 3 * db * db;
+                if dist < best_dist {
+                    best_dist = dist;
+                    best_pair = (i, j);
+                }
+            }
+        }
+        let (keep, drop_idx) = best_pair;
+        let removed = clusters.remove(drop_idx);
+        clusters[keep].1.extend(removed.1);
+    }
+    let mut remap: std::collections::HashMap<[u8; 3], [u8; 3]> = std::collections::HashMap::new();
+    for (rep, members) in clusters {
+        for member in members {
+            remap.insert(member, rep);
+        }
+    }
+    let mapped = map_path_fills(svg, |c| Some(*remap.get(&c).unwrap_or(&c)));
+    let compacted = compact_adjacent_fills(&mapped);
+    let after = crate::edit::unique_fills(&compacted).len();
+    (compacted, before, after)
+}
+
 /// Every `<path>` `d` attribute in document order, regardless of fill.
 pub fn path_data(svg: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -2470,5 +2522,16 @@ mod tests {
         // 4 identical #112233 stops collapse to 2 (0 and 0.75) + 1 (#445566) = 3 stops in row-0 (+ 2 in fade-1).
         assert_eq!(compacted.matches("<stop").count(), 5);
         assert!(compacted.len() < mesh.len());
+    }
+
+    #[test]
+    fn auto_simplify_colors_merges_closest_shades_and_shrinks_svg() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#aa0000"/><stop offset="0.2" stop-color="#ac0202"/><stop offset="0.4" stop-color="#ae0404"/><stop offset="0.6" stop-color="#0000aa"/><stop offset="0.8" stop-color="#0202ac"/><stop offset="1" stop-color="#0404ae"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/></svg>"##;
+        let (simplified, before, after) = auto_simplify_colors(svg);
+        assert_eq!(before, 6);
+        assert_eq!(after, 5);
+        let (simplified2, _, after2) = auto_simplify_colors(&simplified);
+        assert_eq!(after2, 4);
+        assert!(simplified2.len() <= svg.len());
     }
 }

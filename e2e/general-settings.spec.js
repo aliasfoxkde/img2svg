@@ -219,7 +219,7 @@ test("Layered Color traces a gradient as an SVG gradient fill", async ({ page })
   expect(svg).toContain('fill="url(#layered-gradient-');
 });
 
-test("Color layers slider reduces gradient colors, signed sliders accept negatives, and merging shrinks SVG size", async ({ page }) => {
+test("Color layers slider reduces gradient colors, Auto Simplify & merging shrink SVG size, and signed sliders accept negatives", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#downloads")).toBeVisible({ timeout: 30_000 });
 
@@ -230,10 +230,23 @@ test("Color layers slider reduces gradient colors, signed sliders accept negativ
   await page.locator("#trace").click();
   await expect(page.locator("#status")).toContainText(/complete/i, { timeout: 30_000 });
 
-  const layerItems = page.locator("#layers .layer-row");
+  // Open Color layers panel and verify Auto Simplify reduces colors and shrinks SVG size.
+  await page.locator(".layers-panel > summary").click();
+  const layerItems = page.locator(".layer-tile");
   await expect(layerItems.first()).toBeVisible({ timeout: 15_000 });
   const initialCount = await layerItems.count();
   expect(initialCount).toBeGreaterThan(10);
+
+  const dlInitialPromise = page.waitForEvent("download");
+  await page.locator("#downloadSvg").click();
+  const svgInitial = await readFile(await (await dlInitialPromise).path(), "utf8");
+
+  await page.locator("#autoSimplifyColors").click();
+  await expect.poll(() => layerItems.count(), { timeout: 10_000 }).toBeLessThan(initialCount);
+  const dlSimplifiedPromise = page.waitForEvent("download");
+  await page.locator("#downloadSvg").click();
+  const svgSimplified = await readFile(await (await dlSimplifiedPromise).path(), "utf8");
+  expect(svgSimplified.length).toBeLessThan(svgInitial.length);
 
   // Lower Color layers slider to 4 — must override sample's gradient_stops and drop color count to <= 4.
   await page.locator(".general-settings > summary").click();
@@ -251,7 +264,6 @@ test("Color layers slider reduces gradient colors, signed sliders accept negativ
   await page.locator("#downloadSvg").click();
   const svgBefore = await readFile(await (await dlBeforePromise).path(), "utf8");
 
-  await page.locator(".layers-panel > summary").click();
   let remaining = await layerItems.count();
   while (remaining > 1) {
     const src = layerItems.nth(0).locator(".layer-swatch");

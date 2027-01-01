@@ -1490,6 +1490,32 @@ fn App() -> impl IntoView {
         }
     };
 
+    let auto_simplify_layers = move || {
+        if let Some(base) = base_svg.get_untracked() {
+            if layers.get_untracked().len() <= 2 {
+                return;
+            }
+            push_layer_undo();
+            let (updated, before, after) = img2svg_core::svg::auto_simplify_colors(&base);
+            base_svg.set(Some(updated.clone()));
+            layers.set(
+                unique_fills(&updated)
+                    .into_iter()
+                    .map(|color| LayerEdit {
+                        original: color,
+                        color,
+                        visible: true,
+                    })
+                    .collect(),
+            );
+            refresh_edits();
+            status.set((
+                format!("Auto simplified {before} colors down to {after}."),
+                false,
+            ));
+        }
+    };
+
     let reset_edits = move || {
         push_layer_undo();
         brightness.set(100);
@@ -3678,6 +3704,10 @@ fn App() -> impl IntoView {
                             }
                         }
                         <div class="layer-footer-actions">
+                            <button id="autoSimplifyColors" class="preset" type="button"
+                                title="Automatically merge the closest similar colors and compact SVG layers"
+                                disabled=move || layers.get().len() <= 2
+                                on:click=move |_| auto_simplify_layers()>"Auto Simplify"</button>
                             <button id="undoColorEdit" class="preset" type="button"
                                 title="Undo last color edit (Ctrl+Z)"
                                 disabled=move || layer_undo_stack.get().is_empty()
