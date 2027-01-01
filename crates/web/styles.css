@@ -1435,6 +1435,11 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #a8a29e; backgroun
   position: relative;
 }
 
+.source-drop-wrap > .drop {
+  min-height: 160px;
+  padding: 14px 18px;
+}
+
 .source-edit-btn {
   position: absolute;
   top: 10px;
@@ -1445,9 +1450,9 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #a8a29e; backgroun
 .source-box-action {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
   padding: 0;
   border: 1px solid #f59e0b70;
   border-radius: 10px;
@@ -2764,17 +2769,17 @@ html:not(.dark) .source-context-menu button:focus-visible:not(:disabled) {
     gap: 12px;
   }
   .source-drop-wrap .drop {
-    min-height: 176px;
-    padding: 38px 14px 42px;
+    min-height: 144px;
+    padding: 16px 14px;
   }
   .source-edit-btn {
     top: 8px;
     right: 8px;
   }
   .source-box-action {
-    width: 34px;
-    height: 34px;
-    min-height: 34px;
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
   }
   .source-box-action.source-random-btn {
     display: grid;
@@ -2790,8 +2795,8 @@ html:not(.dark) .source-context-menu button:focus-visible:not(:disabled) {
     min-height: 36px;
   }
   .general-settings > summary {
-    min-height: 40px;
-    padding: 8px 11px;
+    min-height: 16px;
+    padding: 0;
     font-size: 13px;
     line-height: 1.25;
   }

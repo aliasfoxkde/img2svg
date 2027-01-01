@@ -561,6 +561,16 @@ test("installed PWA launch files enter the local source pipeline", async ({ page
     });
   });
   await page.goto("/");
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  const workerState = await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    return {
+      activeScript: registration.active?.scriptURL,
+      caches: await caches.keys(),
+    };
+  });
+  expect(workerState.activeScript).toContain("/sw.js");
+  expect(workerState.caches).toContain("img2svg-rust-pwa-v3");
   await page.waitForFunction(() => typeof window.__img2svgLaunchConsumer === "function");
   // Let the first-run sample finish before simulating an OS file launch. This
   // exercises launch handling after startup work and avoids racing two sources.

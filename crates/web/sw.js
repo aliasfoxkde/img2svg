@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "img2svg-rust-pwa-";
-const CACHE_NAME = `${CACHE_PREFIX}v2`;
+const CACHE_NAME = `${CACHE_PREFIX}v3`;
 const SHELL_FILES = [
   "./manifest.webmanifest",
   "./icon.svg",
@@ -41,7 +41,7 @@ async function precacheShell(cache) {
   await Promise.all([...requests].map(async (url) => {
     try {
       const request = new Request(url, { cache: "reload" });
-      const response = await fetch(request);
+      const response = await fetch(new Request(request, { cache: "no-cache" }));
       if (response.ok) await cache.put(request, response);
     } catch {
       // Optional assets may be unavailable while the service worker installs.
@@ -78,7 +78,7 @@ self.addEventListener("fetch", (event) => {
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
     try {
-      const response = await fetch(request);
+      const response = await fetch(new Request(request, { cache: "no-cache" }));
       if (response.ok) {
         try {
           await cache.put(request, response.clone());

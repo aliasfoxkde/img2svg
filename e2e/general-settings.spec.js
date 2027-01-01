@@ -1,10 +1,15 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
-test("General settings starts open and collapses when another option opens", async ({ page }) => {
+test("General settings starts collapsed and remains exclusive with other options", async ({ page }) => {
   await page.goto("/");
 
   const general = page.locator("details.general-settings");
+  await expect(general).not.toHaveAttribute("open", "");
+  for (const id of ["colors", "resolution", "smooth", "cleanup"]) {
+    await expect(page.locator(`#${id}`)).toBeHidden();
+  }
+  await page.locator("details.general-settings > summary").click();
   await expect(general).toHaveAttribute("open", "");
   for (const id of ["colors", "resolution", "smooth", "cleanup"]) {
     await expect(page.locator(`#${id}`)).toBeVisible();
@@ -34,12 +39,18 @@ test("mobile workspace uses the panel tabs and keeps Edit inside the source prev
   await expect(page.locator(".source-card h2")).toBeHidden();
   await expect(page.locator(".preview-card h2")).toBeHidden();
   await expect(page.locator(".source-drop-wrap #editInput")).toBeAttached();
+  await expect(page.locator(".source-drop-wrap .drop")).toHaveCSS("min-height", "144px");
   const edit = page.getByRole("button", { name: "Edit source image" });
   await expect(edit).toBeVisible();
   await expect(edit).toHaveText("");
+  await expect(edit).toHaveCSS("width", "40px");
+  await expect(edit.locator("svg")).toHaveAttribute("width", "22");
   await expect(page.locator(".source-drop-wrap #drop")).toBeVisible();
   const sourceRandom = page.getByRole("button", { name: "Load random sample" });
   await expect(sourceRandom).toBeVisible();
+  await expect(sourceRandom).toHaveCSS("width", "40px");
+  await expect(sourceRandom.locator("svg")).toHaveAttribute("width", "22");
+  await expect(page.locator("details.general-settings")).not.toHaveAttribute("open");
   await expect(sourceRandom).toBeEnabled({ timeout: 20_000 });
   const initialSample = await page.locator("#drop strong").innerText();
   await sourceRandom.click();
