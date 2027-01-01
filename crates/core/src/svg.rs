@@ -884,6 +884,71 @@ pub fn map_path_fills(svg: &str, map: impl Fn([u8; 3]) -> Option<[u8; 3]>) -> St
     out
 }
 
+/// Compact adjacent `<path d="..." fill="..."/>` elements that share the same
+/// fill color into a single `<path>`, reducing SVG size after color merges.
+pub fn compact_adjacent_fills(svg: &str) -> String {
+    let mut out = String::with_capacity(svg.len());
+    let mut rest = svg;
+    let mut pending_fill: Option<String> = None;
+    let mut pending_d = String::new();
+
+    let flush = |out: &mut String, fill: &mut Option<String>, d: &mut String| {
+        if let Some(hex) = fill.take() {
+            out.push_str("<path d=\"");
+            out.push_str(d);
+            out.push_str("\" fill=\"");
+            out.push_str(&hex);
+            out.push_str("\"/>");
+            d.clear();
+        }
+    };
+
+    while let Some(start) = rest.find("<path") {
+        let prefix = &rest[..start];
+        if !prefix.trim().is_empty() {
+            flush(&mut out, &mut pending_fill, &mut pending_d);
+            out.push_str(prefix);
+        } else if pending_fill.is_none() {
+            out.push_str(prefix);
+        }
+        rest = &rest[start..];
+        let end = rest
+            .find("/>")
+            .map(|at| at + 2)
+            .or_else(|| rest.find('>').map(|at| at + 1))
+            .unwrap_or(rest.len());
+        let tag = &rest[..end];
+        let attrs = attributes(tag);
+        let simple_path = tag.ends_with("/>")
+            && attrs.len() == 2
+            && attrs.iter().all(|(k, _)| *k == "d" || *k == "fill");
+        if simple_path {
+            let d_val = attrs.iter().find(|(k, _)| *k == "d").map(|(_, v)| *v);
+            let fill_val = attrs.iter().find(|(k, _)| *k == "fill").map(|(_, v)| *v);
+            if let (Some(d_val), Some(fill_val)) = (d_val, fill_val) {
+                if pending_fill.as_deref() == Some(fill_val) {
+                    if !pending_d.is_empty() && !d_val.is_empty() {
+                        pending_d.push(' ');
+                    }
+                    pending_d.push_str(d_val);
+                } else {
+                    flush(&mut out, &mut pending_fill, &mut pending_d);
+                    pending_fill = Some(fill_val.to_string());
+                    pending_d.push_str(d_val);
+                }
+                rest = &rest[end..];
+                continue;
+            }
+        }
+        flush(&mut out, &mut pending_fill, &mut pending_d);
+        out.push_str(tag);
+        rest = &rest[end..];
+    }
+    flush(&mut out, &mut pending_fill, &mut pending_d);
+    out.push_str(rest);
+    out
+}
+
 /// Every `<path>` `d` attribute in document order, regardless of fill.
 pub fn path_data(svg: &str) -> Vec<String> {
     let mut out = Vec::new();

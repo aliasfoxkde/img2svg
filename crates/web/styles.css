@@ -788,6 +788,18 @@ input[type=range]:disabled {
   padding: 4px 2px;
 }
 
+.layer-footer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.layer-footer-actions > .section-reset {
+  margin-top: 0;
+}
+
 .layer-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));

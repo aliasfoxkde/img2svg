@@ -156,6 +156,14 @@ test("Vector Preview imports SVG and SVGZ files via picker and drag-and-drop", a
   await page.locator("details.color-layers-section > summary").click();
   await page.locator(".layer-grid .layer-tile .layer-remove-btn").first().click();
   await expect(page.locator("details.color-layers-section > summary")).toContainText("Color layers (2)");
+  await page.locator("#undoColorEdit").click();
+  await expect(page.locator("details.color-layers-section > summary")).toContainText("Color layers (3)");
+  await page.locator(".layer-grid .layer-tile .layer-remove-btn").first().click();
+  await expect(page.locator("details.color-layers-section > summary")).toContainText("Color layers (2)");
+  await page.keyboard.press("Control+z");
+  await expect(page.locator("details.color-layers-section > summary")).toContainText("Color layers (3)");
+  await page.locator(".layer-grid .layer-tile .layer-remove-btn").first().click();
+  await expect(page.locator("details.color-layers-section > summary")).toContainText("Color layers (2)");
   await page.getByRole("button", { name: "Reset color edits" }).click();
   await expect(page.locator("details.color-layers-section > summary")).toContainText("Color layers (3)");
   await page.locator(".layer-grid .layer-tile .layer-remove-btn").first().click();

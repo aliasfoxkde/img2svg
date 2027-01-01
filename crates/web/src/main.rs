@@ -1193,6 +1193,7 @@ fn App() -> impl IntoView {
     let selection_version = RwSignal::new(0u32);
     let base_svg: RwSignal<Option<String>> = RwSignal::new(None);
     let original_svg: RwSignal<Option<String>> = RwSignal::new(None);
+    let layer_undo_stack: RwSignal<Vec<(String, Vec<LayerEdit>)>> = RwSignal::new(Vec::new());
     let layers: RwSignal<Vec<LayerEdit>> = RwSignal::new(Vec::new());
     let brightness = RwSignal::new(saved_cfg.as_ref().map(|c| c.brightness).unwrap_or(100));
     let contrast = RwSignal::new(saved_cfg.as_ref().map(|c| c.contrast).unwrap_or(100));
@@ -1360,7 +1361,73 @@ fn App() -> impl IntoView {
         svg_text.set(Some(edited));
     };
 
+    let push_layer_undo = move || {
+        if let Some(base) = base_svg.get_untracked() {
+            let current_layers = layers.get_untracked();
+            layer_undo_stack.update(|stack| {
+                if stack.len() >= 30 {
+                    stack.remove(0);
+                }
+                stack.push((base, current_layers));
+            });
+        }
+    };
+
+    let undo_layer_edit = move || {
+        let mut popped = None;
+        layer_undo_stack.update(|stack| {
+            popped = stack.pop();
+        });
+        if let Some((prev_svg, prev_layers)) = popped {
+            base_svg.set(Some(prev_svg));
+            layers.set(prev_layers);
+            refresh_edits();
+            status.set(("Undid last color layer edit.".to_string(), false));
+        }
+    };
+
+    let layer_undo_key_listener = leptos::leptos_dom::helpers::window_event_listener(
+        leptos::ev::keydown,
+        move |event: web_sys::KeyboardEvent| {
+            if editor_open.get_untracked()
+                || !(event.ctrl_key() || event.meta_key())
+                || event.shift_key()
+                || !event.key().eq_ignore_ascii_case("z")
+            {
+                return;
+            }
+            if layer_undo_stack.get_untracked().is_empty() {
+                return;
+            }
+            let in_text_input = web_sys::Event::target(&event)
+                .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                .is_some_and(|el| {
+                    let tag = el.tag_name();
+                    tag.eq_ignore_ascii_case("TEXTAREA")
+                        || (tag.eq_ignore_ascii_case("INPUT")
+                            && el
+                                .get_attribute("type")
+                                .map(|ty| {
+                                    matches!(
+                                        ty.to_ascii_lowercase().as_str(),
+                                        "text" | "search" | "url" | "email" | "number"
+                                    )
+                                })
+                                .unwrap_or(true))
+                });
+            if in_text_input {
+                return;
+            }
+            web_sys::Event::prevent_default(&event);
+            undo_layer_edit();
+        },
+    );
+    on_cleanup(move || {
+        layer_undo_key_listener.remove();
+    });
+
     let set_layer_color = move |original: [u8; 3], color: [u8; 3]| {
+        push_layer_undo();
         layers.update(|list| {
             if let Some(layer) = list.iter_mut().find(|layer| layer.original == original) {
                 layer.color = color;
@@ -1370,6 +1437,7 @@ fn App() -> impl IntoView {
     };
 
     let set_layer_visible = move |original: [u8; 3], visible: bool| {
+        push_layer_undo();
         layers.update(|list| {
             if let Some(layer) = list.iter_mut().find(|layer| layer.original == original) {
                 layer.visible = visible;
@@ -1380,6 +1448,7 @@ fn App() -> impl IntoView {
 
     let delete_layer = move |original: [u8; 3]| {
         if let Some(base) = base_svg.get_untracked() {
+            push_layer_undo();
             let updated = img2svg_core::svg::map_path_fills(&base, |color| {
                 if color == original {
                     None
@@ -1398,13 +1467,15 @@ fn App() -> impl IntoView {
             return;
         }
         if let Some(base) = base_svg.get_untracked() {
-            let updated = img2svg_core::svg::map_path_fills(&base, |color| {
+            push_layer_undo();
+            let mapped = img2svg_core::svg::map_path_fills(&base, |color| {
                 if color == from {
                     Some(into)
                 } else {
                     Some(color)
                 }
             });
+            let updated = img2svg_core::svg::compact_adjacent_fills(&mapped);
             base_svg.set(Some(updated));
             layers.update(|list| list.retain(|layer| layer.original != from));
             refresh_edits();
@@ -1419,6 +1490,7 @@ fn App() -> impl IntoView {
     };
 
     let reset_edits = move || {
+        push_layer_undo();
         brightness.set(100);
         contrast.set(100);
         saturation.set(100);
@@ -1682,6 +1754,7 @@ fn App() -> impl IntoView {
     };
 
     let load_history = move |item: HistoryItem| {
+        layer_undo_stack.set(Vec::new());
         original_svg.set(Some(item.svg.clone()));
         base_svg.set(Some(item.svg.clone()));
         layers.set(
@@ -1742,6 +1815,7 @@ fn App() -> impl IntoView {
                     original_url.set(Some(url));
                 }
             }
+            layer_undo_stack.set(Vec::new());
             original_svg.set(Some(svg.clone()));
             base_svg.set(Some(svg.clone()));
             layers.set(
@@ -1956,6 +2030,7 @@ fn App() -> impl IntoView {
                             })
                             .collect(),
                     );
+                    layer_undo_stack.set(Vec::new());
                     original_svg.set(Some(traced.svg.clone()));
                     base_svg.set(Some(traced.svg));
                     brightness.set(100);
@@ -3592,7 +3667,13 @@ fn App() -> impl IntoView {
                                 </div>
                             }
                         }
-                        <button class="preset section-reset" type="button" style="margin-top:10px" on:click=move |_| reset_edits()>"Reset color edits"</button>
+                        <div class="layer-footer-actions">
+                            <button id="undoColorEdit" class="preset" type="button"
+                                title="Undo last color edit (Ctrl+Z)"
+                                disabled=move || layer_undo_stack.get().is_empty()
+                                on:click=move |_| undo_layer_edit()>"Undo"</button>
+                            <button class="preset section-reset" type="button" on:click=move |_| reset_edits()>"Reset color edits"</button>
+                        </div>
                     </details>
                     <div class="preview-modal-backdrop" class:open=move || preview_modal_open.get()
                         on:click=move |_| preview_modal_open.set(false)>
