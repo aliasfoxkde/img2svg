@@ -1,7 +1,8 @@
 use crate::error::{Error, Result};
 use crate::preprocess::Prepared;
 use crate::settings::Settings;
-use crate::svg::format_number;
+use crate::svg::write_number;
+use std::fmt::Write;
 use vtracer::ir::{MultiPath, PathCmd};
 use vtracer::{ColorImage, FitMode};
 
@@ -78,33 +79,47 @@ pub(crate) fn nearest_palette_color(color: [u8; 3], palette: &[[u8; 3]]) -> [u8;
         .unwrap_or(color)
 }
 
-/// Encode a traced shape's subpaths as absolute SVG path data.
-pub(crate) fn encode_path(path: &MultiPath) -> String {
-    let mut out = String::new();
+/// Append a traced shape's subpaths as absolute SVG path data directly into `out`.
+pub(crate) fn write_path_into(out: &mut String, path: &MultiPath) {
     for sub in &path.subpaths {
         for cmd in &sub.commands {
             match *cmd {
                 PathCmd::MoveTo(p) => {
-                    out.push_str(&format!("M{} {}", format_number(p.x), format_number(p.y)));
+                    out.push('M');
+                    write_number(out, p.x);
+                    out.push(' ');
+                    write_number(out, p.y);
                 }
                 PathCmd::LineTo(p) => {
-                    out.push_str(&format!("L{} {}", format_number(p.x), format_number(p.y)));
+                    out.push('L');
+                    write_number(out, p.x);
+                    out.push(' ');
+                    write_number(out, p.y);
                 }
                 PathCmd::CubicTo(c1, c2, e) => {
-                    out.push_str(&format!(
-                        "C{} {} {} {} {} {}",
-                        format_number(c1.x),
-                        format_number(c1.y),
-                        format_number(c2.x),
-                        format_number(c2.y),
-                        format_number(e.x),
-                        format_number(e.y)
-                    ));
+                    out.push('C');
+                    write_number(out, c1.x);
+                    out.push(' ');
+                    write_number(out, c1.y);
+                    out.push(' ');
+                    write_number(out, c2.x);
+                    out.push(' ');
+                    write_number(out, c2.y);
+                    out.push(' ');
+                    write_number(out, e.x);
+                    out.push(' ');
+                    write_number(out, e.y);
                 }
                 PathCmd::Close => out.push('Z'),
             }
         }
     }
+}
+
+/// Encode a traced shape's subpaths as absolute SVG path data.
+pub(crate) fn encode_path(path: &MultiPath) -> String {
+    let mut out = String::new();
+    write_path_into(&mut out, path);
     out
 }
 
@@ -168,7 +183,11 @@ pub fn trace(prepared: Prepared, settings: &Settings) -> Result<Traced> {
         .run(&color_image)
         .map_err(|error| Error::Trace(error.to_string()))?;
 
-    let mut body = String::new();
+    let mut svg = String::with_capacity(doc.shapes.len() * 128 + 128);
+    let _ = write!(
+        svg,
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">"
+    );
     let mut path_count = 0;
     for shape in doc.shapes {
         let color = shape.paint.color();
@@ -181,16 +200,16 @@ pub fn trace(prepared: Prepared, settings: &Settings) -> Result<Traced> {
         // snapping back to the prepared palette keeps distinct vivid colors
         // from being crowded out by near-duplicate background shades.
         let snapped = nearest_palette_color([color.r, color.g, color.b], &prepared.palette);
-        let data = encode_path(&shape.path);
-        body.push_str(&format!(
-            "<path d=\"{data}\" fill=\"#{:02x}{:02x}{:02x}\"/>",
+        svg.push_str("<path d=\"");
+        write_path_into(&mut svg, &shape.path);
+        let _ = write!(
+            svg,
+            "\" fill=\"#{:02x}{:02x}{:02x}\"/>",
             snapped[0], snapped[1], snapped[2]
-        ));
+        );
         path_count += 1;
     }
-    let svg = format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">{body}</svg>"
-    );
+    svg.push_str("</svg>");
     Ok(Traced {
         svg,
         width: width as u32,

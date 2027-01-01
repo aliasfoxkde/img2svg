@@ -892,8 +892,8 @@ fn App() -> impl IntoView {
         }
         let releases = loaded.unwrap_or_else(|| {
             [
-                "v0.8.2", "v0.8.1", "v0.8.0", "v0.7.0", "v0.6.0", "v0.5.1", "v0.5.0", "v0.4.0",
-                "v0.3.0", "v0.2.0", "v0.1.0",
+                "v0.9.0", "v0.8.2", "v0.8.1", "v0.8.0", "v0.7.0", "v0.6.0", "v0.5.1", "v0.5.0",
+                "v0.4.0", "v0.3.0", "v0.2.0", "v0.1.0",
             ]
             .into_iter()
             .map(|tag| ReleaseVersion {
@@ -1192,6 +1192,8 @@ fn App() -> impl IntoView {
     );
     let selection_version = RwSignal::new(0u32);
     let base_svg: RwSignal<Option<String>> = RwSignal::new(None);
+    let original_svg: RwSignal<Option<String>> = RwSignal::new(None);
+    let layer_undo_stack: RwSignal<Vec<(String, Vec<LayerEdit>)>> = RwSignal::new(Vec::new());
     let layers: RwSignal<Vec<LayerEdit>> = RwSignal::new(Vec::new());
     let brightness = RwSignal::new(saved_cfg.as_ref().map(|c| c.brightness).unwrap_or(100));
     let contrast = RwSignal::new(saved_cfg.as_ref().map(|c| c.contrast).unwrap_or(100));
@@ -1359,7 +1361,73 @@ fn App() -> impl IntoView {
         svg_text.set(Some(edited));
     };
 
+    let push_layer_undo = move || {
+        if let Some(base) = base_svg.get_untracked() {
+            let current_layers = layers.get_untracked();
+            layer_undo_stack.update(|stack| {
+                if stack.len() >= 30 {
+                    stack.remove(0);
+                }
+                stack.push((base, current_layers));
+            });
+        }
+    };
+
+    let undo_layer_edit = move || {
+        let mut popped = None;
+        layer_undo_stack.update(|stack| {
+            popped = stack.pop();
+        });
+        if let Some((prev_svg, prev_layers)) = popped {
+            base_svg.set(Some(prev_svg));
+            layers.set(prev_layers);
+            refresh_edits();
+            status.set(("Undid last color layer edit.".to_string(), false));
+        }
+    };
+
+    let layer_undo_key_listener = leptos::leptos_dom::helpers::window_event_listener(
+        leptos::ev::keydown,
+        move |event: web_sys::KeyboardEvent| {
+            if editor_open.get_untracked()
+                || !(event.ctrl_key() || event.meta_key())
+                || event.shift_key()
+                || !event.key().eq_ignore_ascii_case("z")
+            {
+                return;
+            }
+            if layer_undo_stack.get_untracked().is_empty() {
+                return;
+            }
+            let in_text_input = web_sys::Event::target(&event)
+                .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                .is_some_and(|el| {
+                    let tag = el.tag_name();
+                    tag.eq_ignore_ascii_case("TEXTAREA")
+                        || (tag.eq_ignore_ascii_case("INPUT")
+                            && el
+                                .get_attribute("type")
+                                .map(|ty| {
+                                    matches!(
+                                        ty.to_ascii_lowercase().as_str(),
+                                        "text" | "search" | "url" | "email" | "number"
+                                    )
+                                })
+                                .unwrap_or(true))
+                });
+            if in_text_input {
+                return;
+            }
+            web_sys::Event::prevent_default(&event);
+            undo_layer_edit();
+        },
+    );
+    on_cleanup(move || {
+        layer_undo_key_listener.remove();
+    });
+
     let set_layer_color = move |original: [u8; 3], color: [u8; 3]| {
+        push_layer_undo();
         layers.update(|list| {
             if let Some(layer) = list.iter_mut().find(|layer| layer.original == original) {
                 layer.color = color;
@@ -1369,6 +1437,7 @@ fn App() -> impl IntoView {
     };
 
     let set_layer_visible = move |original: [u8; 3], visible: bool| {
+        push_layer_undo();
         layers.update(|list| {
             if let Some(layer) = list.iter_mut().find(|layer| layer.original == original) {
                 layer.visible = visible;
@@ -1379,13 +1448,15 @@ fn App() -> impl IntoView {
 
     let delete_layer = move |original: [u8; 3]| {
         if let Some(base) = base_svg.get_untracked() {
-            let updated = img2svg_core::svg::map_path_fills(&base, |color| {
+            push_layer_undo();
+            let mapped = img2svg_core::svg::map_path_fills(&base, |color| {
                 if color == original {
                     None
                 } else {
                     Some(color)
                 }
             });
+            let updated = img2svg_core::svg::compact_adjacent_fills(&mapped);
             base_svg.set(Some(updated));
             layers.update(|list| list.retain(|layer| layer.original != original));
             refresh_edits();
@@ -1397,30 +1468,80 @@ fn App() -> impl IntoView {
             return;
         }
         if let Some(base) = base_svg.get_untracked() {
-            let updated = img2svg_core::svg::map_path_fills(&base, |color| {
+            push_layer_undo();
+            let mapped = img2svg_core::svg::map_path_fills(&base, |color| {
                 if color == from {
                     Some(into)
                 } else {
                     Some(color)
                 }
             });
+            let updated = img2svg_core::svg::compact_adjacent_fills(&mapped);
             base_svg.set(Some(updated));
             layers.update(|list| list.retain(|layer| layer.original != from));
             refresh_edits();
+            status.set((
+                format!(
+                    "Merged #{:02x}{:02x}{:02x} into #{:02x}{:02x}{:02x}.",
+                    from[0], from[1], from[2], into[0], into[1], into[2]
+                ),
+                false,
+            ));
+        }
+    };
+
+    let auto_simplify_layers = move || {
+        if let Some(base) = base_svg.get_untracked() {
+            if layers.get_untracked().len() <= 2 {
+                return;
+            }
+            push_layer_undo();
+            let (updated, before, after) = img2svg_core::svg::auto_simplify_colors(&base);
+            base_svg.set(Some(updated.clone()));
+            layers.set(
+                unique_fills(&updated)
+                    .into_iter()
+                    .map(|color| LayerEdit {
+                        original: color,
+                        color,
+                        visible: true,
+                    })
+                    .collect(),
+            );
+            refresh_edits();
+            status.set((
+                format!("Auto simplified {before} colors down to {after}."),
+                false,
+            ));
         }
     };
 
     let reset_edits = move || {
+        push_layer_undo();
         brightness.set(100);
         contrast.set(100);
         saturation.set(100);
         hue.set(0);
-        layers.update(|list| {
-            for layer in list.iter_mut() {
-                layer.color = layer.original;
-                layer.visible = true;
-            }
-        });
+        if let Some(orig) = original_svg.get_untracked() {
+            base_svg.set(Some(orig.clone()));
+            layers.set(
+                unique_fills(&orig)
+                    .into_iter()
+                    .map(|color| LayerEdit {
+                        original: color,
+                        color,
+                        visible: true,
+                    })
+                    .collect(),
+            );
+        } else {
+            layers.update(|list| {
+                for layer in list.iter_mut() {
+                    layer.color = layer.original;
+                    layer.visible = true;
+                }
+            });
+        }
         refresh_edits();
     };
 
@@ -1660,6 +1781,8 @@ fn App() -> impl IntoView {
     };
 
     let load_history = move |item: HistoryItem| {
+        layer_undo_stack.set(Vec::new());
+        original_svg.set(Some(item.svg.clone()));
         base_svg.set(Some(item.svg.clone()));
         layers.set(
             unique_fills(&item.svg)
@@ -1679,6 +1802,74 @@ fn App() -> impl IntoView {
         history_open.set(false);
         refresh_edits();
         status.set((format!("Loaded {} from device history.", item.name), false));
+    };
+
+    let preview_over = RwSignal::new(false);
+    let import_vector_file = move |file: web_sys::File| {
+        let file_name = file.name();
+        let display_name = file_name.clone();
+        spawn_local(async move {
+            let Ok(buffer) = JsFuture::from(file.array_buffer()).await else {
+                status.set((
+                    "Could not read the selected SVG/SVGZ file.".to_string(),
+                    true,
+                ));
+                return;
+            };
+            let bytes = js_sys::Uint8Array::new(&buffer).to_vec();
+            let svg = match img2svg_core::export::decode_svg_or_svgz(&bytes) {
+                Ok(svg) => svg,
+                Err(err) => {
+                    status.set((format!("Could not import {display_name}: {err}"), true));
+                    return;
+                }
+            };
+            let stem = display_name
+                .strip_suffix(".svgz")
+                .or_else(|| display_name.strip_suffix(".SVGZ"))
+                .or_else(|| display_name.strip_suffix(".svg"))
+                .or_else(|| display_name.strip_suffix(".SVG"))
+                .unwrap_or(&display_name)
+                .to_string();
+            if !stem.is_empty() {
+                source_name.set(stem);
+            }
+            if let Ok(blob) = blob_from_bytes(svg.as_bytes(), "image/svg+xml") {
+                if let Ok(url) = web_sys::Url::create_object_url_with_blob(&blob) {
+                    if let Some(old) = original_url.get_untracked() {
+                        let _ = web_sys::Url::revoke_object_url(&old);
+                    }
+                    original_url.set(Some(url));
+                }
+            }
+            layer_undo_stack.set(Vec::new());
+            original_svg.set(Some(svg.clone()));
+            base_svg.set(Some(svg.clone()));
+            layers.set(
+                unique_fills(&svg)
+                    .into_iter()
+                    .map(|color| LayerEdit {
+                        original: color,
+                        color,
+                        visible: true,
+                    })
+                    .collect(),
+            );
+            brightness.set(100);
+            contrast.set(100);
+            saturation.set(100);
+            hue.set(0);
+            zoom.set("1".to_string());
+            pan_offset.set((0.0, 0.0));
+            pan_mode.set(false);
+            downloads_visible.set(true);
+            mobile_panel.set("preview".to_string());
+            refresh_edits();
+            status.set((
+                format!("Imported {display_name} into Vector Preview. Edit colors, post-processing, or export."),
+                false,
+            ));
+        });
     };
 
     let clear_history = move || {
@@ -1866,6 +2057,8 @@ fn App() -> impl IntoView {
                             })
                             .collect(),
                     );
+                    layer_undo_stack.set(Vec::new());
+                    original_svg.set(Some(traced.svg.clone()));
                     base_svg.set(Some(traced.svg));
                     brightness.set(100);
                     contrast.set(100);
@@ -2181,6 +2374,12 @@ fn App() -> impl IntoView {
             .map(|input| web_sys::HtmlInputElement::value(&input))
             .and_then(|value| value.parse::<u32>().ok())
     };
+    let signed_range_input = move |event: web_sys::Event| -> Option<i32> {
+        web_sys::Event::target(&event)
+            .and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok())
+            .map(|input| web_sys::HtmlInputElement::value(&input))
+            .and_then(|value| value.parse::<i32>().ok())
+    };
 
     let set_preset = move |name: &str| {
         let settings = match name {
@@ -2193,6 +2392,7 @@ fn App() -> impl IntoView {
             _ => (8u16, 700u32, 20u8, 10u8, 0u8),
         };
         colors.set(settings.0.min(max_color_layers.get_untracked()));
+        gradient_stops.set(0);
         resolution.set(settings.1.min(MAX_TRACE_RESOLUTION));
         smooth.set(settings.2);
         simplify.set(settings.3);
@@ -2200,6 +2400,7 @@ fn App() -> impl IntoView {
         monochrome.set(matches!(name, "black-white" | "greyscale"));
         if matches!(name, "black-white" | "greyscale") {
             palette_mode.set("balanced".to_string());
+            gradient_mode.set("off".to_string());
         }
         preset.set(name.to_string());
     };
@@ -2207,6 +2408,8 @@ fn App() -> impl IntoView {
     let reset_defaults = move || {
         set_preset("balanced");
         palette_mode.set("balanced".to_string());
+        tracer.set("potrace".to_string());
+        vector_polish_enabled.set(false);
         remove_background.set(false);
         recover_checkerboard.set(false);
         monochrome.set(false);
@@ -2421,7 +2624,7 @@ fn App() -> impl IntoView {
                             <button id="sourceRandom" class="btn source-box-action source-random-btn" type="button" aria-label="Load random sample" title="Load random sample"
                                 disabled=move || sample_loading.get()
                                 on:click=move |_| { selected_sample_id.set(String::new()); random_sample_in_box(); }>
-                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M20 12a8 8 0 1 1-2.34-5.66L20 7"/></svg>
+                                <span class="source-box-emoji" aria-hidden="true">"🎲"</span>
                             </button>
                         </div>
                     </div>
@@ -2495,7 +2698,7 @@ fn App() -> impl IntoView {
                             <div class="control">
                                 <label for="colors">"Color layers " <span id="colorsValue">{move || colors.get()}</span></label>
                                 <input id="colors" type="range" min="2" max=move || max_color_layers.get().to_string() prop:value=move || colors.get().to_string()
-                                    on:input=move |event| { if let Some(value) = range_input(event) { colors.set(value as u16); preset.set(String::new()); } }/>
+                                    on:input=move |event| { if let Some(value) = range_input(event) { colors.set(value as u16); gradient_stops.set(0); preset.set(String::new()); } }/>
                             </div>
                             <div class="control">
                                 <label for="resolution">"Trace resolution " <span id="resolutionValue">{move || format!("{} px", resolution.get())}</span></label>
@@ -2556,12 +2759,12 @@ fn App() -> impl IntoView {
                             <div class="control">
                                 <label for="preContrast">"Input contrast " <span id="preContrastValue">{move || pre_contrast.get().to_string()}</span></label>
                                 <input id="preContrast" type="range" min="-100" max="100" prop:value=move || pre_contrast.get().to_string()
-                                    on:input=move |event| { if let Some(value) = range_input(event) { pre_contrast.set(value as i32); } }/>
+                                    on:input=move |event| { if let Some(value) = signed_range_input(event) { pre_contrast.set(value); } }/>
                             </div>
                             <div class="control">
                                 <label for="preBrightness">"Input brightness " <span id="preBrightnessValue">{move || pre_brightness.get().to_string()}</span></label>
                                 <input id="preBrightness" type="range" min="-100" max="100" prop:value=move || pre_brightness.get().to_string()
-                                    on:input=move |event| { if let Some(value) = range_input(event) { pre_brightness.set(value as i32); } }/>
+                                    on:input=move |event| { if let Some(value) = signed_range_input(event) { pre_brightness.set(value); } }/>
                             </div>
                             <div class="control">
                                 <label for="preThreshold">"Threshold " <span id="preThresholdValue">{move || if pre_threshold.get() == 0 { "off".to_string() } else { pre_threshold.get().to_string() }}</span></label>
@@ -2858,8 +3061,39 @@ fn App() -> impl IntoView {
                         </div>
                     </div>
                     <div class="preview-shell" node_ref=preview_shell_ref>
-                    <div id="result" class="result">
-                        <div id="empty" class="empty" class:hidden=move || preview_url.get().is_some()>"Your vector preview will appear here"</div>
+                    <input id="importSvgFile" class="hidden" type="file" accept=".svg,.svgz,image/svg+xml,application/gzip"
+                        on:change=move |event| {
+                            if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                if let Some(file) = input.files().and_then(|list| list.get(0)) {
+                                    import_vector_file(file);
+                                }
+                            }
+                        }/>
+                    <div id="result" class="result" class:over=move || preview_over.get()
+                        on:dragover=move |event: web_sys::DragEvent| {
+                            web_sys::Event::prevent_default(&event);
+                            preview_over.set(true);
+                        }
+                        on:dragleave=move |_| {
+                            preview_over.set(false);
+                        }
+                        on:drop=move |event: web_sys::DragEvent| {
+                            web_sys::Event::prevent_default(&event);
+                            preview_over.set(false);
+                            if let Some(file) = event.data_transfer().and_then(|dt| dt.files()).and_then(|list| list.get(0)) {
+                                import_vector_file(file);
+                            }
+                        }>
+                        <div id="empty" class="empty" class:hidden=move || preview_url.get().is_some()>
+                            <span>"Your vector preview will appear here"</span>
+                            <button class="preset empty-import-btn" type="button"
+                                on:click=move |_| {
+                                    if let Some(input) = document().get_element_by_id("importSvgFile").and_then(|el| el.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                        input.set_value("");
+                                        input.click();
+                                    }
+                                }>"Import SVG / SVGZ"</button>
+                        </div>
                         <div id="compare" class="compare" style:--zoom=move || zoom.get()
                             style:--pan-x=move || format!("{}px", pan_offset.get().0)
                             style:--pan-y=move || format!("{}px", pan_offset.get().1)
@@ -2944,6 +3178,16 @@ fn App() -> impl IntoView {
                             <button id="downloadSvg" class="btn primary download-icon-btn" type="button" aria-label="Download" title="Download" on:click=move |_| download("svg")>
                                 <svg class="btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
                                 <span class="desktop-action-label">"Download"</span>
+                            </button>
+                            <button id="importSvg" class="btn import-icon-btn" type="button" aria-label="Import SVG or SVGZ" title="Import SVG or SVGZ"
+                                on:click=move |_| {
+                                    if let Some(input) = document().get_element_by_id("importSvgFile").and_then(|el| el.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                        input.set_value("");
+                                        input.click();
+                                    }
+                                }>
+                                <svg class="btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m0 0-4 4m4-4 4 4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                                <span class="desktop-action-label">"Import"</span>
                             </button>
                             <button class="btn" on:click=move |_| download("svgz")>"SVGZ"</button>
                             <button class="btn" on:click=move |_| download("zip")>"ZIP"</button>
@@ -3148,7 +3392,7 @@ fn App() -> impl IntoView {
                             <div class="control">
                                 <label for="lineThickness">"Line thickness " <span id="lineThicknessValue">{move || format!("{:+}", line_thickness.get())}</span></label>
                                 <input id="lineThickness" type="range" min="-3" max="3" prop:value=move || line_thickness.get().to_string()
-                                    on:input=move |event| { if let Some(value) = range_input(event) { line_thickness.set(value as i32 as i8); preset.set(String::new()); } }/>
+                                    on:input=move |event| { if let Some(value) = signed_range_input(event) { line_thickness.set(value as i8); preset.set(String::new()); } }/>
                                 <div class="hint">"Thicken or thin every traced layer."</div>
                             </div>
                             <div class="control">
@@ -3163,31 +3407,33 @@ fn App() -> impl IntoView {
                                     }/>
                                 <div class="hint">"Potrace alphamax: 0 sharp corners, 1.33 very smooth curves."</div>
                             </div>
-                            <div class="control">
+                            <div class="control control-full">
                                 <label for="turnpolicy">"Turn policy"</label>
-                                <select id="turnpolicy" class="btn" style="width:100%" prop:value=move || turnpolicy.get().to_string()
-                                    on:change=move |event| {
-                                        if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
-                                            turnpolicy.set(web_sys::HtmlSelectElement::value(&select).parse::<u8>().unwrap_or(4).min(6));
-                                        }
-                                    }>
-                                    <option value="0">"Black"</option>
-                                    <option value="1">"White"</option>
-                                    <option value="2">"Left"</option>
-                                    <option value="3">"Right"</option>
-                                    <option value="4">"Minority (default)"</option>
-                                    <option value="5">"Majority"</option>
-                                    <option value="6">"Random"</option>
-                                </select>
+                                <div class="control-action-row">
+                                    <select id="turnpolicy" class="btn" prop:value=move || turnpolicy.get().to_string()
+                                        on:change=move |event| {
+                                            if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
+                                                turnpolicy.set(web_sys::HtmlSelectElement::value(&select).parse::<u8>().unwrap_or(4).min(6));
+                                            }
+                                        }>
+                                        <option value="0">"Black"</option>
+                                        <option value="1">"White"</option>
+                                        <option value="2">"Left"</option>
+                                        <option value="3">"Right"</option>
+                                        <option value="4">"Minority (default)"</option>
+                                        <option value="5">"Majority"</option>
+                                        <option value="6">"Random"</option>
+                                    </select>
+                                    <button class="preset section-reset" type="button" on:click=move |_| {
+                                        connect_lines.set(0);
+                                        seam_overlap.set(0);
+                                        line_thickness.set(0);
+                                        alphamax.set(1.0);
+                                        turnpolicy.set(4);
+                                    }>"Reset line polish"</button>
+                                </div>
                             </div>
                         </div>
-                        <button class="preset section-reset" type="button" on:click=move |_| {
-                            connect_lines.set(0);
-                            seam_overlap.set(0);
-                            line_thickness.set(0);
-                            alphamax.set(1.0);
-                            turnpolicy.set(4);
-                        }>"Reset line polish"</button>
                     </details>
                     <details class="advanced" name="preview-options-accordion">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="8" cy="6" r="2" fill="#0d101b"/><circle cx="16" cy="12" r="2" fill="#0d101b"/><circle cx="10" cy="18" r="2" fill="#0d101b"/></svg>"Post-processing"</span></summary>
@@ -3245,18 +3491,19 @@ fn App() -> impl IntoView {
                                         }
                                     }/>
                             </div>
+                            <div class="control control-reset-cell">
+                                <button class="preset section-reset" type="button" on:click=move |_| {
+                                    precision.set(0);
+                                    post_smooth.set(0);
+                                    post_simplify.set(0);
+                                    brightness.set(100);
+                                    contrast.set(100);
+                                    saturation.set(100);
+                                    hue.set(0);
+                                    refresh_edits();
+                                }>"Reset post-processing"</button>
+                            </div>
                         </div>
-                        <button class="preset section-reset" type="button" on:click=move |_| {
-                            min_area.set(0);
-                            precision.set(0);
-                            post_smooth.set(0);
-                            post_simplify.set(0);
-                            brightness.set(100);
-                            contrast.set(100);
-                            saturation.set(100);
-                            hue.set(0);
-                            refresh_edits();
-                        }>"Reset post-processing"</button>
                     </details>
                     <details class="advanced color-layers-section" name="preview-options-accordion">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>{move || { let n = layers.get().len(); if n == 0 { "Color layers".to_string() } else { format!("Color layers ({n})") } }}</span></summary>
@@ -3456,7 +3703,17 @@ fn App() -> impl IntoView {
                                 </div>
                             }
                         }
-                        <button class="preset section-reset" type="button" style="margin-top:10px" on:click=move |_| reset_edits()>"Reset color edits"</button>
+                        <div class="layer-footer-actions">
+                            <button id="autoSimplifyColors" class="preset" type="button"
+                                title="Automatically merge the closest similar colors and compact SVG layers"
+                                disabled=move || layers.get().len() <= 2
+                                on:click=move |_| auto_simplify_layers()>"Auto Simplify"</button>
+                            <button id="undoColorEdit" class="preset" type="button"
+                                title="Undo last color edit (Ctrl+Z)"
+                                disabled=move || layer_undo_stack.get().is_empty()
+                                on:click=move |_| undo_layer_edit()>"Undo"</button>
+                            <button class="preset section-reset" type="button" on:click=move |_| reset_edits()>"Reset color edits"</button>
+                        </div>
                     </details>
                     <div class="preview-modal-backdrop" class:open=move || preview_modal_open.get()
                         on:click=move |_| preview_modal_open.set(false)>

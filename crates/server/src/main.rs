@@ -4,6 +4,10 @@ use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Json, Router};
+use base64::Engine;
+use img2svg_core::edit::unique_fills;
+use img2svg_core::export::decode_svg_or_svgz;
+use img2svg_core::svg::{compact_adjacent_fills, map_path_fills, parse_color};
 use img2svg_core::{export, vectorize, ExportFormat, Settings};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -460,6 +464,99 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     (if month <= 2 { y + 1 } else { y }, month, day)
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EditSvgRequest {
+    svg: Option<String>,
+    svgz_base64: Option<String>,
+    #[serde(default)]
+    remove_colors: Vec<String>,
+    #[serde(default)]
+    merge_colors: Vec<[String; 2]>,
+    format: Option<String>,
+    scale: Option<u32>,
+}
+
+async fn edit_svg(Json(body): Json<EditSvgRequest>) -> Response {
+    let mut svg = match (body.svg, body.svgz_base64) {
+        (Some(raw), _) => match decode_svg_or_svgz(raw.as_bytes()) {
+            Ok(decoded) => decoded,
+            Err(err) => return fail(StatusCode::UNPROCESSABLE_ENTITY, &err.to_string()),
+        },
+        (None, Some(encoded)) => {
+            if encoded.len() > MAX_UPLOAD * 4 / 3 + 8 {
+                return fail(StatusCode::PAYLOAD_TOO_LARGE, "SVGZ payload exceeds 10 MB.");
+            }
+            let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(&encoded) else {
+                return fail(StatusCode::BAD_REQUEST, "svgzBase64 is invalid base64.");
+            };
+            match decode_svg_or_svgz(&bytes) {
+                Ok(decoded) => decoded,
+                Err(err) => return fail(StatusCode::UNPROCESSABLE_ENTITY, &err.to_string()),
+            }
+        }
+        (None, None) => {
+            return fail(
+                StatusCode::BAD_REQUEST,
+                "Provide either `svg` or `svgzBase64`.",
+            );
+        }
+    };
+    let mut edited_colors = false;
+    for raw in &body.remove_colors {
+        let Some(color) = parse_color(raw) else {
+            return fail(StatusCode::BAD_REQUEST, &format!("Invalid color: {raw}"));
+        };
+        svg = map_path_fills(&svg, |c| if c == color { None } else { Some(c) });
+        edited_colors = true;
+    }
+    for [from_s, to_s] in &body.merge_colors {
+        let (Some(from), Some(to)) = (parse_color(from_s), parse_color(to_s)) else {
+            return fail(
+                StatusCode::BAD_REQUEST,
+                &format!("Invalid merge pair: {from_s} -> {to_s}"),
+            );
+        };
+        if from != to {
+            svg = map_path_fills(&svg, |c| if c == from { Some(to) } else { Some(c) });
+            edited_colors = true;
+        }
+    }
+    if edited_colors {
+        svg = compact_adjacent_fills(&svg);
+    }
+    if let Some(fmt_name) = body.format {
+        let format = match ExportFormat::parse(&fmt_name) {
+            Ok(format) => format,
+            Err(err) => return fail(StatusCode::BAD_REQUEST, &err.to_string()),
+        };
+        let scale = body.scale.unwrap_or(1).clamp(1, 8);
+        return match export(&svg, format, scale) {
+            Ok(bytes) => (
+                [
+                    (header::CONTENT_TYPE, format.mime().to_string()),
+                    (
+                        header::CONTENT_DISPOSITION,
+                        format!(
+                            "attachment; filename=\"{}_IMG2SVG.{}\"",
+                            date_stamp(),
+                            format.extension()
+                        ),
+                    ),
+                ],
+                bytes,
+            )
+                .into_response(),
+            Err(err) => fail(StatusCode::BAD_REQUEST, &err.to_string()),
+        };
+    }
+    let colors: Vec<String> = unique_fills(&svg)
+        .into_iter()
+        .map(|c| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]))
+        .collect();
+    Json(json!({ "svg": svg, "colors": colors })).into_response()
+}
+
 async fn track() -> StatusCode {
     StatusCode::NO_CONTENT
 }
@@ -522,6 +619,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route("/api/convert", post(convert))
         .route("/api/v1/convert", post(convert))
+        .route("/api/edit-svg", post(edit_svg))
+        .route("/api/v1/edit-svg", post(edit_svg))
         .route("/api/track", post(track))
         .route("/api/{*rest}", any(api_not_found))
         .layer(DefaultBodyLimit::max(MAX_UPLOAD + 2 * 1024 * 1024))

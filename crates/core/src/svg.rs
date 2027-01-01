@@ -386,18 +386,28 @@ pub fn parse_path(data: &str) -> Result<Vec<Segment>> {
     Ok(segments)
 }
 
-pub fn format_number(value: f64) -> String {
+/// Append a formatted SVG coordinate with up to 3 decimal places directly into `out`,
+/// avoiding per-coordinate heap allocations in hot path-encoding loops.
+pub fn write_number(out: &mut String, value: f64) {
+    use std::fmt::Write;
     let value = if value.abs() < 0.0005 { 0.0 } else { value };
-    let mut text = format!("{value:.3}");
-    while text.ends_with('0') {
-        text.pop();
+    let start = out.len();
+    let _ = write!(out, "{value:.3}");
+    while out.len() > start && out.ends_with('0') {
+        out.pop();
     }
-    if text.ends_with('.') {
-        text.pop();
+    if out.len() > start && out.ends_with('.') {
+        out.pop();
     }
-    if text == "-0" {
-        text = "0".into();
+    if &out[start..] == "-0" {
+        out.truncate(start);
+        out.push('0');
     }
+}
+
+pub fn format_number(value: f64) -> String {
+    let mut text = String::with_capacity(12);
+    write_number(&mut text, value);
     text
 }
 
@@ -825,13 +835,48 @@ fn nearest_color(color: [u8; 3], palette: &[[u8; 3]]) -> [u8; 3] {
         .unwrap_or(color)
 }
 
+/// Byte ranges of internal vertical fade-mask `<linearGradient id="fade-...">`
+/// blocks so color-layer extraction and editing leave alpha masks intact.
+pub(crate) fn fade_gradient_ranges(svg: &str) -> Vec<(usize, usize)> {
+    let mut ranges = Vec::new();
+    let mut offset = 0usize;
+    while let Some(rel) = svg[offset..].find("<linearGradient") {
+        let start = offset + rel;
+        let open_end = match svg[start..].find('>') {
+            Some(at) => start + at + 1,
+            None => break,
+        };
+        let open_tag = &svg[start..open_end];
+        let is_fade = attributes(open_tag)
+            .iter()
+            .find(|(k, _)| *k == "id")
+            .is_some_and(|(_, v)| v.starts_with("fade-"));
+        let close_end = match svg[open_end..].find("</linearGradient>") {
+            Some(at) => open_end + at + "</linearGradient>".len(),
+            None => open_end,
+        };
+        if is_fade {
+            ranges.push((start, close_end));
+        }
+        offset = close_end;
+    }
+    ranges
+}
+
 /// Rewrite `<path>` fills through `map`: `Some(color)` recolors, `None` drops
 /// the path. Everything else in the document is kept as is.
 pub fn map_path_fills(svg: &str, map: impl Fn([u8; 3]) -> Option<[u8; 3]>) -> String {
+    let fade_ranges = fade_gradient_ranges(svg);
     let mut out = String::with_capacity(svg.len());
     let mut rest = svg;
-    while let Some(start) = rest.find("<path") {
+    let mut cursor = 0usize;
+    while let Some(start) = ["<path", "<stop", "<rect"]
+        .into_iter()
+        .filter_map(|needle| rest.find(needle))
+        .min()
+    {
         out.push_str(&rest[..start]);
+        cursor += start;
         rest = &rest[start..];
         let end = rest
             .find("/>")
@@ -839,29 +884,435 @@ pub fn map_path_fills(svg: &str, map: impl Fn([u8; 3]) -> Option<[u8; 3]>) -> St
             .or_else(|| rest.find('>').map(|at| at + 1))
             .unwrap_or(rest.len());
         let tag = &rest[..end];
-        let color = attributes(tag)
+        let is_stop = tag.starts_with("<stop");
+        if is_stop && fade_ranges.iter().any(|&(s, e)| cursor >= s && cursor < e) {
+            out.push_str(tag);
+            cursor += end;
+            rest = &rest[end..];
+            continue;
+        }
+        let attr = if is_stop { "stop-color" } else { "fill" };
+        let raw_value = attributes(tag)
             .iter()
-            .find(|(key, _)| *key == "fill")
-            .and_then(|(_, value)| parse_color(value));
+            .find(|(key, _)| *key == attr)
+            .map(|(_, value)| *value);
+        // Preserve gradient fill references such as fill="url(#...)".
+        if !is_stop && raw_value.is_some_and(|v| v.trim_start().starts_with("url(")) {
+            out.push_str(tag);
+            cursor += end;
+            rest = &rest[end..];
+            continue;
+        }
+        let color = raw_value.and_then(parse_color);
         match color {
             Some(from) => {
                 if let Some(to) = map(from) {
-                    out.push_str(&replace_fill(
+                    out.push_str(&replace_attribute(
                         tag,
+                        attr,
                         &format!("#{:02x}{:02x}{:02x}", to[0], to[1], to[2]),
                     ));
                 }
             }
             None => out.push_str(tag),
         }
+        cursor += end;
         rest = &rest[end..];
     }
     out.push_str(rest);
     out
 }
 
-fn replace_fill(tag: &str, hex: &str) -> String {
-    replace_attribute(tag, "fill", hex)
+/// Compact redundant SVG elements after color merges or removals:
+/// 1. Collapses redundant gradient `<stop>` runs, converts uniform gradients
+///    to solid `fill="#rrggbb"`, deduplicates identical gradients, removes
+///    redundant consecutive masked `<rect>` layers, and prunes unreferenced
+///    `<mask>`/`<linearGradient>`/`<radialGradient>` definitions and empty `<defs>`.
+/// 2. Merges adjacent `<path>` elements sharing the same `fill` and attributes.
+pub fn compact_adjacent_fills(svg: &str) -> String {
+    let gradient_compacted = compact_gradients(svg);
+    compact_adjacent_paths(&gradient_compacted)
+}
+
+fn compact_gradients(svg: &str) -> String {
+    if !svg.contains("<linearGradient") && !svg.contains("<radialGradient") {
+        return svg.to_string();
+    }
+    use std::collections::{HashMap, HashSet};
+
+    let mut solid_fills: HashMap<String, String> = HashMap::new();
+    let mut removed_ids: HashSet<String> = HashSet::new();
+    let mut aliases: HashMap<String, String> = HashMap::new();
+    let mut seen_defs: HashMap<(String, String, String), String> = HashMap::new();
+
+    // Pass 1: Compact stops inside each gradient, collapse solid gradients,
+    // drop empty gradients, and deduplicate identical gradient definitions.
+    let mut pass1 = String::with_capacity(svg.len());
+    let mut rest = svg;
+    while let Some((start, tag_name, close_tag)) = [
+        ("<linearGradient", "linearGradient", "</linearGradient>"),
+        ("<radialGradient", "radialGradient", "</radialGradient>"),
+    ]
+    .into_iter()
+    .filter_map(|(open, name, close)| rest.find(open).map(|at| (at, name, close)))
+    .min_by_key(|(at, _, _)| *at)
+    {
+        pass1.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let Some(open_end_rel) = rest.find('>') else {
+            pass1.push_str(rest);
+            rest = "";
+            break;
+        };
+        let open_tag = &rest[..=open_end_rel];
+        let after_open = &rest[open_end_rel + 1..];
+        let Some(close_rel) = after_open.find(close_tag) else {
+            pass1.push_str(rest);
+            rest = "";
+            break;
+        };
+        let body = &after_open[..close_rel];
+        let full_end = open_end_rel + 1 + close_rel + close_tag.len();
+        let full_block = &rest[..full_end];
+        rest = &rest[full_end..];
+
+        let attrs = attributes(open_tag);
+        let id = attrs
+            .iter()
+            .find(|(k, _)| *k == "id")
+            .map(|(_, v)| v.to_string());
+        let Some(id) = id else {
+            pass1.push_str(full_block);
+            continue;
+        };
+        if id.starts_with("fade-") {
+            pass1.push_str(full_block);
+            continue;
+        }
+
+        // Parse <stop .../> tags inside this gradient.
+        let mut stops: Vec<(&str, Option<String>, Option<String>)> = Vec::new();
+        let mut b = body;
+        while let Some(s) = b.find("<stop") {
+            b = &b[s..];
+            let e = b
+                .find("/>")
+                .map(|at| at + 2)
+                .or_else(|| b.find('>').map(|at| at + 1))
+                .unwrap_or(b.len());
+            let stop_tag = &b[..e];
+            let sattrs = attributes(stop_tag);
+            let sc = sattrs
+                .iter()
+                .find(|(k, _)| *k == "stop-color")
+                .map(|(_, v)| v.trim().to_ascii_lowercase());
+            let so = sattrs
+                .iter()
+                .find(|(k, _)| *k == "stop-opacity")
+                .map(|(_, v)| v.trim().to_string());
+            stops.push((stop_tag, sc, so));
+            b = &b[e..];
+        }
+
+        if stops.is_empty() {
+            removed_ids.insert(id);
+            continue;
+        }
+
+        // If every stop has the same color and opaque/absent stop-opacity,
+        // collapse this gradient to a solid fill.
+        let first_color = stops[0].1.clone();
+        let all_same_solid = first_color.is_some()
+            && stops.iter().all(|(_, sc, so)| {
+                *sc == first_color && so.as_deref().is_none_or(|v| v == "1" || v == "1.0")
+            });
+        if all_same_solid {
+            if let Some(hex) = first_color {
+                solid_fills.insert(id, hex);
+                continue;
+            }
+        }
+
+        // Drop middle stops in runs of 3+ identical (color, opacity) stops.
+        let mut compacted_body = String::with_capacity(body.len());
+        for i in 0..stops.len() {
+            let keep = i == 0
+                || i + 1 == stops.len()
+                || stops[i].1 != stops[i - 1].1
+                || stops[i].2 != stops[i - 1].2
+                || stops[i].1 != stops[i + 1].1
+                || stops[i].2 != stops[i + 1].2;
+            if keep {
+                compacted_body.push_str(stops[i].0);
+            }
+        }
+
+        // Deduplicate identical gradients by (tag, non-id attrs, compacted stops).
+        let mut non_id_attrs: Vec<(&str, &str)> =
+            attrs.into_iter().filter(|(k, _)| *k != "id").collect();
+        non_id_attrs.sort_unstable();
+        let attr_key = non_id_attrs
+            .into_iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join(";");
+        let dedup_key = (tag_name.to_string(), attr_key, compacted_body.clone());
+        if let Some(canon_id) = seen_defs.get(&dedup_key) {
+            aliases.insert(id, canon_id.clone());
+            continue;
+        }
+        seen_defs.insert(dedup_key, id);
+        pass1.push_str(open_tag);
+        pass1.push_str(&compacted_body);
+        pass1.push_str(close_tag);
+    }
+    pass1.push_str(rest);
+
+    // Pass 2: Rewrite <rect> fills outside <defs>/<mask> and drop empty or
+    // redundant consecutive masked <rect> layers that paint the same fill.
+    let mut pass2 = String::with_capacity(pass1.len());
+    let defs_end = pass1
+        .find("</defs>")
+        .map(|at| at + "</defs>".len())
+        .unwrap_or(0);
+    pass2.push_str(&pass1[..defs_end]);
+    let mut body_rest = &pass1[defs_end..];
+    let mut last_rect_fill: Option<String> = None;
+    while let Some(start) = body_rest.find("<rect") {
+        let prefix = &body_rest[..start];
+        if !prefix.trim().is_empty() {
+            last_rect_fill = None;
+        }
+        pass2.push_str(prefix);
+        body_rest = &body_rest[start..];
+        let end = body_rest
+            .find("/>")
+            .map(|at| at + 2)
+            .or_else(|| body_rest.find('>').map(|at| at + 1))
+            .unwrap_or(body_rest.len());
+        let tag = &body_rest[..end];
+        body_rest = &body_rest[end..];
+
+        let attrs = attributes(tag);
+        let fill_raw = attrs.iter().find(|(k, _)| *k == "fill").map(|(_, v)| *v);
+        let has_mask = attrs.iter().any(|(k, _)| *k == "mask");
+        let mut updated_tag = tag.to_string();
+        let mut effective_fill = fill_raw.map(|v| v.trim().to_string());
+        if let Some(fill) = fill_raw {
+            if let Some(url_id) = extract_url_id(fill) {
+                if removed_ids.contains(url_id) {
+                    continue;
+                } else if let Some(solid) = solid_fills.get(url_id) {
+                    updated_tag = replace_attribute(&updated_tag, "fill", solid);
+                    effective_fill = Some(solid.clone());
+                } else if let Some(canon) = aliases.get(url_id) {
+                    let target = format!("url(#{canon})");
+                    updated_tag = replace_attribute(&updated_tag, "fill", &target);
+                    effective_fill = Some(target);
+                }
+            }
+        }
+        if has_mask && effective_fill.is_some() && effective_fill == last_rect_fill {
+            // Painting the exact same fill on top of itself through a fade mask is a no-op.
+            continue;
+        }
+        last_rect_fill = effective_fill;
+        pass2.push_str(&updated_tag);
+    }
+    pass2.push_str(body_rest);
+
+    // Pass 3: Prune unreferenced <mask> blocks, then unreferenced gradients,
+    // and remove an empty <defs></defs> wrapper.
+    let pass3 = prune_unreferenced_block(&pass2, "<mask", "</mask>");
+    let pass4 = prune_unreferenced_block(&pass3, "<linearGradient", "</linearGradient>");
+    let pass5 = prune_unreferenced_block(&pass4, "<radialGradient", "</radialGradient>");
+    remove_empty_defs(&pass5)
+}
+
+fn extract_url_id(value: &str) -> Option<&str> {
+    value
+        .trim()
+        .strip_prefix("url(#")
+        .and_then(|s| s.strip_suffix(')'))
+}
+
+fn prune_unreferenced_block(svg: &str, open_prefix: &str, close_tag: &str) -> String {
+    let mut out = String::with_capacity(svg.len());
+    let mut rest = svg;
+    while let Some(start) = rest.find(open_prefix) {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let Some(open_end) = rest.find('>') else {
+            out.push_str(rest);
+            rest = "";
+            break;
+        };
+        let open_tag = &rest[..=open_end];
+        let after_open = &rest[open_end + 1..];
+        let Some(close_rel) = after_open.find(close_tag) else {
+            out.push_str(rest);
+            rest = "";
+            break;
+        };
+        let full_end = open_end + 1 + close_rel + close_tag.len();
+        let block = &rest[..full_end];
+        rest = &rest[full_end..];
+        let id = attributes(open_tag)
+            .iter()
+            .find(|(k, _)| *k == "id")
+            .map(|(_, v)| *v);
+        if let Some(id) = id {
+            let needle = format!("url(#{id})");
+            if !svg.contains(&needle) {
+                continue;
+            }
+        }
+        out.push_str(block);
+    }
+    out.push_str(rest);
+    out
+}
+
+fn remove_empty_defs(svg: &str) -> String {
+    let Some(start) = svg.find("<defs>") else {
+        return svg.to_string();
+    };
+    let after = start + "<defs>".len();
+    let Some(end_rel) = svg[after..].find("</defs>") else {
+        return svg.to_string();
+    };
+    if svg[after..after + end_rel].trim().is_empty() {
+        let mut out = String::with_capacity(svg.len());
+        out.push_str(&svg[..start]);
+        out.push_str(&svg[after + end_rel + "</defs>".len()..]);
+        out
+    } else {
+        svg.to_string()
+    }
+}
+
+fn compact_adjacent_paths(svg: &str) -> String {
+    let mut out = String::with_capacity(svg.len());
+    let mut rest = svg;
+    let mut pending_key: Option<(String, String)> = None;
+    let mut pending_d = String::new();
+
+    let flush = |out: &mut String, key: &mut Option<(String, String)>, d: &mut String| {
+        if let Some((hex, extra)) = key.take() {
+            out.push_str("<path d=\"");
+            out.push_str(d);
+            out.push_str("\" fill=\"");
+            out.push_str(&hex);
+            out.push('"');
+            if !extra.is_empty() {
+                out.push(' ');
+                out.push_str(&extra);
+            }
+            out.push_str("/>");
+            d.clear();
+        }
+    };
+
+    while let Some(start) = rest.find("<path") {
+        let prefix = &rest[..start];
+        if !prefix.trim().is_empty() {
+            flush(&mut out, &mut pending_key, &mut pending_d);
+            out.push_str(prefix);
+        } else if pending_key.is_none() {
+            out.push_str(prefix);
+        }
+        rest = &rest[start..];
+        let end = rest
+            .find("/>")
+            .map(|at| at + 2)
+            .or_else(|| rest.find('>').map(|at| at + 1))
+            .unwrap_or(rest.len());
+        let tag = &rest[..end];
+        let attrs = attributes(tag);
+        if tag.ends_with("/>") {
+            let d_val = attrs.iter().find(|(k, _)| *k == "d").map(|(_, v)| *v);
+            let fill_val = attrs.iter().find(|(k, _)| *k == "fill").map(|(_, v)| *v);
+            if let (Some(d_val), Some(fill_val)) = (d_val, fill_val) {
+                let extra = attrs
+                    .iter()
+                    .filter(|(k, _)| *k != "d" && *k != "fill")
+                    .map(|(k, v)| format!("{k}=\"{v}\""))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let key = (fill_val.to_string(), extra);
+                if pending_key.as_ref() == Some(&key) {
+                    if !pending_d.is_empty() && !d_val.is_empty() {
+                        pending_d.push(' ');
+                    }
+                    pending_d.push_str(d_val);
+                } else {
+                    flush(&mut out, &mut pending_key, &mut pending_d);
+                    pending_key = Some(key);
+                    pending_d.push_str(d_val);
+                }
+                rest = &rest[end..];
+                continue;
+            }
+        }
+        flush(&mut out, &mut pending_key, &mut pending_d);
+        out.push_str(tag);
+        rest = &rest[end..];
+    }
+    flush(&mut out, &mut pending_key, &mut pending_d);
+    out.push_str(rest);
+    out
+}
+
+/// Automatically merge the perceptually closest color layers and compact
+/// redundant SVG elements (gradient stops, solid gradients, duplicate masks,
+/// and adjacent paths). Returns `(compacted_svg, before_count, after_count)`.
+pub fn auto_simplify_colors(svg: &str) -> (String, usize, usize) {
+    let colors = crate::edit::unique_fills(svg);
+    let before = colors.len();
+    if before <= 2 {
+        let compacted = compact_adjacent_fills(svg);
+        return (compacted, before, before);
+    }
+    let target = if before > 16 {
+        (before / 2).clamp(6, 12)
+    } else if before > 6 {
+        (before * 2 / 3).max(4)
+    } else {
+        (before - 1).max(2)
+    };
+    let mut clusters: Vec<([u8; 3], Vec<[u8; 3]>)> =
+        colors.into_iter().map(|c| (c, vec![c])).collect();
+    while clusters.len() > target {
+        let mut best_pair = (0usize, 1usize);
+        let mut best_dist = i64::MAX;
+        for (i, cluster_a) in clusters.iter().enumerate() {
+            let a = cluster_a.0;
+            for (j, cluster_b) in clusters.iter().enumerate().skip(i + 1) {
+                let b = cluster_b.0;
+                let dr = a[0] as i64 - b[0] as i64;
+                let dg = a[1] as i64 - b[1] as i64;
+                let db = a[2] as i64 - b[2] as i64;
+                let dist = 2 * dr * dr + 4 * dg * dg + 3 * db * db;
+                if dist < best_dist {
+                    best_dist = dist;
+                    best_pair = (i, j);
+                }
+            }
+        }
+        let (keep, drop_idx) = best_pair;
+        let removed = clusters.remove(drop_idx);
+        clusters[keep].1.extend(removed.1);
+    }
+    let mut remap: std::collections::HashMap<[u8; 3], [u8; 3]> = std::collections::HashMap::new();
+    for (rep, members) in clusters {
+        for member in members {
+            remap.insert(member, rep);
+        }
+    }
+    let mapped = map_path_fills(svg, |c| Some(*remap.get(&c).unwrap_or(&c)));
+    let compacted = compact_adjacent_fills(&mapped);
+    let after = crate::edit::unique_fills(&compacted).len();
+    (compacted, before, after)
 }
 
 /// Every `<path>` `d` attribute in document order, regardless of fill.
@@ -2024,5 +2475,63 @@ mod tests {
         assert_eq!(parse_color("rgb()"), None);
         assert_eq!(parse_color("rgb(1,2,3,4,5)"), Some([1, 2, 3]));
         assert_eq!(parse_color("rgba(300, -20, 128)"), Some([255, 0, 128]));
+    }
+
+    #[test]
+    fn map_path_fills_updates_and_removes_gradient_stops_and_rects() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"><stop offset="0%" stop-color="#ff0000"/><stop offset="100%" stop-color="#00ff00"/></linearGradient></defs><rect width="10" height="10" fill="url(#g)"/><rect width="5" height="5" fill="#0000ff"/><path d="M0 0h1Z" fill="#ff0000"/></svg>"##;
+        let removed = map_path_fills(svg, |c| if c == [255, 0, 0] { None } else { Some(c) });
+        assert!(!removed.contains("#ff0000"));
+        assert!(removed.contains("stop-color=\"#00ff00\""));
+        assert!(removed.contains("fill=\"url(#g)\""));
+        assert!(removed.contains("fill=\"#0000ff\""));
+
+        let merged = map_path_fills(svg, |c| {
+            if c == [0, 0, 255] {
+                Some([0, 255, 0])
+            } else {
+                Some(c)
+            }
+        });
+        assert!(!merged.contains("#0000ff"));
+        assert!(merged.contains("fill=\"#00ff00\""));
+    }
+
+    #[test]
+    fn compact_adjacent_fills_shrinks_merged_mesh_gradients() {
+        let mesh = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><defs><linearGradient id="row-0" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#aa0000"/><stop offset="0.33" stop-color="#aa0000"/><stop offset="0.67" stop-color="#aa0000"/><stop offset="1" stop-color="#aa0000"/></linearGradient><linearGradient id="row-1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#aa0000"/><stop offset="0.33" stop-color="#aa0000"/><stop offset="0.67" stop-color="#aa0000"/><stop offset="1" stop-color="#aa0000"/></linearGradient><linearGradient id="fade-1" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="100"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset="1" stop-color="#ffffff" stop-opacity="1"/></linearGradient><mask id="mask-1"><rect width="100" height="100" fill="url(#fade-1)"/></mask></defs><rect width="100" height="100" fill="url(#row-0)"/><rect y="0" width="100" height="100" fill="url(#row-1)" mask="url(#mask-1)"/></svg>"##;
+        let compacted = compact_adjacent_fills(mesh);
+        assert!(compacted.len() < mesh.len() / 3);
+        assert!(!compacted.contains("<defs>"));
+        assert!(!compacted.contains("linearGradient"));
+        assert!(!compacted.contains("mask-1"));
+        assert!(compacted.contains(r##"fill="#aa0000""##));
+        assert_eq!(compacted.matches("<rect").count(), 1);
+    }
+
+    #[test]
+    fn compact_adjacent_fills_collapses_redundant_gradient_stops_and_preserves_fade_masks() {
+        let mesh = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs><linearGradient id="row-0" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#112233"/><stop offset="0.25" stop-color="#112233"/><stop offset="0.5" stop-color="#112233"/><stop offset="0.75" stop-color="#112233"/><stop offset="1" stop-color="#445566"/></linearGradient><linearGradient id="fade-1"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset="1" stop-color="#ffffff" stop-opacity="1"/></linearGradient><mask id="mask-1"><rect width="100" height="100" fill="url(#fade-1)"/></mask></defs><rect width="100" height="100" fill="url(#row-0)"/><rect width="100" height="100" fill="#445566" mask="url(#mask-1)"/></svg>"##;
+        // Deleting #ffffff should NOT touch fade-1's mask stops.
+        let after_white_del =
+            map_path_fills(mesh, |c| if c == [255, 255, 255] { None } else { Some(c) });
+        assert!(after_white_del.contains("fade-1"));
+        assert_eq!(after_white_del.matches("stop-opacity").count(), 2);
+
+        let compacted = compact_adjacent_fills(&after_white_del);
+        // 4 identical #112233 stops collapse to 2 (0 and 0.75) + 1 (#445566) = 3 stops in row-0 (+ 2 in fade-1).
+        assert_eq!(compacted.matches("<stop").count(), 5);
+        assert!(compacted.len() < mesh.len());
+    }
+
+    #[test]
+    fn auto_simplify_colors_merges_closest_shades_and_shrinks_svg() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#aa0000"/><stop offset="0.2" stop-color="#ac0202"/><stop offset="0.4" stop-color="#ae0404"/><stop offset="0.6" stop-color="#0000aa"/><stop offset="0.8" stop-color="#0202ac"/><stop offset="1" stop-color="#0404ae"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/></svg>"##;
+        let (simplified, before, after) = auto_simplify_colors(svg);
+        assert_eq!(before, 6);
+        assert_eq!(after, 5);
+        let (simplified2, _, after2) = auto_simplify_colors(&simplified);
+        assert_eq!(after2, 4);
+        assert!(simplified2.len() <= svg.len());
     }
 }
