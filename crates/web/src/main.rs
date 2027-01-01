@@ -1122,11 +1122,6 @@ fn App() -> impl IntoView {
         history_swipe_cancel_listener.remove();
     });
     let mobile_panel = RwSignal::new("source".to_string());
-    let general_options_open = web_sys::Window::inner_width(&window())
-        .ok()
-        .and_then(|value| value.as_f64())
-        .map(|width| width > 720.0)
-        .unwrap_or(true);
     let theme = RwSignal::new(
         saved_cfg
             .as_ref()
@@ -2354,12 +2349,12 @@ fn App() -> impl IntoView {
                         </label>
                         <button id="editInput" class="btn edit-head-btn source-box-action source-edit-btn" type="button" aria-label="Edit source image" title="Edit source image" disabled=move || selected_file.get().is_none() || tracing.get()
                             on:click=move |_| editor_open.set(true)>
-                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25Zm17.71-10.21a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83Z"/></svg>
                         </button>
                         <button id="sourceRandom" class="btn source-box-action source-random-btn" type="button" aria-label="Load random sample" title="Load random sample"
                             disabled=move || sample_loading.get()
                             on:click=move |_| { selected_sample_id.set(String::new()); random_sample_in_box(); }>
-                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M4.93 19A8 8 0 0 0 18.36 16M4 17v-5h5"/><path d="M19.07 5A8 8 0 0 0 5.64 8"/></svg>
+                            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M20 12a8 8 0 1 1-2.34-5.66L20 7"/></svg>
                         </button>
                     </div>
                     {move || source_menu_open.get().then(|| view! {
@@ -2426,7 +2421,7 @@ fn App() -> impl IntoView {
                             </svg>
                         </button>
                     </div>
-                    <details class="advanced general-settings" name="source-options-accordion" open=general_options_open>
+                    <details class="advanced general-settings" name="source-options-accordion">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m19.4 15 .1.1a1.8 1.8 0 1 1-2.5 2.5l-.1-.1a1.8 1.8 0 0 0-3.1 1.3v.2a1.8 1.8 0 1 1-3.6 0v-.2a1.8 1.8 0 0 0-3.1-1.3l-.1.1a1.8 1.8 0 1 1-2.5-2.5l.1-.1a1.8 1.8 0 0 0-1.3-3.1h-.2a1.8 1.8 0 1 1 0-3.6h.2a1.8 1.8 0 0 0 1.3-3.1l-.1-.1a1.8 1.8 0 1 1 2.5-2.5l.1.1a1.8 1.8 0 0 0 3.1-1.3v-.2a1.8 1.8 0 1 1 3.6 0v.2a1.8 1.8 0 0 0 3.1 1.3l.1-.1a1.8 1.8 0 1 1 2.5 2.5l-.1.1a1.8 1.8 0 0 0 1.3 3.1h.2a1.8 1.8 0 1 1 0 3.6h-.2a1.8 1.8 0 0 0-1.3 3.1Z"/></svg>"General"</span></summary>
                         <div class="controls">
                             <div class="control">
