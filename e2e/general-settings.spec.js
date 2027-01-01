@@ -56,7 +56,7 @@ test("mobile workspace uses the panel tabs and keeps Edit inside the source prev
   const sourceRandom = page.getByRole("button", { name: "Load random sample" });
   await expect(sourceRandom).toBeVisible();
   await expect(sourceRandom).toHaveCSS("width", "34px");
-  await expect(sourceRandom.locator("svg")).toHaveAttribute("width", "16");
+  await expect(sourceRandom).toContainText("🎲");
   await expect(page.locator("details.general-settings")).not.toHaveAttribute("open");
   await expect(page.locator("details.general-settings > summary")).toHaveText("General Settings");
   await expect(page.locator("details.general-settings > summary .summary-title")).toHaveCSS("font-weight", "500");

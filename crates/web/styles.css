@@ -1635,6 +1635,12 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #a8a29e; backgroun
   display: block;
 }
 
+.source-box-emoji {
+  font-size: 16px;
+  line-height: 1;
+  display: block;
+}
+
 .source-box-actions .source-box-action:hover:not(:disabled) {
   border-color: #fbbf2480;
   background: #232a44;

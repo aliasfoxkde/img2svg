@@ -2512,7 +2512,7 @@ fn App() -> impl IntoView {
                             <button id="sourceRandom" class="btn source-box-action source-random-btn" type="button" aria-label="Load random sample" title="Load random sample"
                                 disabled=move || sample_loading.get()
                                 on:click=move |_| { selected_sample_id.set(String::new()); random_sample_in_box(); }>
-                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M20 12a8 8 0 1 1-2.34-5.66L20 7"/></svg>
+                                <span class="source-box-emoji" aria-hidden="true">"🎲"</span>
                             </button>
                         </div>
                     </div>

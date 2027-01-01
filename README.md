@@ -14,7 +14,9 @@ Documentation lives in the [Wiki](https://github.com/aliasfoxkde/img2svg/wiki) (
 - Color-layer count is capped to the source image's detected palette (up to 256 colors), with trace resolution, smoothing, cleanup, palette mode (balanced or vivid), and edge-background removal.
 - Optional checkerboard recovery targets enclosed gray grid cells baked into opaque images; Histogram, RGB K-means, and experimental OKLab quantizers are available.
 - Line polish (connect lines, line thickness) and post-processing (speck removal, coordinate precision, brightness, contrast, saturation, hue).
-- Color-layer editor: recolor, hide, merge, or delete each traced color.
+- Color-layer editor: compact square-swatch grid supporting live recolor, drag-and-drop color merging (mouse and touch), hide, delete (including gradient stops), and full reset.
+- Direct **SVG / SVGZ import** into Vector Preview via button or drag-and-drop to tweak colors, post-processing, and re-export existing vectors.
+- Responsive desktop and mobile workspace with pill panel tabs, single-row mobile export controls, horizontal/vertical preview resize buttons, and swipe-to-open History.
 - Automatic per-image settings, presets, before/after comparison slider, zoom, and a hover detail lens.
 - Real SVG gradients for smooth ramps.
 - History of recent traces, stored in the browser.
@@ -24,7 +26,7 @@ Documentation lives in the [Wiki](https://github.com/aliasfoxkde/img2svg/wiki) (
 - Copy complete SVG, CSS and standalone HTML, and create local FireCraft direct-link QR codes.
 - Share the current edited SVG through a lossless FireCraft URL or the browser's native share sheet.
 - Show the generated SVG's UTF-8 file size before export.
-- Import PNG, JPG, WEBP, GIF, AVIF, BMP, TIFF, SVG, and JPEG XL (on demand).
+- Import PNG, JPG, WEBP, GIF, AVIF, BMP, TIFF, SVG, SVGZ, and JPEG XL (on demand).
 
 ## Repository layout
 
@@ -34,7 +36,7 @@ Documentation lives in the [Wiki](https://github.com/aliasfoxkde/img2svg/wiki) (
 | `crates/web` | The Leptos CSR app (the deployed demo). |
 | `crates/server` | Axum HTTP API around the engine. |
 | `crates/cli` | Native `img2svg` command-line converter. |
-| `crates/mcp` | MCP stdio server with a `convert_image` tool. |
+| `crates/mcp` | MCP stdio server with `convert_image` and `edit_svg` tools. |
 | `crates/jxl-decode` | JPEG XL decoder built as a separate on-demand wasm module. |
 | `site/`, `server.mjs`, `engine/` | The legacy Node dashboard and static JS app, kept for Sharp comparison and the opt-in wasm-vips engine. |
 | `samples/` | Sample artwork and recommended settings (`manifest.json`). |

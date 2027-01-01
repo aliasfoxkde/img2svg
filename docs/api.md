@@ -19,6 +19,7 @@ The server binds to `127.0.0.1:3000` by default. Set `HOST=0.0.0.0` to expose it
 | POST | `/api/v1/vectorize` | Multipart image upload; returns a `jobId`. |
 | GET | `/api/v1/vectorize?job=ID&preview=svg` | Get the job SVG. `preview=1` returns a PNG preview. With no preview option, returns ZIP. |
 | POST | `/api/v1/convert` | Export a completed job in another format. JSON: `{"jobId":"…","format":"pdf"}`. |
+| POST | `/api/v1/edit-svg` | Import an SVG or base64-encoded SVGZ, remove/merge color layers (paths, gradient stops, rects), and return edited JSON or export in any format. |
 | GET | `/api/samples` | Sample manifest. |
 | GET | `/api/sample` | Pick a sample. |
 | GET | `/api/samples/{id}/image` | Fetch the sample image. |
@@ -33,13 +34,20 @@ Errors use JSON `{ "error": "message", "detail": "message" }` with an HTTP statu
 cargo install --path crates/cli
 img2svg --input input.png --output output.svg
 img2svg -i input.png -o output.pdf --format pdf --settings settings.json
+img2svg -i artwork.svgz -o tweaked.svg --remove-color #ff0000 --merge-color #0000ff=#00ff00
+img2svg -i artwork.svg --list-colors
 ```
 
-`--format` is optional and defaults to the output file extension (or SVG when there is no extension). `--settings` reads a JSON object using the same field names and defaults as the Rust `Settings` type. To select the experimental tracer, include `{"tracer":"layered_color","gradient_mode":"auto"}` in that file. `--help` lists supported formats.
+`--format` is optional and defaults to the output file extension (or SVG when there is no extension). `--settings` reads a JSON object using the same field names and defaults as the Rust `Settings` type. Passing an `.svg` or `.svgz` file to `--input` imports it directly for color removal (`--remove-color`), color merging (`--merge-color #FROM=#TO`), color listing (`--list-colors`), and re-exporting (`--scale` for raster outputs). `--version` prints the installed version and `--help` lists supported formats.
 
 ## MCP server
 
-Build `img2svg-mcp` and configure it as a local stdio MCP server in the MCP client. It exposes one tool, `convert_image`, accepting a standard base64 string in `image_base64` and an optional `settings` object. The result is SVG text. The 10 MB input and 40 megapixel limits also apply. The server reads only image data passed in the tool call and does not access filesystem paths. The settings object accepts `{"tracer":"layered_color","gradient_mode":"auto"}` to use the experimental region-first tracer.
+Build `img2svg-mcp` and configure it as a local stdio MCP server in the MCP client. It exposes two tools:
+
+- `convert_image`: accepts a standard base64 string in `image_base64` and an optional `settings` object (10 MB / 40 MP limits). Returns SVG text.
+- `edit_svg`: accepts `svg` (raw XML) or `svgz_base64` (base64-encoded gzip SVGZ), optional `remove_colors` (`["#rrggbb"]`), optional `merge_colors` (`[["#from","#to"]]`), and optional `format` (defaults to `svg`). Returns edited SVG/text or base64 for binary formats.
+
+The server reads only data passed in the tool call and does not access filesystem paths.
 
 Example client command:
 

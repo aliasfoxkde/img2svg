@@ -1304,6 +1304,7 @@ name = "img2svg-server"
 version = "1.0.0"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "img2svg-core",
  "mime_guess",
  "serde",
