@@ -128,6 +128,7 @@ test("Color layers render as a grid of color squares and merge via drag and drop
 test("Vector Preview imports SVG and SVGZ files via picker and drag-and-drop", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
+  await expect(page.locator("#trace")).toBeEnabled({ timeout: 30_000 });
 
   const sampleSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><path d="M0 0h20v40H0Z" fill="#ff3366"/><path d="M20 0h20v40H20Z" fill="#3366ff"/></svg>`;
   const svgzBuffer = gzipSync(Buffer.from(sampleSvg, "utf8"));
@@ -137,6 +138,7 @@ test("Vector Preview imports SVG and SVGZ files via picker and drag-and-drop", a
     mimeType: "application/gzip",
     buffer: svgzBuffer,
   });
+  await expect(page.getByRole("status")).toContainText("Imported custom-vector.svgz", { timeout: 10_000 });
   await expect(page.locator("#downloads")).toBeVisible({ timeout: 10_000 });
   await expect(page.locator("#importSvg")).toBeVisible();
   await expect(page.locator("details.color-layers-section > summary")).toContainText("Color layers (2)");
@@ -220,19 +222,20 @@ test("Layered Color traces a gradient as an SVG gradient fill", async ({ page })
 });
 
 test("Color layers slider reduces gradient colors, Auto Simplify & merging shrink SVG size, and signed sliders accept negatives", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  await expect(page.locator("#downloads")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("#trace")).toBeEnabled({ timeout: 30_000 });
 
   // Open sample gallery and load Silky gradient 2 (mesh gradient with non-zero sample gradient_stops).
-  await page.locator(".sample-picker summary").click();
+  await page.locator("summary", { hasText: "Browse all samples" }).click();
   await page.locator(".sample-card", { hasText: "Silky gradient 2" }).click();
-  await expect(page.locator("#status")).toContainText(/complete|Detected/i, { timeout: 30_000 });
+  await expect(page.locator("#trace")).toBeEnabled({ timeout: 30_000 });
   await page.locator("#trace").click();
-  await expect(page.locator("#status")).toContainText(/complete/i, { timeout: 30_000 });
+  await expect(page.locator("#downloads")).toBeVisible({ timeout: 30_000 });
 
   // Open Color layers panel and verify Auto Simplify reduces colors and shrinks SVG size.
-  await page.locator(".layers-panel > summary").click();
-  const layerItems = page.locator(".layer-tile");
+  await page.locator("details.color-layers-section > summary").click();
+  const layerItems = page.locator(".layer-grid .layer-tile");
   await expect(layerItems.first()).toBeVisible({ timeout: 15_000 });
   const initialCount = await layerItems.count();
   expect(initialCount).toBeGreaterThan(10);
@@ -256,8 +259,7 @@ test("Color layers slider reduces gradient colors, Auto Simplify & merging shrin
   });
   await expect(page.locator("#colorsValue")).toHaveText("4");
   await page.locator("#trace").click();
-  await expect(page.locator("#status")).toContainText(/complete/i, { timeout: 30_000 });
-  await expect.poll(() => layerItems.count(), { timeout: 15_000 }).toBeLessThanOrEqual(4);
+  await expect.poll(() => layerItems.count(), { timeout: 30_000 }).toBeLessThanOrEqual(4);
 
   // Export before merging, then drag-merge all layers down to 1 color and verify SVG size & elements shrink.
   const dlBeforePromise = page.waitForEvent("download");
@@ -268,12 +270,7 @@ test("Color layers slider reduces gradient colors, Auto Simplify & merging shrin
   while (remaining > 1) {
     const src = layerItems.nth(0).locator(".layer-swatch");
     const dst = layerItems.nth(1).locator(".layer-swatch");
-    const sb = await src.boundingBox();
-    const db = await dst.boundingBox();
-    await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(db.x + db.width / 2, db.y + db.height / 2, { steps: 6 });
-    await page.mouse.up();
+    await src.dragTo(dst, { steps: 6 });
     await expect.poll(() => layerItems.count(), { timeout: 5_000 }).toBe(remaining - 1);
     remaining -= 1;
   }

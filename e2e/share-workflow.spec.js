@@ -544,6 +544,10 @@ test("mobile panels switch after tracing and controls stay on compact single row
 test("installed PWA launch files enter the local source pipeline", async ({ page }, testInfo) => {
   const appOrigin = new URL(testInfo.project.use.baseURL).origin;
   const externalRequests = [];
+  let appDocumentNavigations = 0;
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame() && frame.url().startsWith(appOrigin)) appDocumentNavigations += 1;
+  });
   page.on("request", (request) => {
     if (new URL(request.url()).origin !== appOrigin) externalRequests.push(request.url());
   });
@@ -562,6 +566,8 @@ test("installed PWA launch files enter the local source pipeline", async ({ page
   });
   await page.goto("/");
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await page.waitForLoadState("networkidle");
+  expect(appDocumentNavigations).toBe(1);
   const workerState = await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.ready;
     return {

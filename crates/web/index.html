@@ -93,12 +93,12 @@ self.onmessage = async (event) => {
   </script>
   <script>
     if ("serviceWorker" in navigator && location.protocol !== "file:") {
-      let reloadOnControllerChange = true;
-      navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (!reloadOnControllerChange) return;
-        reloadOnControllerChange = false;
-        window.location.reload();
-      }, { once: true });
+      const hadController = navigator.serviceWorker.controller !== null;
+      if (hadController) {
+        navigator.serviceWorker.addEventListener("controllerchange", () => {
+          window.location.reload();
+        }, { once: true });
+      }
       navigator.serviceWorker.register("./sw.js", { scope: "./" })
         .then((registration) => navigator.onLine ? registration.update() : undefined)
         .catch(() => {});
