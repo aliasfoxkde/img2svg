@@ -1780,6 +1780,27 @@ html:not(.dark) select.btn option {
   background-color: #0e111d;
   border: 1px solid #ffffff1c;
   border-radius: 14px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+
+.result.over {
+  border-color: #f59e0b;
+  box-shadow: inset 0 0 0 2px #f59e0b66;
+  background-color: #f59e0b10;
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.empty-import-btn {
+  font-size: 12px;
+  padding: 6px 12px;
+  border-radius: 999px;
 }
 
 .result.layout-horizontal {
@@ -3062,27 +3083,29 @@ html:not(.dark) .source-context-menu button:focus-visible:not(:disabled) {
   .downloads > .export-row {
     flex-wrap: nowrap;
     justify-content: center;
-    gap: 6px;
+    gap: 5px;
   }
   .downloads > .export-row > .btn,
   .downloads > .export-row .share-trigger {
     min-height: 36px;
-    padding: 6px 11px;
-    font-size: 12px;
+    padding: 6px 9px;
+    font-size: 11.5px;
     white-space: nowrap;
   }
   .downloads > .export-row .preview-icon-btn,
-  .downloads > .export-row .download-icon-btn {
-    width: 38px;
-    min-width: 38px;
+  .downloads > .export-row .download-icon-btn,
+  .downloads > .export-row .import-icon-btn {
+    width: 35px;
+    min-width: 35px;
     padding: 0;
     gap: 0;
     justify-content: center;
   }
   .downloads > .export-row .preview-icon-btn .btn-icon,
-  .downloads > .export-row .download-icon-btn .btn-icon {
-    width: 16px;
-    height: 16px;
+  .downloads > .export-row .download-icon-btn .btn-icon,
+  .downloads > .export-row .import-icon-btn .btn-icon {
+    width: 15px;
+    height: 15px;
     margin: 0;
   }
   .sample-library {

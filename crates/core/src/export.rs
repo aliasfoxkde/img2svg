@@ -1,9 +1,12 @@
 use crate::error::{Error, Result};
 use crate::raster;
 use crate::svg::{collect_paths, dimensions, format_number, parse_path, Segment};
+use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use flate2::Compression;
-use std::io::Write;
+use std::io::{Read, Write};
+
+const MAX_IMPORTED_SVG_BYTES: usize = 32 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExportFormat {
@@ -150,6 +153,40 @@ fn write_svgz(svg: &str) -> Result<Vec<u8>> {
     let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
     encoder.write_all(svg.as_bytes())?;
     Ok(encoder.finish()?)
+}
+
+/// Decodes a plain `.svg` or gzip-compressed `.svgz` payload into an SVG document string.
+pub fn decode_svg_or_svgz(bytes: &[u8]) -> Result<String> {
+    if bytes.is_empty() {
+        return Err(Error::Decode("empty SVG/SVGZ file".into()));
+    }
+    let raw = if bytes.len() >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b {
+        let mut decoder = GzDecoder::new(bytes).take((MAX_IMPORTED_SVG_BYTES + 1) as u64);
+        let mut out = Vec::new();
+        decoder
+            .read_to_end(&mut out)
+            .map_err(|err| Error::Decode(format!("invalid SVGZ gzip stream: {err}")))?;
+        if out.len() > MAX_IMPORTED_SVG_BYTES {
+            return Err(Error::Decode(
+                "decompressed SVGZ exceeds 32 MiB limit".into(),
+            ));
+        }
+        out
+    } else {
+        if bytes.len() > MAX_IMPORTED_SVG_BYTES {
+            return Err(Error::Decode("SVG exceeds 32 MiB limit".into()));
+        }
+        bytes.to_vec()
+    };
+    let text = String::from_utf8(raw)
+        .map_err(|_| Error::Decode("SVG content is not valid UTF-8".into()))?;
+    let trimmed = text.trim_start_matches('\u{feff}').trim();
+    if !trimmed.to_ascii_lowercase().contains("<svg") {
+        return Err(Error::Decode(
+            "file does not contain an <svg> document".into(),
+        ));
+    }
+    Ok(text)
 }
 
 fn strip_hidden_paths(svg: &str) -> String {
@@ -712,6 +749,19 @@ mod tests {
     fn svgz_is_gzip() {
         let bytes = export(SVG, ExportFormat::Svgz, 1).unwrap();
         assert_eq!(&bytes[..2], &[0x1f, 0x8b]);
+    }
+
+    #[test]
+    fn decode_svg_and_svgz_round_trip() {
+        let plain = decode_svg_or_svgz(SVG.as_bytes()).unwrap();
+        assert_eq!(plain, SVG);
+
+        let svgz = export(SVG, ExportFormat::Svgz, 1).unwrap();
+        let decoded = decode_svg_or_svgz(&svgz).unwrap();
+        assert_eq!(decoded, SVG);
+
+        assert!(decode_svg_or_svgz(b"not an svg").is_err());
+        assert!(decode_svg_or_svgz(b"").is_err());
     }
 
     #[test]

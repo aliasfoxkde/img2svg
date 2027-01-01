@@ -1681,6 +1681,72 @@ fn App() -> impl IntoView {
         status.set((format!("Loaded {} from device history.", item.name), false));
     };
 
+    let preview_over = RwSignal::new(false);
+    let import_vector_file = move |file: web_sys::File| {
+        let file_name = file.name();
+        let display_name = file_name.clone();
+        spawn_local(async move {
+            let Ok(buffer) = JsFuture::from(file.array_buffer()).await else {
+                status.set((
+                    "Could not read the selected SVG/SVGZ file.".to_string(),
+                    true,
+                ));
+                return;
+            };
+            let bytes = js_sys::Uint8Array::new(&buffer).to_vec();
+            let svg = match img2svg_core::export::decode_svg_or_svgz(&bytes) {
+                Ok(svg) => svg,
+                Err(err) => {
+                    status.set((format!("Could not import {display_name}: {err}"), true));
+                    return;
+                }
+            };
+            let stem = display_name
+                .strip_suffix(".svgz")
+                .or_else(|| display_name.strip_suffix(".SVGZ"))
+                .or_else(|| display_name.strip_suffix(".svg"))
+                .or_else(|| display_name.strip_suffix(".SVG"))
+                .unwrap_or(&display_name)
+                .to_string();
+            if !stem.is_empty() {
+                source_name.set(stem);
+            }
+            if let Ok(blob) = blob_from_bytes(svg.as_bytes(), "image/svg+xml") {
+                if let Ok(url) = web_sys::Url::create_object_url_with_blob(&blob) {
+                    if let Some(old) = original_url.get_untracked() {
+                        let _ = web_sys::Url::revoke_object_url(&old);
+                    }
+                    original_url.set(Some(url));
+                }
+            }
+            base_svg.set(Some(svg.clone()));
+            layers.set(
+                unique_fills(&svg)
+                    .into_iter()
+                    .map(|color| LayerEdit {
+                        original: color,
+                        color,
+                        visible: true,
+                    })
+                    .collect(),
+            );
+            brightness.set(100);
+            contrast.set(100);
+            saturation.set(100);
+            hue.set(0);
+            zoom.set("1".to_string());
+            pan_offset.set((0.0, 0.0));
+            pan_mode.set(false);
+            downloads_visible.set(true);
+            mobile_panel.set("preview".to_string());
+            refresh_edits();
+            status.set((
+                format!("Imported {display_name} into Vector Preview. Edit colors, post-processing, or export."),
+                false,
+            ));
+        });
+    };
+
     let clear_history = move || {
         if let Some(storage) = local_storage() {
             let _ = web_sys::Storage::remove_item(&storage, HISTORY_KEY);
@@ -2858,8 +2924,39 @@ fn App() -> impl IntoView {
                         </div>
                     </div>
                     <div class="preview-shell" node_ref=preview_shell_ref>
-                    <div id="result" class="result">
-                        <div id="empty" class="empty" class:hidden=move || preview_url.get().is_some()>"Your vector preview will appear here"</div>
+                    <input id="importSvgFile" class="hidden" type="file" accept=".svg,.svgz,image/svg+xml,application/gzip"
+                        on:change=move |event| {
+                            if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                if let Some(file) = input.files().and_then(|list| list.get(0)) {
+                                    import_vector_file(file);
+                                }
+                            }
+                        }/>
+                    <div id="result" class="result" class:over=move || preview_over.get()
+                        on:dragover=move |event: web_sys::DragEvent| {
+                            web_sys::Event::prevent_default(&event);
+                            preview_over.set(true);
+                        }
+                        on:dragleave=move |_| {
+                            preview_over.set(false);
+                        }
+                        on:drop=move |event: web_sys::DragEvent| {
+                            web_sys::Event::prevent_default(&event);
+                            preview_over.set(false);
+                            if let Some(file) = event.data_transfer().and_then(|dt| dt.files()).and_then(|list| list.get(0)) {
+                                import_vector_file(file);
+                            }
+                        }>
+                        <div id="empty" class="empty" class:hidden=move || preview_url.get().is_some()>
+                            <span>"Your vector preview will appear here"</span>
+                            <button class="preset empty-import-btn" type="button"
+                                on:click=move |_| {
+                                    if let Some(input) = document().get_element_by_id("importSvgFile").and_then(|el| el.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                        input.set_value("");
+                                        input.click();
+                                    }
+                                }>"Import SVG / SVGZ"</button>
+                        </div>
                         <div id="compare" class="compare" style:--zoom=move || zoom.get()
                             style:--pan-x=move || format!("{}px", pan_offset.get().0)
                             style:--pan-y=move || format!("{}px", pan_offset.get().1)
@@ -2944,6 +3041,16 @@ fn App() -> impl IntoView {
                             <button id="downloadSvg" class="btn primary download-icon-btn" type="button" aria-label="Download" title="Download" on:click=move |_| download("svg")>
                                 <svg class="btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
                                 <span class="desktop-action-label">"Download"</span>
+                            </button>
+                            <button id="importSvg" class="btn import-icon-btn" type="button" aria-label="Import SVG or SVGZ" title="Import SVG or SVGZ"
+                                on:click=move |_| {
+                                    if let Some(input) = document().get_element_by_id("importSvgFile").and_then(|el| el.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                        input.set_value("");
+                                        input.click();
+                                    }
+                                }>
+                                <svg class="btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m0 0-4 4m4-4 4 4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                                <span class="desktop-action-label">"Import"</span>
                             </button>
                             <button class="btn" on:click=move |_| download("svgz")>"SVGZ"</button>
                             <button class="btn" on:click=move |_| download("zip")>"ZIP"</button>

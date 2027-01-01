@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { gzipSync } from "node:zlib";
 
 test("General settings starts collapsed and remains exclusive with other options", async ({ page }) => {
   await page.goto("/");
@@ -72,11 +73,14 @@ test("mobile workspace uses the panel tabs and keeps Edit inside the source prev
   await expect(page.locator("#downloads")).toBeVisible({ timeout: 45_000 });
   const previewBtn = page.locator("#previewSvg");
   const downloadBtn = page.locator("#downloadSvg");
+  const importBtn = page.locator("#importSvg");
   const shareBtn = page.locator("#shareTrigger");
   await expect(previewBtn).toBeVisible();
   await expect(downloadBtn).toBeVisible();
+  await expect(importBtn).toBeVisible();
   await expect(previewBtn.locator(".desktop-action-label")).toBeHidden();
   await expect(downloadBtn.locator(".desktop-action-label")).toBeHidden();
+  await expect(importBtn.locator(".desktop-action-label")).toBeHidden();
   const previewBox = await previewBtn.boundingBox();
   const shareBox = await shareBtn.boundingBox();
   expect(previewBox).not.toBeNull();
@@ -112,6 +116,34 @@ test("Color layers render as a grid of color squares and merge via drag and drop
 
   await tiles.nth(0).dragTo(tiles.nth(1), { steps: 6 });
   await expect(tiles).toHaveCount(initialCount - 1);
+});
+
+test("Vector Preview imports SVG and SVGZ files via picker and drag-and-drop", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+
+  const sampleSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><path d="M0 0h20v40H0Z" fill="#ff3366"/><path d="M20 0h20v40H20Z" fill="#3366ff"/></svg>`;
+  const svgzBuffer = gzipSync(Buffer.from(sampleSvg, "utf8"));
+
+  await page.locator("#importSvgFile").setInputFiles({
+    name: "custom-vector.svgz",
+    mimeType: "application/gzip",
+    buffer: svgzBuffer,
+  });
+  await expect(page.locator("#downloads")).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator("#importSvg")).toBeVisible();
+  await expect(page.locator("details.color-layers-section > summary")).toContainText("Color layers (2)");
+  await expect(page.getByRole("status")).toContainText("Imported custom-vector.svgz");
+
+  const updatedSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><path d="M0 0h10v40H0Z" fill="#11aa44"/><path d="M10 0h10v40H10Z" fill="#eeaa00"/><path d="M20 0h20v40H20Z" fill="#2244cc"/></svg>`;
+  const dataTransfer = await page.evaluateHandle((svgContent) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([svgContent], "dropped-art.svg", { type: "image/svg+xml" }));
+    return dt;
+  }, updatedSvg);
+  await page.locator("#result").dispatchEvent("drop", { dataTransfer });
+  await expect(page.locator("details.color-layers-section > summary")).toContainText("Color layers (3)");
+  await expect(page.getByRole("status")).toContainText("Imported dropped-art.svg");
 });
 
 test("desktop header keeps its labels and each panel has an independent accordion", async ({ page }) => {

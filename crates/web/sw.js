@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "img2svg-rust-pwa-";
-const CACHE_NAME = `${CACHE_PREFIX}v5`;
+const CACHE_NAME = `${CACHE_PREFIX}v6`;
 const SHELL_FILES = [
   "./manifest.webmanifest",
   "./icon.svg",
