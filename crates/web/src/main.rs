@@ -872,31 +872,42 @@ fn App() -> impl IntoView {
     let release_versions = RwSignal::new(Vec::<ReleaseVersion>::new());
     let versions_signal = release_versions;
     spawn_local(async move {
-        let Ok(response) = JsFuture::from(window().fetch_with_str("./versions.json")).await else {
-            return;
-        };
-        let Ok(response) = response.dyn_into::<web_sys::Response>() else {
-            return;
-        };
-        let Ok(body) = response.text() else {
-            return;
-        };
-        let Ok(text) = JsFuture::from(body).await else {
-            return;
-        };
-        let Some(text) = text.as_string() else {
-            return;
-        };
-        if let Ok(manifest) = serde_json::from_str::<ReleaseManifest>(&text) {
-            let current_tag = format!("v{}", env!("CARGO_PKG_VERSION"));
-            versions_signal.set(
-                manifest
-                    .releases
-                    .into_iter()
-                    .filter(|release| release.tag != current_tag)
-                    .collect(),
-            );
+        let current_tag = format!("v{}", env!("CARGO_PKG_VERSION"));
+        let mut loaded: Option<Vec<ReleaseVersion>> = None;
+        if let Ok(response) = JsFuture::from(window().fetch_with_str("./versions.json")).await {
+            if let Ok(response) = response.dyn_into::<web_sys::Response>() {
+                if response.ok() {
+                    if let Ok(body) = response.text() {
+                        if let Ok(text) = JsFuture::from(body).await {
+                            if let Some(text) = text.as_string() {
+                                if let Ok(manifest) = serde_json::from_str::<ReleaseManifest>(&text)
+                                {
+                                    loaded = Some(manifest.releases);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
+        let releases = loaded.unwrap_or_else(|| {
+            [
+                "v0.8.2", "v0.8.1", "v0.8.0", "v0.7.0", "v0.6.0", "v0.5.1", "v0.5.0", "v0.4.0",
+                "v0.3.0", "v0.2.0", "v0.1.0",
+            ]
+            .into_iter()
+            .map(|tag| ReleaseVersion {
+                tag: tag.to_string(),
+                url: format!("https://aliasfoxkde.github.io/img2svg/releases/{tag}/"),
+            })
+            .collect()
+        });
+        versions_signal.set(
+            releases
+                .into_iter()
+                .filter(|release| release.tag != current_tag)
+                .collect(),
+        );
     });
     let saved_cfg = read_app_config().map(|mut config| {
         if config.version < 4 {
@@ -1075,11 +1086,26 @@ fn App() -> impl IntoView {
     let history_swipe_down_listener = leptos::leptos_dom::helpers::window_event_listener(
         leptos::ev::pointerdown,
         move |event: web_sys::PointerEvent| {
-            if pan_start.get_untracked().is_some() {
+            if pan_start.get_untracked().is_some()
+                || editor_open.get_untracked()
+                || preview_modal_open.get_untracked()
+            {
                 history_swipe_start.set(None);
                 return;
             }
             if event.pointer_type() != "touch" {
+                history_swipe_start.set(None);
+                return;
+            }
+            let ignored_target = web_sys::Event::target(&event)
+                .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+                .is_some_and(|el| {
+                    el.closest("input, select, textarea, .compare, .preset-row, .layer-grid")
+                        .ok()
+                        .flatten()
+                        .is_some()
+                });
+            if ignored_target {
                 history_swipe_start.set(None);
                 return;
             }
@@ -1088,10 +1114,34 @@ fn App() -> impl IntoView {
                 .and_then(|value| value.as_f64())
                 .unwrap_or(0.0);
             let x = event.client_x() as f64;
-            if width > 0.0 && width <= 720.0 && width - x <= 36.0 {
+            let open = history_open.get_untracked();
+            if width > 0.0 && width <= 720.0 && (open || x >= width * 0.5) {
                 history_swipe_start.set(Some((x, event.client_y() as f64)));
             } else {
                 history_swipe_start.set(None);
+            }
+        },
+    );
+    let history_swipe_move_listener = leptos::leptos_dom::helpers::window_event_listener(
+        leptos::ev::pointermove,
+        move |event: web_sys::PointerEvent| {
+            if event.pointer_type() != "touch" {
+                return;
+            }
+            if let Some((start_x, start_y)) = history_swipe_start.get_untracked() {
+                let dx = start_x - event.client_x() as f64;
+                let dy = (start_y - event.client_y() as f64).abs();
+                if dy > 72.0 && dy > dx.abs() {
+                    history_swipe_start.set(None);
+                    return;
+                }
+                if !history_open.get_untracked() && dx >= 56.0 && dx > dy * 1.5 {
+                    history_swipe_start.set(None);
+                    history_open.set(true);
+                } else if history_open.get_untracked() && -dx >= 56.0 && -dx > dy * 1.5 {
+                    history_swipe_start.set(None);
+                    history_open.set(false);
+                }
             }
         },
     );
@@ -1101,10 +1151,12 @@ fn App() -> impl IntoView {
             let start = history_swipe_start.get_untracked();
             history_swipe_start.set(None);
             if let Some((start_x, start_y)) = start {
-                let distance_x = start_x - event.client_x() as f64;
-                let distance_y = (start_y - event.client_y() as f64).abs();
-                if distance_x >= 72.0 && distance_y <= 84.0 && !history_open.get_untracked() {
+                let dx = start_x - event.client_x() as f64;
+                let dy = (start_y - event.client_y() as f64).abs();
+                if !history_open.get_untracked() && dx >= 56.0 && dx > dy * 1.5 {
                     history_open.set(true);
+                } else if history_open.get_untracked() && -dx >= 56.0 && -dx > dy * 1.5 {
+                    history_open.set(false);
                 }
             }
         },
@@ -1118,6 +1170,7 @@ fn App() -> impl IntoView {
         pan_end_listener.remove();
         pan_cancel_listener.remove();
         history_swipe_down_listener.remove();
+        history_swipe_move_listener.remove();
         history_swipe_up_listener.remove();
         history_swipe_cancel_listener.remove();
     });
@@ -1340,6 +1393,9 @@ fn App() -> impl IntoView {
     };
 
     let merge_layer = move |from: [u8; 3], into: [u8; 3]| {
+        if from == into {
+            return;
+        }
         if let Some(base) = base_svg.get_untracked() {
             let updated = img2svg_core::svg::map_path_fills(&base, |color| {
                 if color == from {
@@ -2305,6 +2361,11 @@ fn App() -> impl IntoView {
                                 <p class="card-sub">"Upload or choose an image"</p>
                             </div>
                         </div>
+                        <button id="editInput" class="btn edit-head-btn" type="button" disabled=move || selected_file.get().is_none() || tracing.get()
+                            on:click=move |_| editor_open.set(true)>
+                            <svg class="btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                            "Edit"
+                        </button>
                     </div>
                     <div class="source-drop-wrap">
                         <label id="drop" class="drop" class:over=move || over.get()
@@ -2347,15 +2408,22 @@ fn App() -> impl IntoView {
                             <input id="file" type="file" accept="image/*,.avif,.jxl,.webp,.gif,.tif,.tiff,.svg" on:change=on_file_change/>
                         </span>
                         </label>
-                        <button id="editInput" class="btn edit-head-btn source-box-action source-edit-btn" type="button" aria-label="Edit source image" title="Edit source image" disabled=move || selected_file.get().is_none() || tracing.get()
-                            on:click=move |_| editor_open.set(true)>
-                            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25Zm17.71-10.21a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83Z"/></svg>
-                        </button>
-                        <button id="sourceRandom" class="btn source-box-action source-random-btn" type="button" aria-label="Load random sample" title="Load random sample"
-                            disabled=move || sample_loading.get()
-                            on:click=move |_| { selected_sample_id.set(String::new()); random_sample_in_box(); }>
-                            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M20 12a8 8 0 1 1-2.34-5.66L20 7"/></svg>
-                        </button>
+                        <div class="source-box-actions">
+                            <button id="sourceTrace" class="btn primary source-box-action source-trace-btn" type="button" aria-label="Trace image" title="Trace image"
+                                disabled=move || selected_file.get().is_none() || tracing.get()
+                                on:click=move |_| trace()>
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M6 4l14 8-14 8V4Z"/></svg>
+                            </button>
+                            <button id="sourceEdit" class="btn source-box-action source-edit-btn" type="button" aria-label="Edit source image" title="Edit source image" disabled=move || selected_file.get().is_none() || tracing.get()
+                                on:click=move |_| editor_open.set(true)>
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                            </button>
+                            <button id="sourceRandom" class="btn source-box-action source-random-btn" type="button" aria-label="Load random sample" title="Load random sample"
+                                disabled=move || sample_loading.get()
+                                on:click=move |_| { selected_sample_id.set(String::new()); random_sample_in_box(); }>
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M20 12a8 8 0 1 1-2.34-5.66L20 7"/></svg>
+                            </button>
+                        </div>
                     </div>
                     {move || source_menu_open.get().then(|| view! {
                         <div class="source-context-backdrop" on:click=move |_| { source_menu_open.set(false); focus_source_drop(); }>
@@ -2422,7 +2490,7 @@ fn App() -> impl IntoView {
                         </button>
                     </div>
                     <details class="advanced general-settings" name="source-options-accordion">
-                        <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m19.4 15 .1.1a1.8 1.8 0 1 1-2.5 2.5l-.1-.1a1.8 1.8 0 0 0-3.1 1.3v.2a1.8 1.8 0 1 1-3.6 0v-.2a1.8 1.8 0 0 0-3.1-1.3l-.1.1a1.8 1.8 0 1 1-2.5-2.5l.1-.1a1.8 1.8 0 0 0-1.3-3.1h-.2a1.8 1.8 0 1 1 0-3.6h.2a1.8 1.8 0 0 0 1.3-3.1l-.1-.1a1.8 1.8 0 1 1 2.5-2.5l.1.1a1.8 1.8 0 0 0 3.1-1.3v-.2a1.8 1.8 0 1 1 3.6 0v.2a1.8 1.8 0 0 0 3.1 1.3l.1-.1a1.8 1.8 0 1 1 2.5 2.5l-.1.1a1.8 1.8 0 0 0 1.3 3.1h.2a1.8 1.8 0 1 1 0 3.6h-.2a1.8 1.8 0 0 0-1.3 3.1Z"/></svg>"General"</span></summary>
+                        <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m19.4 15 .1.1a1.8 1.8 0 1 1-2.5 2.5l-.1-.1a1.8 1.8 0 0 0-3.1 1.3v.2a1.8 1.8 0 1 1-3.6 0v-.2a1.8 1.8 0 0 0-3.1-1.3l-.1.1a1.8 1.8 0 1 1-2.5-2.5l.1-.1a1.8 1.8 0 0 0-1.3-3.1h-.2a1.8 1.8 0 1 1 0-3.6h.2a1.8 1.8 0 0 0 1.3-3.1l-.1-.1a1.8 1.8 0 1 1 2.5-2.5l.1.1a1.8 1.8 0 0 0 3.1-1.3v-.2a1.8 1.8 0 1 1 3.6 0v.2a1.8 1.8 0 0 0 3.1 1.3l.1-.1a1.8 1.8 0 1 1 2.5 2.5l-.1.1a1.8 1.8 0 0 0 1.3 3.1h.2a1.8 1.8 0 1 1 0 3.6h-.2a1.8 1.8 0 0 0-1.3 3.1Z"/></svg>"General Settings"</span></summary>
                         <div class="controls">
                             <div class="control">
                                 <label for="colors">"Color layers " <span id="colorsValue">{move || colors.get()}</span></label>
@@ -2689,65 +2757,104 @@ fn App() -> impl IntoView {
                             </div>
                         </div>
                         <div class="preview-toolbar" aria-label="Preview controls">
-                            <button class="toolbar-fit-btn" class:active=move || zoom.get() == "1" type="button" title="Fit preview"
-                                on:click=move |_| {
-                                    zoom.set("1".to_string());
-                                    pan_offset.set((0.0, 0.0));
-                                    pan_mode.set(false);
-                                }>"Fit"</button>
-                            <button class="icon-btn pan-toggle" class:active=move || pan_mode.get() type="button"
-                                title="Pan preview (zoom in, then drag)" aria-label="Pan preview" aria-pressed=move || pan_mode.get().to_string()
-                                disabled=move || zoom.get() == "1" || preview_url.get().is_none()
-                                on:click=move |_| pan_mode.update(|enabled| *enabled = !*enabled)>
-                                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12V5a2 2 0 0 1 4 0v6-2a2 2 0 0 1 4 0v2-1a2 2 0 0 1 4 0v5c0 4-2.5 7-7 7h-1c-2.2 0-3.8-1-5.2-2.7L3.7 15a2 2 0 0 1 3-2.6L8 14"/><path d="M12 11V9m4 2V9m4 3v-1"/></svg>
-                            </button>
-                            <button class="icon-btn" type="button" title="Zoom in" aria-label="Zoom in"
-                                on:click=move |_| {
-                                    let next = match zoom.get_untracked().as_str() {
-                                        "1" => ("1.5", 1.5),
-                                        "1.5" => ("2", 2.0),
-                                        "2" => ("3", 3.0),
-                                        "3" => ("4", 4.0),
-                                        "4" => ("5", 5.0),
-                                        _ => ("1", 1.0),
-                                    };
-                                    zoom.set(next.0.to_string());
-                                    if next.0 == "1" {
-                                        pan_offset.set((0.0, 0.0));
-                                        pan_mode.set(false);
-                                    }
-                                }>
-                                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <circle cx="11" cy="11" r="7"/>
-                                    <path d="m21 21-4.3-4.3M11 8v6M8 11h6"/>
-                                </svg>
-                            </button>
-                            <select class="toolbar-select" aria-label="Preview scale" prop:value=move || zoom.get()
-                                on:change=move |event| {
-                                    if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
-                                        let value = web_sys::HtmlSelectElement::value(&select);
-                                        zoom.set(value.clone());
-                                        if value == "1" {
-                                            pan_mode.set(false);
+                            {
+                                let preview_layout: RwSignal<&'static str> = RwSignal::new("fit");
+                                view! {
+                                    <button class="toolbar-fit-btn" class:active=move || zoom.get() == "1" && preview_layout.get() == "fit" type="button" title="Fit preview"
+                                        on:click=move |_| {
+                                            preview_layout.set("fit");
+                                            zoom.set("1".to_string());
                                             pan_offset.set((0.0, 0.0));
-                                            pan_start.set(None);
-                                        }
-                                    }
-                                }>
-                                <option value="1">"100%"</option>
-                                <option value="1.5">"150%"</option>
-                                <option value="2">"200%"</option>
-                                <option value="3">"300%"</option>
-                                <option value="4">"400%"</option>
-                                <option value="5">"500%"</option>
-                            </select>
-                            <button class="icon-btn" type="button" title="Full-screen SVG preview" aria-label="Full-screen SVG preview"
-                                disabled=move || preview_url.get().is_none()
-                                on:click=move |_| if preview_url.get_untracked().is_some() { preview_modal_open.set(true); }>
-                                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
-                                </svg>
-                            </button>
+                                            pan_mode.set(false);
+                                            if let Some(el) = document().get_element_by_id("result") {
+                                                let _ = el.class_list().remove_2("layout-horizontal", "layout-vertical");
+                                            }
+                                        }>"Fit"</button>
+                                    <button class="icon-btn pan-toggle" class:active=move || pan_mode.get() type="button"
+                                        title="Pan preview (zoom in, then drag)" aria-label="Pan preview" aria-pressed=move || pan_mode.get().to_string()
+                                        disabled=move || zoom.get() == "1" || preview_url.get().is_none()
+                                        on:click=move |_| pan_mode.update(|enabled| *enabled = !*enabled)>
+                                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12V5a2 2 0 0 1 4 0v6-2a2 2 0 0 1 4 0v2-1a2 2 0 0 1 4 0v5c0 4-2.5 7-7 7h-1c-2.2 0-3.8-1-5.2-2.7L3.7 15a2 2 0 0 1 3-2.6L8 14"/><path d="M12 11V9m4 2V9m4 3v-1"/></svg>
+                                    </button>
+                                    <button id="previewResizeHorizontal" class="icon-btn" class:active=move || preview_layout.get() == "horizontal" type="button"
+                                        title="Resize preview horizontally" aria-label="Resize preview horizontally" aria-pressed=move || (preview_layout.get() == "horizontal").to_string()
+                                        on:click=move |_| {
+                                            let next = if preview_layout.get_untracked() == "horizontal" { "fit" } else { "horizontal" };
+                                            preview_layout.set(next);
+                                            if let Some(el) = document().get_element_by_id("result") {
+                                                let list = el.class_list();
+                                                let _ = list.remove_2("layout-horizontal", "layout-vertical");
+                                                if next == "horizontal" {
+                                                    let _ = list.add_1("layout-horizontal");
+                                                }
+                                            }
+                                        }>
+                                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 7-5 5 5 5"/><path d="m15 7 5 5-5 5"/></svg>
+                                    </button>
+                                    <button id="previewResizeVertical" class="icon-btn" class:active=move || preview_layout.get() == "vertical" type="button"
+                                        title="Resize preview vertically" aria-label="Resize preview vertically" aria-pressed=move || (preview_layout.get() == "vertical").to_string()
+                                        on:click=move |_| {
+                                            let next = if preview_layout.get_untracked() == "vertical" { "fit" } else { "vertical" };
+                                            preview_layout.set(next);
+                                            if let Some(el) = document().get_element_by_id("result") {
+                                                let list = el.class_list();
+                                                let _ = list.remove_2("layout-horizontal", "layout-vertical");
+                                                if next == "vertical" {
+                                                    let _ = list.add_1("layout-vertical");
+                                                }
+                                            }
+                                        }>
+                                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 9 5-5 5 5"/><path d="m7 15 5 5 5-5"/></svg>
+                                    </button>
+                                    <select class="toolbar-select" aria-label="Preview scale" prop:value=move || zoom.get()
+                                        on:change=move |event| {
+                                            if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
+                                                let value = web_sys::HtmlSelectElement::value(&select);
+                                                zoom.set(value.clone());
+                                                if value == "1" {
+                                                    pan_mode.set(false);
+                                                    pan_offset.set((0.0, 0.0));
+                                                    pan_start.set(None);
+                                                }
+                                            }
+                                        }>
+                                        <option value="1">"100%"</option>
+                                        <option value="1.5">"150%"</option>
+                                        <option value="2">"200%"</option>
+                                        <option value="3">"300%"</option>
+                                        <option value="4">"400%"</option>
+                                        <option value="5">"500%"</option>
+                                    </select>
+                                    <button class="icon-btn" type="button" title="Zoom in" aria-label="Zoom in"
+                                        on:click=move |_| {
+                                            let next = match zoom.get_untracked().as_str() {
+                                                "1" => ("1.5", 1.5),
+                                                "1.5" => ("2", 2.0),
+                                                "2" => ("3", 3.0),
+                                                "3" => ("4", 4.0),
+                                                "4" => ("5", 5.0),
+                                                _ => ("1", 1.0),
+                                            };
+                                            zoom.set(next.0.to_string());
+                                            if next.0 == "1" {
+                                                pan_offset.set((0.0, 0.0));
+                                                pan_mode.set(false);
+                                            }
+                                        }>
+                                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <circle cx="11" cy="11" r="7"/>
+                                            <path d="m21 21-4.3-4.3M11 8v6M8 11h6"/>
+                                        </svg>
+                                    </button>
+                                    <button class="icon-btn" type="button" title="Full-screen SVG preview" aria-label="Full-screen SVG preview"
+                                        disabled=move || preview_url.get().is_none()
+                                        on:click=move |_| if preview_url.get_untracked().is_some() { preview_modal_open.set(true); }>
+                                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+                                        </svg>
+                                    </button>
+                                }
+                            }
                         </div>
                     </div>
                     <div class="preview-shell" node_ref=preview_shell_ref>
@@ -2827,16 +2934,16 @@ fn App() -> impl IntoView {
                     </div>
                     <div id="downloads" class="downloads" class:hidden=move || !downloads_visible.get()>
                         <div class="export-row">
-                            <button id="previewSvg" class="btn" type="button"
+                            <button id="previewSvg" class="btn preview-icon-btn" type="button" aria-label="Preview" title="Preview"
                                 on:click=move |_| if preview_url.get_untracked().is_some() {
                                     preview_modal_open.set(true);
                                 }>
                                 <svg class="btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
-                                "Preview"
+                                <span class="desktop-action-label">"Preview"</span>
                             </button>
-                            <button class="btn primary" on:click=move |_| download("svg")>
+                            <button id="downloadSvg" class="btn primary download-icon-btn" type="button" aria-label="Download" title="Download" on:click=move |_| download("svg")>
                                 <svg class="btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
-                                "Download"
+                                <span class="desktop-action-label">"Download"</span>
                             </button>
                             <button class="btn" on:click=move |_| download("svgz")>"SVGZ"</button>
                             <button class="btn" on:click=move |_| download("zip")>"ZIP"</button>
@@ -3151,60 +3258,205 @@ fn App() -> impl IntoView {
                             refresh_edits();
                         }>"Reset post-processing"</button>
                     </details>
-                    <details class="advanced" name="preview-options-accordion">
+                    <details class="advanced color-layers-section" name="preview-options-accordion">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>{move || { let n = layers.get().len(); if n == 0 { "Color layers".to_string() } else { format!("Color layers ({n})") } }}</span></summary>
-                        <p class="hint">"One row per flat fill or gradient stop. Recolor, hide, merge, or remove any layer — edits apply live to gradients too."</p>
-                        <div class="history-list layer-list">
-                            <For each=move || layers.get() key=|layer| layer.original children=move |layer| {
-                                let original = layer.original;
-                                let hex = format!("#{:02x}{:02x}{:02x}", original[0], original[1], original[2]);
-                                let hex_fallback = hex.clone();
-                                let hex_label = hex.clone();
-                                view! {
-                                    <div class="history-entry" style="cursor:default">
-                                        <input type="color" style="width:38px;height:38px;padding:2px;border:none;background:none"
-                                            prop:value=move || {
-                                                layers.get().iter()
-                                                    .find(|layer| layer.original == original)
-                                                    .map(|layer| format!("#{:02x}{:02x}{:02x}", layer.color[0], layer.color[1], layer.color[2]))
-                                                    .unwrap_or_else(|| hex_fallback.clone())
+                        <p class="hint">"Tap a square to recolor, drag one color onto another to merge, or toggle visibility and remove layers — edits apply live to gradients too."</p>
+                        {
+                            let dragging_layer: RwSignal<Option<[u8; 3]>> = RwSignal::new(None);
+                            let drop_target_layer: RwSignal<Option<[u8; 3]>> = RwSignal::new(None);
+                            let layer_drag_start: RwSignal<Option<([u8; 3], f64, f64)>> = RwSignal::new(None);
+                            let suppress_swatch_click: RwSignal<bool> = RwSignal::new(false);
+                            let layer_move_listener = leptos::leptos_dom::helpers::window_event_listener(
+                                leptos::ev::pointermove,
+                                move |event: web_sys::PointerEvent| {
+                                    if let Some((from, sx, sy)) = layer_drag_start.get_untracked() {
+                                        let x = event.client_x() as f64;
+                                        let y = event.client_y() as f64;
+                                        if dragging_layer.get_untracked().is_some() || (x - sx).hypot(y - sy) > 8.0 {
+                                            web_sys::Event::prevent_default(&event);
+                                            dragging_layer.set(Some(from));
+                                            suppress_swatch_click.set(true);
+                                            let target = document()
+                                                .element_from_point(x as f32, y as f32)
+                                                .and_then(|el| el.closest("[data-layer-color]").ok().flatten())
+                                                .and_then(|el| el.get_attribute("data-layer-color"))
+                                                .and_then(|val| parse_color(&val))
+                                                .filter(|&color| color != from);
+                                            drop_target_layer.set(target);
+                                        }
+                                    }
+                                },
+                            );
+                            let layer_up_listener = leptos::leptos_dom::helpers::window_event_listener(
+                                leptos::ev::pointerup,
+                                move |event: web_sys::PointerEvent| {
+                                    let started = layer_drag_start.get_untracked();
+                                    layer_drag_start.set(None);
+                                    if let Some((from, _, _)) = started {
+                                        if dragging_layer.get_untracked().is_some() {
+                                            let x = event.client_x() as f32;
+                                            let y = event.client_y() as f32;
+                                            let into = drop_target_layer.get_untracked().or_else(|| {
+                                                document()
+                                                    .element_from_point(x, y)
+                                                    .and_then(|el| el.closest("[data-layer-color]").ok().flatten())
+                                                    .and_then(|el| el.get_attribute("data-layer-color"))
+                                                    .and_then(|val| parse_color(&val))
+                                                    .filter(|&color| color != from)
+                                            });
+                                            if let Some(into) = into {
+                                                if from != into {
+                                                    merge_layer(from, into);
+                                                }
                                             }
-                                            on:input=move |event| {
-                                                if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) {
-                                                    if let Some(color) = parse_color(&web_sys::HtmlInputElement::value(&input)) {
-                                                        set_layer_color(original, color);
+                                        }
+                                    }
+                                    dragging_layer.set(None);
+                                    drop_target_layer.set(None);
+                                },
+                            );
+                            let layer_cancel_listener = leptos::leptos_dom::helpers::window_event_listener(
+                                leptos::ev::pointercancel,
+                                move |_| {
+                                    layer_drag_start.set(None);
+                                    dragging_layer.set(None);
+                                    drop_target_layer.set(None);
+                                },
+                            );
+                            on_cleanup(move || {
+                                layer_move_listener.remove();
+                                layer_up_listener.remove();
+                                layer_cancel_listener.remove();
+                            });
+                            view! {
+                                <div class="layer-grid layer-list" role="list" aria-label="Color layers">
+                                    <For each=move || layers.get() key=|layer| layer.original children=move |layer| {
+                                        let original = layer.original;
+                                        let hex = format!("#{:02x}{:02x}{:02x}", original[0], original[1], original[2]);
+                                        let hex_attr = hex.clone();
+                                        let hex_fallback = hex.clone();
+                                        let hex_swatch = hex.clone();
+                                        let hex_label = hex.clone();
+                                        let hex_picker = hex.clone();
+                                        let hex_vis = hex.clone();
+                                        let hex_del = hex.clone();
+                                        view! {
+                                            <div class="layer-tile"
+                                                role="listitem"
+                                                data-layer-color=hex_attr
+                                                class:is-hidden=move || !layers.get().iter().find(|l| l.original == original).map(|l| l.visible).unwrap_or(true)
+                                                class:is-dragging=move || dragging_layer.get() == Some(original)
+                                                class:is-drop-target=move || drop_target_layer.get() == Some(original) && dragging_layer.get().is_some_and(|from| from != original)
+                                                on:pointerdown=move |event: web_sys::PointerEvent| {
+                                                    if event.button() != 0 && event.pointer_type() == "mouse" {
+                                                        return;
                                                     }
-                                                }
-                                            }/>
-                                        <input type="checkbox"
-                                            prop:checked=move || layers.get().iter().find(|layer| layer.original == original).map(|layer| layer.visible).unwrap_or(true)
-                                            on:change=move |event| {
-                                                if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) {
-                                                    set_layer_visible(original, web_sys::HtmlInputElement::checked(&input));
-                                                }
-                                            }/>
-                                        <span class="history-title">{hex_label.clone()}</span>
-                                        <select class="btn" style="width:auto;max-width:118px;margin-left:auto" aria-label="Merge color into"
-                                            on:change=move |event| {
-                                                if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
-                                                    if let Some(into) = parse_color(&web_sys::HtmlSelectElement::value(&select)) {
-                                                        merge_layer(original, into);
+                                                    let on_action_btn = web_sys::Event::target(&event)
+                                                        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                                                        .is_some_and(|el| el.closest("button").ok().flatten().is_some());
+                                                    if on_action_btn {
+                                                        return;
                                                     }
+                                                    suppress_swatch_click.set(false);
+                                                    layer_drag_start.set(Some((original, event.client_x() as f64, event.client_y() as f64)));
                                                 }
-                                            }>
-                                            <option value="">"Merge into…"</option>
-                                            {move || layers.get().into_iter().filter(|layer| layer.original != original).map(|layer| {
-                                                let value = format!("#{:02x}{:02x}{:02x}", layer.original[0], layer.original[1], layer.original[2]);
-                                                let label = value.clone();
-                                                view! { <option value=value>{label}</option> }
-                                            }).collect_view()}
-                                        </select>
-                                        <button class="preset" type="button" aria-label="Remove color" on:click=move |_| delete_layer(original)>"×"</button>
-                                    </div>
-                                }
-                            }/>
-                        </div>
-                        <button class="preset" type="button" style="margin-top:8px" on:click=move |_| reset_edits()>"Reset color edits"</button>
+                                            >
+                                                <div class="layer-swatch"
+                                                    role="button"
+                                                    tabindex="0"
+                                                    aria-label=format!("Recolor {hex_label}")
+                                                    title=format!("Click to recolor {hex_picker}, or drag onto another color to merge")
+                                                    style:background=move || {
+                                                        layers.get().iter()
+                                                            .find(|layer| layer.original == original)
+                                                            .map(|layer| format!("#{:02x}{:02x}{:02x}", layer.color[0], layer.color[1], layer.color[2]))
+                                                            .unwrap_or_else(|| hex_swatch.clone())
+                                                    }
+                                                    on:click=move |event: web_sys::MouseEvent| {
+                                                        if suppress_swatch_click.get_untracked() {
+                                                            suppress_swatch_click.set(false);
+                                                            return;
+                                                        }
+                                                        if let Some(el) = web_sys::Event::current_target(&event)
+                                                            .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+                                                            .and_then(|el| el.query_selector("input.layer-color-input").ok().flatten())
+                                                            .and_then(|el| el.dyn_into::<web_sys::HtmlInputElement>().ok())
+                                                        {
+                                                            el.click();
+                                                        }
+                                                    }
+                                                    on:keydown=move |event: web_sys::KeyboardEvent| {
+                                                        if event.key() == "Enter" || event.key() == " " {
+                                                            web_sys::Event::prevent_default(&event);
+                                                            if let Some(el) = web_sys::Event::current_target(&event)
+                                                                .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+                                                                .and_then(|el| el.query_selector("input.layer-color-input").ok().flatten())
+                                                                .and_then(|el| el.dyn_into::<web_sys::HtmlInputElement>().ok())
+                                                            {
+                                                                el.click();
+                                                            }
+                                                        }
+                                                    }>
+                                                    <input class="layer-color-input" type="color"
+                                                        tabindex="-1"
+                                                        aria-hidden="true"
+                                                        prop:value=move || {
+                                                            layers.get().iter()
+                                                                .find(|layer| layer.original == original)
+                                                                .map(|layer| format!("#{:02x}{:02x}{:02x}", layer.color[0], layer.color[1], layer.color[2]))
+                                                                .unwrap_or_else(|| hex_fallback.clone())
+                                                        }
+                                                        on:click=|event: web_sys::MouseEvent| event.stop_propagation()
+                                                        on:input=move |event| {
+                                                            if let Some(input) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                                                if let Some(color) = parse_color(&web_sys::HtmlInputElement::value(&input)) {
+                                                                    set_layer_color(original, color);
+                                                                }
+                                                            }
+                                                        }/>
+                                                </div>
+                                                <div class="layer-tile-meta">
+                                                    <span class="layer-hex">{move || {
+                                                        layers.get().iter()
+                                                            .find(|layer| layer.original == original)
+                                                            .map(|layer| format!("#{:02x}{:02x}{:02x}", layer.color[0], layer.color[1], layer.color[2]))
+                                                            .unwrap_or_else(|| hex.clone())
+                                                    }}</span>
+                                                    <div class="layer-tile-actions">
+                                                        <button class="layer-mini-btn" type="button"
+                                                            aria-label=move || {
+                                                                let visible = layers.get().iter().find(|l| l.original == original).map(|l| l.visible).unwrap_or(true);
+                                                                if visible { format!("Hide {hex_vis}") } else { format!("Show {hex_vis}") }
+                                                            }
+                                                            aria-pressed=move || {
+                                                                (!layers.get().iter().find(|l| l.original == original).map(|l| l.visible).unwrap_or(true)).to_string()
+                                                            }
+                                                            on:click=move |_| {
+                                                                let visible = layers.get_untracked().iter().find(|l| l.original == original).map(|l| l.visible).unwrap_or(true);
+                                                                set_layer_visible(original, !visible);
+                                                            }>
+                                                            {move || {
+                                                                let visible = layers.get().iter().find(|l| l.original == original).map(|l| l.visible).unwrap_or(true);
+                                                                if visible {
+                                                                    view! { <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg> }.into_any()
+                                                                } else {
+                                                                    view! { <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a21.8 21.8 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 5c6.5 0 10 7 10 7a21.8 21.8 0 0 1-3.17 4.49"/><path d="m1 1 22 22"/></svg> }.into_any()
+                                                                }
+                                                            }}
+                                                        </button>
+                                                        <button class="layer-mini-btn layer-remove-btn" type="button" aria-label=format!("Remove {hex_del}")
+                                                            on:click=move |_| delete_layer(original)>
+                                                            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        }
+                                    }/>
+                                </div>
+                            }
+                        }
+                        <button class="preset section-reset" type="button" style="margin-top:10px" on:click=move |_| reset_edits()>"Reset color edits"</button>
                     </details>
                     <div class="preview-modal-backdrop" class:open=move || preview_modal_open.get()
                         on:click=move |_| preview_modal_open.set(false)>
