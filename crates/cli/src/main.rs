@@ -1,6 +1,6 @@
 use img2svg_core::edit::unique_fills;
 use img2svg_core::export::decode_svg_or_svgz;
-use img2svg_core::svg::{map_path_fills, parse_color};
+use img2svg_core::svg::{compact_adjacent_fills, map_path_fills, parse_color};
 use img2svg_core::{export, vectorize_bytes, ExportFormat, Settings};
 use std::path::PathBuf;
 
@@ -96,6 +96,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if from != to {
             svg = map_path_fills(&svg, |c| if c == from { Some(to) } else { Some(c) });
         }
+    }
+    if !remove_colors.is_empty() || !merge_colors.is_empty() {
+        svg = compact_adjacent_fills(&svg);
     }
     if list_colors {
         for c in unique_fills(&svg) {

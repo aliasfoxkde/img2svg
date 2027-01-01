@@ -1449,13 +1449,14 @@ fn App() -> impl IntoView {
     let delete_layer = move |original: [u8; 3]| {
         if let Some(base) = base_svg.get_untracked() {
             push_layer_undo();
-            let updated = img2svg_core::svg::map_path_fills(&base, |color| {
+            let mapped = img2svg_core::svg::map_path_fills(&base, |color| {
                 if color == original {
                     None
                 } else {
                     Some(color)
                 }
             });
+            let updated = img2svg_core::svg::compact_adjacent_fills(&mapped);
             base_svg.set(Some(updated));
             layers.update(|list| list.retain(|layer| layer.original != original));
             refresh_edits();
@@ -2347,6 +2348,12 @@ fn App() -> impl IntoView {
             .map(|input| web_sys::HtmlInputElement::value(&input))
             .and_then(|value| value.parse::<u32>().ok())
     };
+    let signed_range_input = move |event: web_sys::Event| -> Option<i32> {
+        web_sys::Event::target(&event)
+            .and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok())
+            .map(|input| web_sys::HtmlInputElement::value(&input))
+            .and_then(|value| value.parse::<i32>().ok())
+    };
 
     let set_preset = move |name: &str| {
         let settings = match name {
@@ -2359,6 +2366,7 @@ fn App() -> impl IntoView {
             _ => (8u16, 700u32, 20u8, 10u8, 0u8),
         };
         colors.set(settings.0.min(max_color_layers.get_untracked()));
+        gradient_stops.set(0);
         resolution.set(settings.1.min(MAX_TRACE_RESOLUTION));
         smooth.set(settings.2);
         simplify.set(settings.3);
@@ -2366,6 +2374,7 @@ fn App() -> impl IntoView {
         monochrome.set(matches!(name, "black-white" | "greyscale"));
         if matches!(name, "black-white" | "greyscale") {
             palette_mode.set("balanced".to_string());
+            gradient_mode.set("off".to_string());
         }
         preset.set(name.to_string());
     };
@@ -2373,6 +2382,8 @@ fn App() -> impl IntoView {
     let reset_defaults = move || {
         set_preset("balanced");
         palette_mode.set("balanced".to_string());
+        tracer.set("potrace".to_string());
+        vector_polish_enabled.set(false);
         remove_background.set(false);
         recover_checkerboard.set(false);
         monochrome.set(false);
@@ -2661,7 +2672,7 @@ fn App() -> impl IntoView {
                             <div class="control">
                                 <label for="colors">"Color layers " <span id="colorsValue">{move || colors.get()}</span></label>
                                 <input id="colors" type="range" min="2" max=move || max_color_layers.get().to_string() prop:value=move || colors.get().to_string()
-                                    on:input=move |event| { if let Some(value) = range_input(event) { colors.set(value as u16); preset.set(String::new()); } }/>
+                                    on:input=move |event| { if let Some(value) = range_input(event) { colors.set(value as u16); gradient_stops.set(0); preset.set(String::new()); } }/>
                             </div>
                             <div class="control">
                                 <label for="resolution">"Trace resolution " <span id="resolutionValue">{move || format!("{} px", resolution.get())}</span></label>
@@ -2722,12 +2733,12 @@ fn App() -> impl IntoView {
                             <div class="control">
                                 <label for="preContrast">"Input contrast " <span id="preContrastValue">{move || pre_contrast.get().to_string()}</span></label>
                                 <input id="preContrast" type="range" min="-100" max="100" prop:value=move || pre_contrast.get().to_string()
-                                    on:input=move |event| { if let Some(value) = range_input(event) { pre_contrast.set(value as i32); } }/>
+                                    on:input=move |event| { if let Some(value) = signed_range_input(event) { pre_contrast.set(value); } }/>
                             </div>
                             <div class="control">
                                 <label for="preBrightness">"Input brightness " <span id="preBrightnessValue">{move || pre_brightness.get().to_string()}</span></label>
                                 <input id="preBrightness" type="range" min="-100" max="100" prop:value=move || pre_brightness.get().to_string()
-                                    on:input=move |event| { if let Some(value) = range_input(event) { pre_brightness.set(value as i32); } }/>
+                                    on:input=move |event| { if let Some(value) = signed_range_input(event) { pre_brightness.set(value); } }/>
                             </div>
                             <div class="control">
                                 <label for="preThreshold">"Threshold " <span id="preThresholdValue">{move || if pre_threshold.get() == 0 { "off".to_string() } else { pre_threshold.get().to_string() }}</span></label>
@@ -3355,7 +3366,7 @@ fn App() -> impl IntoView {
                             <div class="control">
                                 <label for="lineThickness">"Line thickness " <span id="lineThicknessValue">{move || format!("{:+}", line_thickness.get())}</span></label>
                                 <input id="lineThickness" type="range" min="-3" max="3" prop:value=move || line_thickness.get().to_string()
-                                    on:input=move |event| { if let Some(value) = range_input(event) { line_thickness.set(value as i32 as i8); preset.set(String::new()); } }/>
+                                    on:input=move |event| { if let Some(value) = signed_range_input(event) { line_thickness.set(value as i8); preset.set(String::new()); } }/>
                                 <div class="hint">"Thicken or thin every traced layer."</div>
                             </div>
                             <div class="control">
@@ -3456,7 +3467,6 @@ fn App() -> impl IntoView {
                             </div>
                             <div class="control control-reset-cell">
                                 <button class="preset section-reset" type="button" on:click=move |_| {
-                                    min_area.set(0);
                                     precision.set(0);
                                     post_smooth.set(0);
                                     post_simplify.set(0);

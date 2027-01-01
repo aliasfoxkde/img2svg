@@ -218,3 +218,73 @@ test("Layered Color traces a gradient as an SVG gradient fill", async ({ page })
   expect(svg).toContain("<linearGradient ");
   expect(svg).toContain('fill="url(#layered-gradient-');
 });
+
+test("Color layers slider reduces gradient colors, signed sliders accept negatives, and merging shrinks SVG size", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#downloads")).toBeVisible({ timeout: 30_000 });
+
+  // Open sample gallery and load Silky gradient 2 (mesh gradient with non-zero sample gradient_stops).
+  await page.locator(".sample-picker summary").click();
+  await page.locator(".sample-card", { hasText: "Silky gradient 2" }).click();
+  await expect(page.locator("#status")).toContainText(/complete|Detected/i, { timeout: 30_000 });
+  await page.locator("#trace").click();
+  await expect(page.locator("#status")).toContainText(/complete/i, { timeout: 30_000 });
+
+  const layerItems = page.locator("#layers .layer-row");
+  await expect(layerItems.first()).toBeVisible({ timeout: 15_000 });
+  const initialCount = await layerItems.count();
+  expect(initialCount).toBeGreaterThan(10);
+
+  // Lower Color layers slider to 4 — must override sample's gradient_stops and drop color count to <= 4.
+  await page.locator(".general-settings > summary").click();
+  await page.locator("#colors").evaluate((el) => {
+    el.value = "4";
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect(page.locator("#colorsValue")).toHaveText("4");
+  await page.locator("#trace").click();
+  await expect(page.locator("#status")).toContainText(/complete/i, { timeout: 30_000 });
+  await expect.poll(() => layerItems.count(), { timeout: 15_000 }).toBeLessThanOrEqual(4);
+
+  // Export before merging, then drag-merge all layers down to 1 color and verify SVG size & elements shrink.
+  const dlBeforePromise = page.waitForEvent("download");
+  await page.locator("#downloadSvg").click();
+  const svgBefore = await readFile(await (await dlBeforePromise).path(), "utf8");
+
+  await page.locator(".layers-panel > summary").click();
+  let remaining = await layerItems.count();
+  while (remaining > 1) {
+    const src = layerItems.nth(0).locator(".layer-swatch");
+    const dst = layerItems.nth(1).locator(".layer-swatch");
+    const sb = await src.boundingBox();
+    const db = await dst.boundingBox();
+    await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(db.x + db.width / 2, db.y + db.height / 2, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(() => layerItems.count(), { timeout: 5_000 }).toBe(remaining - 1);
+    remaining -= 1;
+  }
+
+  const dlAfterPromise = page.waitForEvent("download");
+  await page.locator("#downloadSvg").click();
+  const svgAfter = await readFile(await (await dlAfterPromise).path(), "utf8");
+  expect(svgAfter.length).toBeLessThan(svgBefore.length);
+  expect(svgAfter).not.toContain("<linearGradient");
+  expect(svgAfter).not.toContain("<mask");
+
+  // Signed range sliders accept negative values.
+  await page.getByText("Pre-processing", { exact: true }).click();
+  await page.locator("#preContrast").evaluate((el) => {
+    el.value = "-40";
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect(page.locator("#preContrastValue")).toHaveText("-40");
+
+  await page.getByText("Line polish", { exact: true }).click();
+  await page.locator("#lineThickness").evaluate((el) => {
+    el.value = "-2";
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect(page.locator("#lineThicknessValue")).toHaveText("-2");
+});

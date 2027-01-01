@@ -1,4 +1,4 @@
-use crate::svg::{attributes, parse_color};
+use crate::svg::{attributes, fade_gradient_ranges, parse_color};
 
 /// One editable color layer of a traced SVG.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,17 +93,22 @@ impl Adjustments {
 
 /// Distinct fills and gradient stop colors in document order.
 pub fn unique_fills(svg: &str) -> Vec<[u8; 3]> {
+    let fade_ranges = fade_gradient_ranges(svg);
     let mut fills = Vec::new();
     let mut rest = svg;
+    let mut cursor = 0usize;
     while let Some(offset) = next_color_tag(rest) {
+        cursor += offset;
         rest = &rest[offset..];
         let end = rest.find('>').map(|at| at + 1).unwrap_or(rest.len());
         let tag = &rest[..end];
-        let attr = if tag.starts_with("<stop") {
-            "stop-color"
-        } else {
-            "fill"
-        };
+        let is_stop = tag.starts_with("<stop");
+        if is_stop && fade_ranges.iter().any(|&(s, e)| cursor >= s && cursor < e) {
+            cursor += end;
+            rest = &rest[end..];
+            continue;
+        }
+        let attr = if is_stop { "stop-color" } else { "fill" };
         if let Some(color) = attributes(tag)
             .iter()
             .find(|(key, _)| *key == attr)
@@ -113,6 +118,7 @@ pub fn unique_fills(svg: &str) -> Vec<[u8; 3]> {
                 fills.push(color);
             }
         }
+        cursor += end;
         rest = &rest[end..];
     }
     fills
@@ -154,14 +160,23 @@ fn insert_attribute(tag: &str, attribute: &str) -> String {
 /// Rewrite a traced SVG (including `<path>` fills, `<stop>` gradient colors,
 /// and solid `<rect>` backgrounds) with layer colors, visibility and adjustments.
 pub fn apply_edits(svg: &str, layers: &[LayerEdit], adjustments: &Adjustments) -> String {
+    let fade_ranges = fade_gradient_ranges(svg);
     let mut out = String::with_capacity(svg.len());
     let mut rest = svg;
+    let mut cursor = 0usize;
     while let Some(start) = next_color_tag(rest) {
         out.push_str(&rest[..start]);
+        cursor += start;
         rest = &rest[start..];
         let end = rest.find('>').map(|at| at + 1).unwrap_or(rest.len());
         let tag = &rest[..end];
         let is_stop = tag.starts_with("<stop");
+        if is_stop && fade_ranges.iter().any(|&(s, e)| cursor >= s && cursor < e) {
+            out.push_str(tag);
+            cursor += end;
+            rest = &rest[end..];
+            continue;
+        }
         let attr = if is_stop { "stop-color" } else { "fill" };
         let raw_value = attributes(tag)
             .iter()
@@ -170,6 +185,7 @@ pub fn apply_edits(svg: &str, layers: &[LayerEdit], adjustments: &Adjustments) -
         // Leave gradient references (fill="url(#...)") untouched.
         if !is_stop && raw_value.is_some_and(|v| v.trim_start().starts_with("url(")) {
             out.push_str(tag);
+            cursor += end;
             rest = &rest[end..];
             continue;
         }
@@ -189,6 +205,7 @@ pub fn apply_edits(svg: &str, layers: &[LayerEdit], adjustments: &Adjustments) -
             )),
             None => out.push_str(tag),
         }
+        cursor += end;
         rest = &rest[end..];
     }
     out.push_str(rest);

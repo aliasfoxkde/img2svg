@@ -7,7 +7,7 @@ use axum::{Json, Router};
 use base64::Engine;
 use img2svg_core::edit::unique_fills;
 use img2svg_core::export::decode_svg_or_svgz;
-use img2svg_core::svg::{map_path_fills, parse_color};
+use img2svg_core::svg::{compact_adjacent_fills, map_path_fills, parse_color};
 use img2svg_core::{export, vectorize, ExportFormat, Settings};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -502,11 +502,13 @@ async fn edit_svg(Json(body): Json<EditSvgRequest>) -> Response {
             );
         }
     };
+    let mut edited_colors = false;
     for raw in &body.remove_colors {
         let Some(color) = parse_color(raw) else {
             return fail(StatusCode::BAD_REQUEST, &format!("Invalid color: {raw}"));
         };
         svg = map_path_fills(&svg, |c| if c == color { None } else { Some(c) });
+        edited_colors = true;
     }
     for [from_s, to_s] in &body.merge_colors {
         let (Some(from), Some(to)) = (parse_color(from_s), parse_color(to_s)) else {
@@ -517,7 +519,11 @@ async fn edit_svg(Json(body): Json<EditSvgRequest>) -> Response {
         };
         if from != to {
             svg = map_path_fills(&svg, |c| if c == from { Some(to) } else { Some(c) });
+            edited_colors = true;
         }
+    }
+    if edited_colors {
+        svg = compact_adjacent_fills(&svg);
     }
     if let Some(fmt_name) = body.format {
         let format = match ExportFormat::parse(&fmt_name) {

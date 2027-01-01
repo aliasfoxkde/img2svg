@@ -1,6 +1,6 @@
 use base64::Engine;
 use img2svg_core::export::decode_svg_or_svgz;
-use img2svg_core::svg::{map_path_fills, parse_color};
+use img2svg_core::svg::{compact_adjacent_fills, map_path_fills, parse_color};
 use img2svg_core::{export, vectorize, ExportFormat, Settings};
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
@@ -59,6 +59,7 @@ fn edit_svg(arguments: &Value) -> Result<String, String> {
     } else {
         return Err("Provide either svg or svgz_base64".into());
     };
+    let mut edited_colors = false;
     if let Some(items) = arguments.get("remove_colors").and_then(Value::as_array) {
         for item in items {
             let raw = item
@@ -66,6 +67,7 @@ fn edit_svg(arguments: &Value) -> Result<String, String> {
                 .ok_or_else(|| "remove_colors entries must be hex strings".to_string())?;
             let color = parse_color(raw).ok_or_else(|| format!("Invalid hex color: {raw}"))?;
             svg = map_path_fills(&svg, |c| if c == color { None } else { Some(c) });
+            edited_colors = true;
         }
     }
     if let Some(pairs) = arguments.get("merge_colors").and_then(Value::as_array) {
@@ -84,8 +86,12 @@ fn edit_svg(arguments: &Value) -> Result<String, String> {
             let to = parse_color(to_s).ok_or_else(|| format!("Invalid hex color: {to_s}"))?;
             if from != to {
                 svg = map_path_fills(&svg, |c| if c == from { Some(to) } else { Some(c) });
+                edited_colors = true;
             }
         }
+    }
+    if edited_colors {
+        svg = compact_adjacent_fills(&svg);
     }
     if let Some(fmt) = arguments.get("format").and_then(Value::as_str) {
         let format = ExportFormat::parse(fmt).map_err(|e| e.to_string())?;
