@@ -1606,8 +1606,8 @@ html:not(.dark) ::-webkit-scrollbar-thumb:hover { background: #a8a29e; backgroun
 .source-box-actions {
   display: none;
   position: absolute;
+  top: 10px;
   right: 10px;
-  bottom: 10px;
   z-index: 2;
   align-items: center;
   gap: 6px;
@@ -2055,6 +2055,38 @@ html:not(.dark) select.btn option {
   align-items: start;
   gap: 14px 18px;
   margin-top: 14px;
+}
+
+.control-full {
+  grid-column: 1 / -1;
+}
+
+.control-action-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.control-action-row > select.btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+}
+
+.control-action-row > .section-reset {
+  margin-top: 0;
+  flex: none;
+  white-space: nowrap;
+}
+
+.control-reset-cell {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+}
+
+.control-reset-cell > .section-reset {
+  margin-top: 0;
 }
 
 .line-polish .control {
@@ -3037,12 +3069,13 @@ html:not(.dark) .source-context-menu button:focus-visible:not(:disabled) {
   }
   .source-drop-wrap .drop {
     min-height: 144px;
-    padding: 14px 14px 48px;
+    padding: 50px 14px 14px;
   }
   .source-box-actions {
     display: flex;
+    top: 10px;
     right: 10px;
-    bottom: 10px;
+    bottom: auto;
     gap: 6px;
   }
   .source-box-actions .source-box-action {
@@ -3121,6 +3154,17 @@ html:not(.dark) .source-context-menu button:focus-visible:not(:disabled) {
     margin-top: 6px;
     padding: 9px 12px;
     border-radius: 12px;
+  }
+  .advanced .controls {
+    gap: 10px 12px;
+    margin-top: 10px;
+  }
+  .control-action-row {
+    gap: 6px;
+  }
+  .control-action-row > .section-reset {
+    padding: 6px 10px;
+    font-size: 11.5px;
   }
   .advanced > summary {
     min-height: 22px;

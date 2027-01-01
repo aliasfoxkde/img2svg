@@ -892,8 +892,8 @@ fn App() -> impl IntoView {
         }
         let releases = loaded.unwrap_or_else(|| {
             [
-                "v0.8.2", "v0.8.1", "v0.8.0", "v0.7.0", "v0.6.0", "v0.5.1", "v0.5.0", "v0.4.0",
-                "v0.3.0", "v0.2.0", "v0.1.0",
+                "v0.9.0", "v0.8.2", "v0.8.1", "v0.8.0", "v0.7.0", "v0.6.0", "v0.5.1", "v0.5.0",
+                "v0.4.0", "v0.3.0", "v0.2.0", "v0.1.0",
             ]
             .into_iter()
             .map(|tag| ReleaseVersion {
@@ -1192,6 +1192,7 @@ fn App() -> impl IntoView {
     );
     let selection_version = RwSignal::new(0u32);
     let base_svg: RwSignal<Option<String>> = RwSignal::new(None);
+    let original_svg: RwSignal<Option<String>> = RwSignal::new(None);
     let layers: RwSignal<Vec<LayerEdit>> = RwSignal::new(Vec::new());
     let brightness = RwSignal::new(saved_cfg.as_ref().map(|c| c.brightness).unwrap_or(100));
     let contrast = RwSignal::new(saved_cfg.as_ref().map(|c| c.contrast).unwrap_or(100));
@@ -1407,6 +1408,13 @@ fn App() -> impl IntoView {
             base_svg.set(Some(updated));
             layers.update(|list| list.retain(|layer| layer.original != from));
             refresh_edits();
+            status.set((
+                format!(
+                    "Merged #{:02x}{:02x}{:02x} into #{:02x}{:02x}{:02x}.",
+                    from[0], from[1], from[2], into[0], into[1], into[2]
+                ),
+                false,
+            ));
         }
     };
 
@@ -1415,12 +1423,26 @@ fn App() -> impl IntoView {
         contrast.set(100);
         saturation.set(100);
         hue.set(0);
-        layers.update(|list| {
-            for layer in list.iter_mut() {
-                layer.color = layer.original;
-                layer.visible = true;
-            }
-        });
+        if let Some(orig) = original_svg.get_untracked() {
+            base_svg.set(Some(orig.clone()));
+            layers.set(
+                unique_fills(&orig)
+                    .into_iter()
+                    .map(|color| LayerEdit {
+                        original: color,
+                        color,
+                        visible: true,
+                    })
+                    .collect(),
+            );
+        } else {
+            layers.update(|list| {
+                for layer in list.iter_mut() {
+                    layer.color = layer.original;
+                    layer.visible = true;
+                }
+            });
+        }
         refresh_edits();
     };
 
@@ -1660,6 +1682,7 @@ fn App() -> impl IntoView {
     };
 
     let load_history = move |item: HistoryItem| {
+        original_svg.set(Some(item.svg.clone()));
         base_svg.set(Some(item.svg.clone()));
         layers.set(
             unique_fills(&item.svg)
@@ -1719,6 +1742,7 @@ fn App() -> impl IntoView {
                     original_url.set(Some(url));
                 }
             }
+            original_svg.set(Some(svg.clone()));
             base_svg.set(Some(svg.clone()));
             layers.set(
                 unique_fills(&svg)
@@ -1932,6 +1956,7 @@ fn App() -> impl IntoView {
                             })
                             .collect(),
                     );
+                    original_svg.set(Some(traced.svg.clone()));
                     base_svg.set(Some(traced.svg));
                     brightness.set(100);
                     contrast.set(100);
@@ -3270,31 +3295,33 @@ fn App() -> impl IntoView {
                                     }/>
                                 <div class="hint">"Potrace alphamax: 0 sharp corners, 1.33 very smooth curves."</div>
                             </div>
-                            <div class="control">
+                            <div class="control control-full">
                                 <label for="turnpolicy">"Turn policy"</label>
-                                <select id="turnpolicy" class="btn" style="width:100%" prop:value=move || turnpolicy.get().to_string()
-                                    on:change=move |event| {
-                                        if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
-                                            turnpolicy.set(web_sys::HtmlSelectElement::value(&select).parse::<u8>().unwrap_or(4).min(6));
-                                        }
-                                    }>
-                                    <option value="0">"Black"</option>
-                                    <option value="1">"White"</option>
-                                    <option value="2">"Left"</option>
-                                    <option value="3">"Right"</option>
-                                    <option value="4">"Minority (default)"</option>
-                                    <option value="5">"Majority"</option>
-                                    <option value="6">"Random"</option>
-                                </select>
+                                <div class="control-action-row">
+                                    <select id="turnpolicy" class="btn" prop:value=move || turnpolicy.get().to_string()
+                                        on:change=move |event| {
+                                            if let Some(select) = web_sys::Event::target(&event).and_then(|target| target.dyn_into::<web_sys::HtmlSelectElement>().ok()) {
+                                                turnpolicy.set(web_sys::HtmlSelectElement::value(&select).parse::<u8>().unwrap_or(4).min(6));
+                                            }
+                                        }>
+                                        <option value="0">"Black"</option>
+                                        <option value="1">"White"</option>
+                                        <option value="2">"Left"</option>
+                                        <option value="3">"Right"</option>
+                                        <option value="4">"Minority (default)"</option>
+                                        <option value="5">"Majority"</option>
+                                        <option value="6">"Random"</option>
+                                    </select>
+                                    <button class="preset section-reset" type="button" on:click=move |_| {
+                                        connect_lines.set(0);
+                                        seam_overlap.set(0);
+                                        line_thickness.set(0);
+                                        alphamax.set(1.0);
+                                        turnpolicy.set(4);
+                                    }>"Reset line polish"</button>
+                                </div>
                             </div>
                         </div>
-                        <button class="preset section-reset" type="button" on:click=move |_| {
-                            connect_lines.set(0);
-                            seam_overlap.set(0);
-                            line_thickness.set(0);
-                            alphamax.set(1.0);
-                            turnpolicy.set(4);
-                        }>"Reset line polish"</button>
                     </details>
                     <details class="advanced" name="preview-options-accordion">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="8" cy="6" r="2" fill="#0d101b"/><circle cx="16" cy="12" r="2" fill="#0d101b"/><circle cx="10" cy="18" r="2" fill="#0d101b"/></svg>"Post-processing"</span></summary>
@@ -3352,18 +3379,20 @@ fn App() -> impl IntoView {
                                         }
                                     }/>
                             </div>
+                            <div class="control control-reset-cell">
+                                <button class="preset section-reset" type="button" on:click=move |_| {
+                                    min_area.set(0);
+                                    precision.set(0);
+                                    post_smooth.set(0);
+                                    post_simplify.set(0);
+                                    brightness.set(100);
+                                    contrast.set(100);
+                                    saturation.set(100);
+                                    hue.set(0);
+                                    refresh_edits();
+                                }>"Reset post-processing"</button>
+                            </div>
                         </div>
-                        <button class="preset section-reset" type="button" on:click=move |_| {
-                            min_area.set(0);
-                            precision.set(0);
-                            post_smooth.set(0);
-                            post_simplify.set(0);
-                            brightness.set(100);
-                            contrast.set(100);
-                            saturation.set(100);
-                            hue.set(0);
-                            refresh_edits();
-                        }>"Reset post-processing"</button>
                     </details>
                     <details class="advanced color-layers-section" name="preview-options-accordion">
                         <summary><span class="summary-title"><svg class="summary-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>{move || { let n = layers.get().len(); if n == 0 { "Color layers".to_string() } else { format!("Color layers ({n})") } }}</span></summary>

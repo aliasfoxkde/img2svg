@@ -114,8 +114,15 @@ test("Color layers render as a grid of color squares and merge via drag and drop
   const initialCount = await tiles.count();
   expect(initialCount).toBeGreaterThanOrEqual(2);
 
+  const firstHex = await tiles.nth(0).getAttribute("data-layer-color");
   await tiles.nth(0).dragTo(tiles.nth(1), { steps: 6 });
   await expect(tiles).toHaveCount(initialCount - 1);
+  await expect(page.getByRole("status")).toContainText(`Merged ${firstHex} into`);
+  const mergedDownloadPromise = page.waitForEvent("download");
+  await page.locator("#downloadSvg").click();
+  const mergedDownload = await mergedDownloadPromise;
+  const mergedSvg = await readFile(await mergedDownload.path(), "utf8");
+  expect(mergedSvg.toLowerCase()).not.toContain(firstHex.toLowerCase());
 });
 
 test("Vector Preview imports SVG and SVGZ files via picker and drag-and-drop", async ({ page }) => {
@@ -144,6 +151,26 @@ test("Vector Preview imports SVG and SVGZ files via picker and drag-and-drop", a
   await page.locator("#result").dispatchEvent("drop", { dataTransfer });
   await expect(page.locator("details.color-layers-section > summary")).toContainText("Color layers (3)");
   await expect(page.getByRole("status")).toContainText("Imported dropped-art.svg");
+
+  // Deleting a color must remove it from the exported SVG so re-importing preserves the reduced color count.
+  await page.locator("details.color-layers-section > summary").click();
+  await page.locator(".layer-grid .layer-tile .layer-remove-btn").first().click();
+  await expect(page.locator("details.color-layers-section > summary")).toContainText("Color layers (2)");
+  await page.getByRole("button", { name: "Reset color edits" }).click();
+  await expect(page.locator("details.color-layers-section > summary")).toContainText("Color layers (3)");
+  await page.locator(".layer-grid .layer-tile .layer-remove-btn").first().click();
+  await expect(page.locator("details.color-layers-section > summary")).toContainText("Color layers (2)");
+  const dlPromise = page.waitForEvent("download");
+  await page.locator("#downloadSvg").click();
+  const dl = await dlPromise;
+  const exportedSvg = await readFile(await dl.path(), "utf8");
+  expect(exportedSvg).not.toContain("#11aa44");
+  await page.locator("#importSvgFile").setInputFiles({
+    name: "reimported.svg",
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from(exportedSvg, "utf8"),
+  });
+  await expect(page.locator("details.color-layers-section > summary")).toContainText("Color layers (2)");
 });
 
 test("desktop header keeps its labels and each panel has an independent accordion", async ({ page }) => {

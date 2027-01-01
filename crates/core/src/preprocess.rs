@@ -1,7 +1,6 @@
 use crate::error::{Error, Result};
 use crate::gradient::{detect_with_options, Gradient, GradientOptions};
 use crate::settings::{PaletteMode, Quantizer, Settings};
-use std::collections::HashMap;
 
 /// Plain RGBA8 image; the only pixel container the core needs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -401,11 +400,12 @@ fn recover_checkerboard_background(image: &mut RgbaImage) -> bool {
     changed
 }
 
-fn color_key(r: u8, g: u8, b: u8) -> (u8, u8, u8) {
-    (r >> 3, g >> 3, b >> 3)
-}
+const BUCKET_COUNT: usize = 32 * 32 * 32;
 
-type Histogram = HashMap<(u8, u8, u8), (u64, u64, u64, u64)>;
+#[inline]
+fn bucket_index(r: u8, g: u8, b: u8) -> usize {
+    (((r as usize) >> 3) << 10) | (((g as usize) >> 3) << 5) | ((b as usize) >> 3)
+}
 
 pub(crate) fn palette_for(
     image: &RgbaImage,
@@ -421,21 +421,20 @@ pub(crate) fn palette_for(
     } else {
         count
     };
-    let mut histogram: Histogram = HashMap::new();
+    let mut histogram = vec![(0u64, 0u64, 0u64, 0u64); BUCKET_COUNT];
     for pixel in image.data.as_chunks::<4>().0 {
         if pixel[3] < 16 {
             continue;
         }
-        let entry = histogram
-            .entry(color_key(pixel[0], pixel[1], pixel[2]))
-            .or_default();
+        let entry = &mut histogram[bucket_index(pixel[0], pixel[1], pixel[2])];
         entry.0 += 1;
         entry.1 += pixel[0] as u64;
         entry.2 += pixel[1] as u64;
         entry.3 += pixel[2] as u64;
     }
     let mut samples: Vec<([u8; 3], u64)> = histogram
-        .into_values()
+        .into_iter()
+        .filter(|(weight, _, _, _)| *weight > 0)
         .map(|(weight, red, green, blue)| {
             (
                 [
@@ -450,17 +449,19 @@ pub(crate) fn palette_for(
     if monochrome {
         // A fixed ramp wastes shades on empty ranges; k-means over the actual
         // luminance histogram puts them where the image has tone.
-        let mut shades: HashMap<u8, u64> = HashMap::new();
+        let mut shades = [0u64; 256];
         for (color, weight) in samples {
             let gray =
                 (0.2126 * color[0] as f64 + 0.7152 * color[1] as f64 + 0.0722 * color[2] as f64)
                     .round()
-                    .clamp(0.0, 255.0) as u8;
-            *shades.entry(gray).or_default() += weight;
+                    .clamp(0.0, 255.0) as usize;
+            shades[gray] += weight;
         }
         samples = shades
             .into_iter()
-            .map(|(gray, weight)| ([gray, gray, gray], weight))
+            .enumerate()
+            .filter(|(_, weight)| *weight > 0)
+            .map(|(gray, weight)| ([gray as u8, gray as u8, gray as u8], weight))
             .collect();
     }
     samples.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
@@ -731,25 +732,27 @@ pub fn prepare(input: RgbaImage, settings: &Settings) -> Result<Prepared> {
         return Err(Error::EmptyImage);
     }
     let mut data = vec![0u8; input.data.len()];
-    // Nearest-palette lookups are cached per 5-bit color bucket: big images
-    // have millions of pixels but tens of thousands of distinct buckets.
+    // Nearest-palette lookups are cached per 5-bit color bucket in a flat LUT:
+    // big images have millions of pixels but at most 32,768 distinct buckets.
     let use_cache = palette.len() > 32;
-    let mut cache: HashMap<u32, [u8; 3]> = HashMap::new();
+    let mut cache = if use_cache {
+        vec![[0u8; 4]; BUCKET_COUNT]
+    } else {
+        Vec::new()
+    };
     for (index, pixel) in input.data.as_chunks::<4>().0.iter().enumerate() {
         if pixel[3] < 16 {
             continue;
         }
         let color = if use_cache {
-            let key = ((pixel[0] as u32 >> 3) << 10)
-                | ((pixel[1] as u32 >> 3) << 5)
-                | (pixel[2] as u32 >> 3);
-            match cache.get(&key) {
-                Some(color) => *color,
-                None => {
-                    let color = closest_color(pixel[0], pixel[1], pixel[2], &palette);
-                    cache.insert(key, color);
-                    color
-                }
+            let key = bucket_index(pixel[0], pixel[1], pixel[2]);
+            let entry = &mut cache[key];
+            if entry[3] != 0 {
+                [entry[0], entry[1], entry[2]]
+            } else {
+                let color = closest_color(pixel[0], pixel[1], pixel[2], &palette);
+                *entry = [color[0], color[1], color[2], 1];
+                color
             }
         } else {
             closest_color(pixel[0], pixel[1], pixel[2], &palette)
@@ -862,26 +865,33 @@ pub fn prepare_layers(mut input: RgbaImage, settings: &Settings) -> Result<Prepa
     let (width, height) = (input.width, input.height);
     let mut assignments = vec![-1i16; width * height];
     let use_cache = palette.len() > 32;
-    let mut cache: HashMap<u32, i16> = HashMap::new();
+    let mut cache = if use_cache {
+        vec![-2i16; BUCKET_COUNT]
+    } else {
+        Vec::new()
+    };
+    let mut counts = vec![0usize; palette.len()];
     for (pixel, chunk) in input.data.as_chunks::<4>().0.iter().enumerate() {
         if chunk[3] < 16 {
             continue;
         }
-        assignments[pixel] = if use_cache {
-            let key = ((chunk[0] as u32 >> 3) << 10)
-                | ((chunk[1] as u32 >> 3) << 5)
-                | (chunk[2] as u32 >> 3);
-            match cache.get(&key) {
-                Some(index) => *index,
-                None => {
-                    let index = closest_index(chunk[0], chunk[1], chunk[2], &palette) as i16;
-                    cache.insert(key, index);
-                    index
-                }
+        let assigned = if use_cache {
+            let key = bucket_index(chunk[0], chunk[1], chunk[2]);
+            let cached = cache[key];
+            if cached != -2 {
+                cached
+            } else {
+                let index = closest_index(chunk[0], chunk[1], chunk[2], &palette) as i16;
+                cache[key] = index;
+                index
             }
         } else {
             closest_index(chunk[0], chunk[1], chunk[2], &palette) as i16
         };
+        assignments[pixel] = assigned;
+        if assigned >= 0 {
+            counts[assigned as usize] += 1;
+        }
     }
     // A single color is the whole image: dropping it as "background" would
     // leave nothing to draw.
@@ -890,7 +900,7 @@ pub fn prepare_layers(mut input: RgbaImage, settings: &Settings) -> Result<Prepa
     } else {
         None
     };
-    let mut layers = vec![Vec::new(); palette.len()];
+    let mut layers: Vec<Vec<u32>> = counts.into_iter().map(Vec::with_capacity).collect();
     for (pixel, assignment) in assignments.iter().enumerate() {
         if *assignment >= 0 {
             layers[*assignment as usize].push(pixel as u32);

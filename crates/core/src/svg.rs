@@ -386,18 +386,28 @@ pub fn parse_path(data: &str) -> Result<Vec<Segment>> {
     Ok(segments)
 }
 
-pub fn format_number(value: f64) -> String {
+/// Append a formatted SVG coordinate with up to 3 decimal places directly into `out`,
+/// avoiding per-coordinate heap allocations in hot path-encoding loops.
+pub fn write_number(out: &mut String, value: f64) {
+    use std::fmt::Write;
     let value = if value.abs() < 0.0005 { 0.0 } else { value };
-    let mut text = format!("{value:.3}");
-    while text.ends_with('0') {
-        text.pop();
+    let start = out.len();
+    let _ = write!(out, "{value:.3}");
+    while out.len() > start && out.ends_with('0') {
+        out.pop();
     }
-    if text.ends_with('.') {
-        text.pop();
+    if out.len() > start && out.ends_with('.') {
+        out.pop();
     }
-    if text == "-0" {
-        text = "0".into();
+    if &out[start..] == "-0" {
+        out.truncate(start);
+        out.push('0');
     }
+}
+
+pub fn format_number(value: f64) -> String {
+    let mut text = String::with_capacity(12);
+    write_number(&mut text, value);
     text
 }
 
@@ -830,7 +840,11 @@ fn nearest_color(color: [u8; 3], palette: &[[u8; 3]]) -> [u8; 3] {
 pub fn map_path_fills(svg: &str, map: impl Fn([u8; 3]) -> Option<[u8; 3]>) -> String {
     let mut out = String::with_capacity(svg.len());
     let mut rest = svg;
-    while let Some(start) = rest.find("<path") {
+    while let Some(start) = ["<path", "<stop", "<rect"]
+        .into_iter()
+        .filter_map(|needle| rest.find(needle))
+        .min()
+    {
         out.push_str(&rest[..start]);
         rest = &rest[start..];
         let end = rest
@@ -839,15 +853,25 @@ pub fn map_path_fills(svg: &str, map: impl Fn([u8; 3]) -> Option<[u8; 3]>) -> St
             .or_else(|| rest.find('>').map(|at| at + 1))
             .unwrap_or(rest.len());
         let tag = &rest[..end];
-        let color = attributes(tag)
+        let is_stop = tag.starts_with("<stop");
+        let attr = if is_stop { "stop-color" } else { "fill" };
+        let raw_value = attributes(tag)
             .iter()
-            .find(|(key, _)| *key == "fill")
-            .and_then(|(_, value)| parse_color(value));
+            .find(|(key, _)| *key == attr)
+            .map(|(_, value)| *value);
+        // Preserve gradient fill references such as fill="url(#...)".
+        if !is_stop && raw_value.is_some_and(|v| v.trim_start().starts_with("url(")) {
+            out.push_str(tag);
+            rest = &rest[end..];
+            continue;
+        }
+        let color = raw_value.and_then(parse_color);
         match color {
             Some(from) => {
                 if let Some(to) = map(from) {
-                    out.push_str(&replace_fill(
+                    out.push_str(&replace_attribute(
                         tag,
+                        attr,
                         &format!("#{:02x}{:02x}{:02x}", to[0], to[1], to[2]),
                     ));
                 }
@@ -858,10 +882,6 @@ pub fn map_path_fills(svg: &str, map: impl Fn([u8; 3]) -> Option<[u8; 3]>) -> St
     }
     out.push_str(rest);
     out
-}
-
-fn replace_fill(tag: &str, hex: &str) -> String {
-    replace_attribute(tag, "fill", hex)
 }
 
 /// Every `<path>` `d` attribute in document order, regardless of fill.
@@ -2024,5 +2044,25 @@ mod tests {
         assert_eq!(parse_color("rgb()"), None);
         assert_eq!(parse_color("rgb(1,2,3,4,5)"), Some([1, 2, 3]));
         assert_eq!(parse_color("rgba(300, -20, 128)"), Some([255, 0, 128]));
+    }
+
+    #[test]
+    fn map_path_fills_updates_and_removes_gradient_stops_and_rects() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g"><stop offset="0%" stop-color="#ff0000"/><stop offset="100%" stop-color="#00ff00"/></linearGradient></defs><rect width="10" height="10" fill="url(#g)"/><rect width="5" height="5" fill="#0000ff"/><path d="M0 0h1Z" fill="#ff0000"/></svg>"##;
+        let removed = map_path_fills(svg, |c| if c == [255, 0, 0] { None } else { Some(c) });
+        assert!(!removed.contains("#ff0000"));
+        assert!(removed.contains("stop-color=\"#00ff00\""));
+        assert!(removed.contains("fill=\"url(#g)\""));
+        assert!(removed.contains("fill=\"#0000ff\""));
+
+        let merged = map_path_fills(svg, |c| {
+            if c == [0, 0, 255] {
+                Some([0, 255, 0])
+            } else {
+                Some(c)
+            }
+        });
+        assert!(!merged.contains("#0000ff"));
+        assert!(merged.contains("fill=\"#00ff00\""));
     }
 }
