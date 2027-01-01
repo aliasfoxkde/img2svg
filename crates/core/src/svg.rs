@@ -1285,10 +1285,10 @@ pub fn auto_simplify_colors(svg: &str) -> (String, usize, usize) {
     while clusters.len() > target {
         let mut best_pair = (0usize, 1usize);
         let mut best_dist = i64::MAX;
-        for i in 0..clusters.len() {
-            let a = clusters[i].0;
-            for j in (i + 1)..clusters.len() {
-                let b = clusters[j].0;
+        for (i, cluster_a) in clusters.iter().enumerate() {
+            let a = cluster_a.0;
+            for (j, cluster_b) in clusters.iter().enumerate().skip(i + 1) {
+                let b = cluster_b.0;
                 let dr = a[0] as i64 - b[0] as i64;
                 let dg = a[1] as i64 - b[1] as i64;
                 let db = a[2] as i64 - b[2] as i64;
