@@ -5,6 +5,8 @@ test("General settings starts collapsed and remains exclusive with other options
   await page.goto("/");
 
   const general = page.locator("details.general-settings");
+  await expect(general.locator("> summary")).toHaveText("General Settings");
+  await expect(general.locator("> summary")).toHaveCSS("font-weight", "500");
   await expect(general).not.toHaveAttribute("open", "");
   for (const id of ["colors", "resolution", "smooth", "cleanup"]) {
     await expect(page.locator(`#${id}`)).toBeHidden();
@@ -38,25 +40,78 @@ test("mobile workspace uses the panel tabs and keeps Edit inside the source prev
   await expect(page.getByRole("tab", { name: "Vector Preview" })).toBeVisible();
   await expect(page.locator(".source-card h2")).toBeHidden();
   await expect(page.locator(".preview-card h2")).toBeHidden();
-  await expect(page.locator(".source-drop-wrap #editInput")).toBeAttached();
+  await expect(page.locator(".source-drop-wrap #sourceEdit")).toBeAttached();
+  await expect(page.locator("#editInput")).toBeHidden();
   await expect(page.locator(".source-drop-wrap .drop")).toHaveCSS("min-height", "144px");
+  const sourceTrace = page.locator("#sourceTrace");
+  await expect(sourceTrace).toBeVisible();
+  await expect(sourceTrace).toHaveCSS("width", "34px");
   const edit = page.getByRole("button", { name: "Edit source image" });
   await expect(edit).toBeVisible();
   await expect(edit).toHaveText("");
-  await expect(edit).toHaveCSS("width", "40px");
-  await expect(edit.locator("svg")).toHaveAttribute("width", "22");
+  await expect(edit).toHaveCSS("width", "34px");
+  await expect(edit.locator("svg")).toHaveAttribute("width", "16");
   await expect(page.locator(".source-drop-wrap #drop")).toBeVisible();
   const sourceRandom = page.getByRole("button", { name: "Load random sample" });
   await expect(sourceRandom).toBeVisible();
-  await expect(sourceRandom).toHaveCSS("width", "40px");
-  await expect(sourceRandom.locator("svg")).toHaveAttribute("width", "22");
+  await expect(sourceRandom).toHaveCSS("width", "34px");
+  await expect(sourceRandom.locator("svg")).toHaveAttribute("width", "16");
   await expect(page.locator("details.general-settings")).not.toHaveAttribute("open");
+  await expect(page.locator("details.general-settings > summary")).toHaveText("General Settings");
+  await expect(page.locator("details.general-settings > summary .summary-title")).toHaveCSS("font-weight", "500");
   await expect(sourceRandom).toBeEnabled({ timeout: 20_000 });
   const initialSample = await page.locator("#drop strong").innerText();
   await sourceRandom.click();
   await expect(page.locator("#drop strong")).not.toHaveText(initialSample, { timeout: 20_000 });
   await expect(page.locator("details.general-settings > summary .summary-icon")).toHaveCSS("color", "rgb(251, 191, 36)");
   await expect(page.locator(".hero-actions .desktop-action-label").first()).toBeHidden();
+
+  await expect(page.locator("#sourceTrace")).toBeEnabled({ timeout: 20_000 });
+  await page.locator("#sourceTrace").click();
+  await page.getByRole("tab", { name: "Vector Preview" }).click();
+  await expect(page.locator("#downloads")).toBeVisible({ timeout: 45_000 });
+  const previewBtn = page.locator("#previewSvg");
+  const downloadBtn = page.locator("#downloadSvg");
+  const shareBtn = page.locator("#shareTrigger");
+  await expect(previewBtn).toBeVisible();
+  await expect(downloadBtn).toBeVisible();
+  await expect(previewBtn.locator(".desktop-action-label")).toBeHidden();
+  await expect(downloadBtn.locator(".desktop-action-label")).toBeHidden();
+  const previewBox = await previewBtn.boundingBox();
+  const shareBox = await shareBtn.boundingBox();
+  expect(previewBox).not.toBeNull();
+  expect(shareBox).not.toBeNull();
+  expect(Math.abs(previewBox.y - shareBox.y)).toBeLessThan(6);
+
+  const resizeV = page.locator("#previewResizeVertical");
+  const resizeH = page.locator("#previewResizeHorizontal");
+  await expect(resizeV).toBeVisible();
+  await expect(resizeH).toBeVisible();
+  await resizeV.click();
+  await expect(page.locator("#result")).toHaveClass(/\blayout-vertical\b/);
+  await resizeH.click();
+  await expect(page.locator("#result")).toHaveClass(/\blayout-horizontal\b/);
+  await page.getByRole("button", { name: "Fit", exact: true }).click();
+  await expect(page.locator("#result")).not.toHaveClass(/\blayout-horizontal\b/);
+  await expect(page.locator("#result")).not.toHaveClass(/\blayout-vertical\b/);
+});
+
+test("Color layers render as a grid of color squares and merge via drag and drop", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  await page.locator("#file").setInputFiles("crates/web/samples/gradients/rainbow-gradient.jpg");
+  await expect(page.locator("#trace")).toBeEnabled({ timeout: 20_000 });
+  await page.locator("#trace").click();
+  await expect(page.locator("#downloads")).toBeVisible({ timeout: 45_000 });
+
+  await page.locator("details.color-layers-section > summary").click();
+  const tiles = page.locator(".layer-grid .layer-tile");
+  await expect(tiles.first()).toBeVisible();
+  const initialCount = await tiles.count();
+  expect(initialCount).toBeGreaterThanOrEqual(2);
+
+  await tiles.nth(0).dragTo(tiles.nth(1), { steps: 6 });
+  await expect(tiles).toHaveCount(initialCount - 1);
 });
 
 test("desktop header keeps its labels and each panel has an independent accordion", async ({ page }) => {
@@ -66,6 +121,11 @@ test("desktop header keeps its labels and each panel has an independent accordio
   await expect(page.locator(".hero-actions .desktop-action-label").first()).toBeVisible();
   await expect(page.locator(".hero-actions .version-picker .desktop-action-label")).toHaveText("Version");
   await expect(page.locator(".hero-actions .history-toggle .desktop-action-label")).toHaveText("History");
+  const desktopEdit = page.locator(".source-card > .card-head #editInput");
+  await expect(desktopEdit).toBeVisible();
+  await expect(desktopEdit).toHaveText("Edit");
+  await expect(page.locator("#sourceTrace")).toBeHidden();
+  await expect(page.locator("#sourceEdit")).toBeHidden();
   await expect(page.locator("#sourceRandom")).toBeHidden();
 
   const sourcePerformance = page.locator("#sourcePanel details.advanced").filter({ hasText: "Performance" });
